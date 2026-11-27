@@ -171,11 +171,6 @@ class _VideoTrimmerPageState extends ConsumerState<VideoTrimmerPage> {
           .read(mediaAssetListProvider.notifier)
           .setEditParams(widget.asset, params);
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(changed ? '剪辑已保存，后端执行编辑时将保留所选片段' : '已清除待执行的剪辑参数'),
-          ),
-        );
         Navigator.pop(context);
       }
     } catch (e) {

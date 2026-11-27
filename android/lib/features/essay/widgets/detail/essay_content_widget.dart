@@ -134,9 +134,6 @@ class EssayContentWidget extends ConsumerWidget {
                             : '${essay.title}\n\n${essay.content}',
                       ),
                     );
-                    ScaffoldMessenger.of(
-                      context,
-                    ).showSnackBar(SnackBar(content: Text("已复制随笔内容.")));
                   },
                   icon: Icon(Icons.copy),
                 ),

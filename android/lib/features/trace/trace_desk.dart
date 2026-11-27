@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:torrid/core/modals/snack_bar.dart';
 import 'package:torrid/core/services/storage/app_database.dart';
 
 import 'trace_catalog_page.dart';
@@ -79,22 +80,19 @@ class _TraceDeskState extends State<TraceDesk> {
         ? await widget.store.stop(session)
         : await widget.store.finish(session, duration);
     if (!mounted) return;
-    final messenger = ScaffoldMessenger.of(context);
-    messenger.hideCurrentSnackBar();
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text('已保存 ${traceDuration(saved.endedMs! - saved.startedMs)}'),
-        action: SnackBarAction(
-          label: '编辑',
-          onPressed: () async {
-            await traceAction(context, () async {
-              final latest = await widget.store.sessionById(saved.id);
-              if (mounted && latest != null) {
-                await openTraceEditor(context, latest.sceneId, session: latest);
-              }
-            });
-          },
-        ),
+    displaySnackBar(
+      context,
+      '已保存 ${traceDuration(saved.endedMs! - saved.startedMs)}',
+      action: SnackBarAction(
+        label: '编辑',
+        onPressed: () async {
+          await traceAction(context, () async {
+            final latest = await widget.store.sessionById(saved.id);
+            if (mounted && latest != null) {
+              await openTraceEditor(context, latest.sceneId, session: latest);
+            }
+          });
+        },
       ),
     );
   });

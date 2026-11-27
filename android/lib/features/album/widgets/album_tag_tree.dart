@@ -1,3 +1,4 @@
+import 'package:torrid/core/modals/snack_bar.dart';
 import 'package:torrid/core/modals/text_input_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -407,12 +408,12 @@ class _AlbumTagTreePanelState extends ConsumerState<AlbumTagTreePanel> {
 
   Future<void> _moveToRoot(Tag tag) async {
     if (tag.parentId == null) {
-      _snack('该标签已在根级');
+      // _snack('该标签已在根级');
       return;
     }
     try {
       await ref.read(tagTreeProvider.notifier).moveTag(tag.id, null);
-      _snack('已移至根级');
+      // _snack('已移至根级');
     } catch (e) {
       _snack('移动失败: $e');
     }
@@ -445,8 +446,6 @@ class _AlbumTagTreePanelState extends ConsumerState<AlbumTagTreePanel> {
 
   void _snack(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message), duration: const Duration(seconds: 2)),
-    );
+    displaySnackBar(context, message);
   }
 }

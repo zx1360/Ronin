@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:torrid/core/modals/snack_bar.dart';
 import 'package:torrid/features/album/models/ai_search_models.dart';
 import 'package:torrid/features/album/services/ai_api_service.dart';
 import 'package:torrid/features/gallery/models/media_asset.dart';
@@ -415,18 +416,14 @@ class _AlbumSearchTabState extends ConsumerState<AlbumSearchTab>
       if (mounted) _clearSelection();
     } catch (error) {
       message = '操作失败：$error';
+
+      if (mounted) {
+        displaySnackBar(context, message);
+      }
     }
-    if (mounted) {
-      ScaffoldMessenger.of(context)
-        ..removeCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text(message),
-            behavior: SnackBarBehavior.floating,
-            margin: const EdgeInsets.fromLTRB(12, 0, 12, 72),
-            duration: const Duration(seconds: 2),
-          ),
-        );
-    }
+    // 仅出错时显示提示信息.
+    // if (mounted) {
+    //   displaySnackBar(context, message);
+    // }
   }
 }

@@ -82,10 +82,6 @@ class _ChatMessageBubbleState extends ConsumerState<ChatMessageBubble> {
     final text = widget.message.content.trim();
     if (text.isEmpty) return;
     await Clipboard.setData(ClipboardData(text: text));
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('已复制'), duration: Duration(seconds: 1)),
-    );
   }
 
   Widget _buildBody(BuildContext context) {

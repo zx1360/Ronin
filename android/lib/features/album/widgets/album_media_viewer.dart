@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:torrid/core/modals/snack_bar.dart';
 import 'package:torrid/features/chat/chat_entry.dart';
 import 'package:torrid/features/gallery/models/media_asset.dart';
 import 'package:torrid/features/album/providers/album_providers.dart';
@@ -77,20 +78,12 @@ Future<void> _markForDeletion(
   MediaAsset asset,
 ) async {
   if (!await confirmAlbumDeletion(context, 1) || !context.mounted) return;
-  final messenger = ScaffoldMessenger.of(context);
   final navigator = Navigator.of(context);
   final route = ModalRoute.of(context);
   try {
     await ref.read(albumActionsProvider.notifier).setDeleted([asset.id], true);
     if (route?.isCurrent == true) navigator.pop();
-    if (messenger.mounted) {
-      messenger.showSnackBar(
-        const SnackBar(content: Text('已标记待删除，可在「含待删除」中恢复')),
-      );
-    }
   } catch (error) {
-    if (messenger.mounted) {
-      messenger.showSnackBar(SnackBar(content: Text('操作失败: $error')));
-    }
+    displaySnackBar(context, '操作失败: $error');
   }
 }

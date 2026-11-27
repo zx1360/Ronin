@@ -426,11 +426,6 @@ class _ProfileUserState extends ConsumerState<ProfileUser> {
 
     if (confirmed == true && mounted) {
       await ref.read(appSettingsProvider.notifier).clearAvatar();
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('已恢复默认头像')));
-      }
     }
   }
 
@@ -448,11 +443,6 @@ class _ProfileUserState extends ConsumerState<ProfileUser> {
 
     if (savedResult != null) {
       await ref.read(appSettingsProvider.notifier).updateNickname(savedResult);
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('昵称已更新')));
-      }
     }
   }
 
@@ -470,11 +460,6 @@ class _ProfileUserState extends ConsumerState<ProfileUser> {
 
     if (savedResult != null) {
       await ref.read(appSettingsProvider.notifier).updateSignature(savedResult);
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('签名已更新')));
-      }
     }
   }
 }

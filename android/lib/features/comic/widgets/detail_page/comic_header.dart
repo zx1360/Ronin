@@ -94,12 +94,6 @@ class ComicHeader extends ConsumerWidget {
                                 );
                                 return;
                               }
-
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text("已加入下载任务，可返回列表查看进度"),
-                                ),
-                              );
                             },
                             label: Text("下载"),
                             icon: Icon(Icons.download),

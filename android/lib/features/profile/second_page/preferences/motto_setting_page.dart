@@ -165,11 +165,6 @@ class _MottoSettingPageState extends ConsumerState<MottoSettingPage> {
 
     if (savedResult != null && savedResult.isNotEmpty) {
       await ref.read(appSettingsProvider.notifier).addMotto(savedResult);
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('座右铭添加成功')));
-      }
     }
   }
 
@@ -192,11 +187,6 @@ class _MottoSettingPageState extends ConsumerState<MottoSettingPage> {
       await ref
           .read(appSettingsProvider.notifier)
           .updateMotto(index, savedResult);
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('座右铭更新成功')));
-      }
     }
   }
 
@@ -229,11 +219,6 @@ class _MottoSettingPageState extends ConsumerState<MottoSettingPage> {
 
     if (confirmed == true && mounted) {
       await ref.read(appSettingsProvider.notifier).removeMotto(index);
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('删除成功')));
-      }
     }
   }
 }

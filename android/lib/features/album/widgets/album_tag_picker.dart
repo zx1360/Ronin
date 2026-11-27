@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:torrid/core/modals/snack_bar.dart';
 import 'package:torrid/features/gallery/models/media_asset.dart';
 import 'package:torrid/features/gallery/models/tag.dart';
 import 'package:torrid/features/gallery/models/tag_tree.dart';
@@ -48,18 +49,11 @@ Future<void> editAlbumSelectionTags(
     if (context.mounted) onApplied();
   } catch (error) {
     message = '$label失败：$error';
+    if (!context.mounted) return;
+    displaySnackBar(context, message);
   }
-  if (!context.mounted) return;
-  ScaffoldMessenger.of(context)
-    ..removeCurrentSnackBar()
-    ..showSnackBar(
-      SnackBar(
-        content: Text(message),
-        behavior: SnackBarBehavior.floating,
-        margin: const EdgeInsets.fromLTRB(12, 0, 12, 72),
-        duration: const Duration(seconds: 2),
-      ),
-    );
+  // if (!context.mounted) return;
+  // displaySnackBar(context, message);
 }
 
 Future<Set<String>?> showAlbumTagPicker(

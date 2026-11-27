@@ -357,12 +357,6 @@ class _NarrativeCard extends StatelessWidget {
                   onPressed: () {
                     // 文本不做可选中：与对话页同理，选择器会抢走上下拖动
                     Clipboard.setData(ClipboardData(text: content));
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('已复制'),
-                        duration: Duration(seconds: 1),
-                      ),
-                    );
                   },
                   icon: const Icon(Icons.copy_all_outlined, size: 18),
                 ),

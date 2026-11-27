@@ -1,3 +1,4 @@
+import 'package:torrid/core/modals/snack_bar.dart';
 import 'package:torrid/core/modals/text_input_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -653,7 +654,7 @@ class _AlbumPageState extends ConsumerState<AlbumPage>
       await action();
       if (!mounted) return;
       _clearSelection();
-      if (ok != null) _snack(ok);
+      // if (ok != null) _snack(ok);
     } catch (e) {
       _snack('操作失败: $e');
     }
@@ -661,8 +662,6 @@ class _AlbumPageState extends ConsumerState<AlbumPage>
 
   void _snack(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message), duration: const Duration(seconds: 2)),
-    );
+    displaySnackBar(context, message);
   }
 }
