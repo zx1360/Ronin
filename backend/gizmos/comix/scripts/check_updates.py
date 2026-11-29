@@ -12,31 +12,16 @@
 from __future__ import annotations
 
 import argparse
-import json
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from comix import scheduler
-
-
-def _json_default(obj):
-    from datetime import date, datetime
-
-    if isinstance(obj, (datetime, date)):
-        return obj.isoformat()
-    raise TypeError(f"Object of type {type(obj).__name__} is not JSON serializable")
+from comix import cli, scheduler
 
 
 def main() -> int:
-    import sys as _sys
-
-    for stream in (_sys.stdout, _sys.stderr):
-        try:
-            stream.reconfigure(encoding="utf-8")
-        except Exception:
-            pass
+    cli.configure_utf8_stdio()
 
     parser = argparse.ArgumentParser(description="全量更新检查")
     parser.add_argument("--download", action="store_true", help="自动增量下载新章节")
@@ -46,14 +31,16 @@ def main() -> int:
 
     comics = scheduler.list_comics()
     if not comics:
-        print(json.dumps({"ok": True, "data": {"reports": [], "message": "暂无已登记漫画"}},
-                         ensure_ascii=False, default=_json_default) if args.json else "暂无已登记漫画")
+        if args.json:
+            cli.emit_ok({"reports": [], "message": "暂无已登记漫画"})
+        else:
+            print("暂无已登记漫画")
         return 2
 
     result = scheduler.check_updates(all_comics=True, download=args.download, latest_n=args.latest)
 
     if args.json:
-        print(json.dumps({"ok": True, "data": result}, ensure_ascii=False, default=_json_default))
+        cli.emit_ok(result)
         return 0
 
     for r in result["reports"]:

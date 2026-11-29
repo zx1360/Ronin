@@ -76,6 +76,35 @@ func Placeholders(n int) string {
 	return strings.TrimSuffix(strings.Repeat("?,", n), ",")
 }
 
+// Args 把切片元素转为 SQL 参数切片。
+func Args[T any](values []T) []any {
+	args := make([]any, len(values))
+	for i, v := range values {
+		args[i] = v
+	}
+	return args
+}
+
+// SplitCSV 按逗号切分并去除空白项。
+func SplitCSV(raw string) []string {
+	var out []string
+	for _, part := range strings.Split(raw, ",") {
+		if part = strings.TrimSpace(part); part != "" {
+			out = append(out, part)
+		}
+	}
+	return out
+}
+
+// TruncateRunes 按 rune 上限安全截断文本，避免拆断多字节 UTF-8 字符。
+func TruncateRunes(s string, max int) string {
+	runes := []rune(s)
+	if len(runes) <= max {
+		return s
+	}
+	return string(runes[:max])
+}
+
 // IsBusy 报告错误是否为 SQLite 写锁竞争（单写者模型下需退避重试）。
 func IsBusy(err error) bool {
 	if err == nil {

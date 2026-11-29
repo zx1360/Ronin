@@ -241,13 +241,6 @@ CREATE TABLE IF NOT EXISTS deletion_candidates (
     reason   TEXT NOT NULL
 );
 
--- 运行时设置（能力开关、VLM 模型选择）
-CREATE TABLE IF NOT EXISTS settings (
-    key        TEXT PRIMARY KEY,
-    value      TEXT NOT NULL,
-    updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now', 'localtime'))
-);
-
 CREATE TABLE IF NOT EXISTS trace_backup (
     id       INTEGER PRIMARY KEY CHECK (id = 1),
     revision INTEGER NOT NULL CHECK (revision > 0),
@@ -291,11 +284,5 @@ CREATE TRIGGER IF NOT EXISTS trg_jobs_updated_at AFTER UPDATE ON jobs FOR EACH R
 WHEN NEW.updated_at IS OLD.updated_at
 BEGIN
     UPDATE jobs SET updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now', 'localtime') WHERE id = NEW.id;
-END;
-
-CREATE TRIGGER IF NOT EXISTS trg_settings_updated_at AFTER UPDATE ON settings FOR EACH ROW
-WHEN NEW.updated_at IS OLD.updated_at
-BEGIN
-    UPDATE settings SET updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now', 'localtime') WHERE key = NEW.key;
 END;
 

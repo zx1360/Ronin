@@ -31,8 +31,7 @@ coverage/
 /cert/
 /comic_index.json
 
-# 生成的参考快照和隔离验收目录
-/backend/references/generated/
+# 隔离验收目录
 .acceptance-*/
 /.optimization-check-*/
 /.refactor-check/

@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:isolate';
 
 import 'package:dio/dio.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:torrid/core/services/io/io_service.dart';
+import 'package:torrid/core/services/network/api_client.dart';
 import 'package:torrid/features/chat/services/chat_store.dart';
 import 'package:torrid/features/chat/models/chat_models.dart';
 import 'package:torrid/features/chat/models/chat_options.dart';
@@ -282,7 +284,7 @@ class ChatController extends _$ChatController {
       }
     } catch (e) {
       if (!identical(_cancelToken, cancelToken)) return;
-      final cancelled = e is DioException && e.type == DioExceptionType.cancel;
+      final cancelled = ApiClient.isCancelError(e);
       _patchAssistant(
         conversationId,
         assistantMessageId,
@@ -416,6 +418,7 @@ class ChatController extends _$ChatController {
     _chat = _chat.copyWith(
       conversations: _replaceConversation(
         conversation.copyWith(messages: messages, updatedAt: DateTime.now()),
+        resort: false,
       ),
     );
   }
@@ -447,7 +450,18 @@ class ChatController extends _$ChatController {
     return null;
   }
 
-  List<ChatConversation> _replaceConversation(ChatConversation conversation) {
+  List<ChatConversation> _replaceConversation(
+    ChatConversation conversation, {
+    bool resort = true,
+  }) {
+    if (!resort) {
+      final list = List<ChatConversation>.of(_chat.conversations);
+      final index = list.indexWhere((item) => item.id == conversation.id);
+      if (index >= 0) {
+        list[index] = conversation;
+        return list;
+      }
+    }
     return _sorted([
       for (final item in _chat.conversations)
         if (item.id != conversation.id) item,
@@ -492,12 +506,13 @@ class ChatController extends _$ChatController {
   }
 }
 
-/// 读取本地图片为 base64（供内联发送）。
+/// 读取本地图片为 base64（供内联发送，在后台 Isolate 编码避免阻塞主线程）。
 Future<String?> readLocalImage(String relativePath) async {
   try {
     final file = await IoService.getImageFile(relativePath);
     if (file == null) return null;
-    return base64Encode(await file.readAsBytes());
+    final bytes = await file.readAsBytes();
+    return Isolate.run(() => base64Encode(bytes));
   } catch (_) {
     return null;
   }

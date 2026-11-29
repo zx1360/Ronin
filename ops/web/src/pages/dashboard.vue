@@ -1,10 +1,9 @@
-<script>
-import { ref, onMounted } from 'vue';
+<script setup>
+import { ref, computed, onMounted } from 'vue';
 import { useApi } from '../api.js';
 import { state } from '../store.js';
 import Card from '../components/Card.vue';
 import Placeholder from '../components/Placeholder.vue';
-import Badge from '../components/Badge.vue';
 import { usePolling } from '../composables.js';
 import { formatBytes, formatTime } from '../utils.js';
 
@@ -17,56 +16,50 @@ const STORAGE_LABELS = {
   galleryDeleted: '已删除（Deleted）',
 };
 
-export default {
-  components: { Card, Placeholder, Badge },
-  setup() {
-    const api = useApi();
-    const overview = ref(null);
-    const error = ref('');
-    const updatedAt = ref(null);
-    const loading = ref(false);
+const api = useApi();
+const overview = ref(null);
+const error = ref('');
+const updatedAt = ref(null);
+const loading = ref(false);
 
-    const load = async () => {
-      if (loading.value || api.signal.aborted) return;
-      loading.value = true;
-      try {
-        overview.value = await api.get('/API/ops/overview', { timeoutMs: 30000 });
-        error.value = '';
-        updatedAt.value = new Date().toISOString();
-      } catch (err) {
-        if (api.signal.aborted) return;
-        error.value = err.message;
-      } finally {
-        loading.value = false;
-      }
-    };
-
-    const poller = usePolling(load, {
-      interval: () => Object.values(overview.value?.storage || {}).some((row) => row.pending)
-        ? 1 : state.settings.auto_refresh_seconds || 10,
-      enabled: () => true,
-    });
-
-    onMounted(() => poller.trigger());
-
-    const storageRows = () => {
-      const storage = overview.value?.storage || {};
-      return Object.keys(STORAGE_LABELS)
-        .filter((key) => storage[key])
-        .map((key) => ({ key, label: STORAGE_LABELS[key], ...storage[key] }));
-    };
-
-    return { state, overview, error, updatedAt, loading, storageRows, formatBytes, formatTime, load };
-  },
+const load = async () => {
+  if (loading.value || api.signal.aborted) return;
+  loading.value = true;
+  try {
+    overview.value = await api.get('/API/ops/overview', { timeoutMs: 30000 });
+    error.value = '';
+    updatedAt.value = new Date().toISOString();
+  } catch (err) {
+    if (api.signal.aborted) return;
+    error.value = err.message;
+  } finally {
+    loading.value = false;
+  }
 };
+
+const poller = usePolling(load, {
+  interval: () => (Object.values(overview.value?.storage || {}).some((row) => row.pending)
+    ? 1
+    : state.settings.auto_refresh_seconds || 10),
+  enabled: () => true,
+});
+
+onMounted(() => poller.trigger());
+
+const storageRows = computed(() => {
+  const storage = overview.value?.storage || {};
+  return Object.keys(STORAGE_LABELS)
+    .filter((key) => storage[key])
+    .map((key) => ({ key, label: STORAGE_LABELS[key], ...storage[key] }));
+});
 </script>
 
 <template>
   <div>
-    <div class="row between">
+    <div class="row between mb-sm">
       <div class="row">
         <span class="muted small" v-if="updatedAt">更新于 {{ formatTime(updatedAt) }}</span>
-        <button class="ghost sm" :disabled="loading" @click="load()">{{ loading ? '刷新中…' : '刷新' }}</button>
+        <button class="ghost sm" :disabled="loading" @click="poller.trigger()">{{ loading ? '刷新中…' : '刷新' }}</button>
       </div>
     </div>
 
@@ -77,11 +70,11 @@ export default {
         <Card title="服务">
           <div class="col">
             <div class="row">
-              <Badge kind="primary">X-API-Key 鉴权</Badge>
+              <span class="badge primary">X-API-Key 鉴权</span>
               <span class="muted">端口 {{ overview.service.port }}</span>
             </div>
             <div class="mono muted">{{ overview.service.staticDir }}</div>
-            <div class="small" style="color: var(--error)" v-if="overview.service.staticDirError">
+            <div class="small error" v-if="overview.service.staticDirError">
               {{ overview.service.staticDirError }}
             </div>
           </div>
@@ -89,29 +82,29 @@ export default {
 
         <Card title="数据库">
           <div class="col">
-            <Badge :kind="overview.database.reachable ? 'success' : 'error'">
+            <span class="badge" :class="overview.database.reachable ? 'success' : 'error'">
               {{ overview.database.reachable ? '可连接' : '不可用' }}
-            </Badge>
+            </span>
             <div class="mono muted">{{ state.paths.dbFile }}</div>
-            <div class="small" style="color: var(--error)" v-if="overview.database.error">{{ overview.database.error }}</div>
+            <div class="small error" v-if="overview.database.error">{{ overview.database.error }}</div>
           </div>
         </Card>
 
         <Card title="本机依赖">
           <div class="col">
             <div class="row">
-              <Badge :kind="state.cli.gallery.available ? 'success' : 'error'">
+              <span class="badge" :class="state.cli.gallery.available ? 'success' : 'error'">
                 gallery CLI {{ state.cli.gallery.available ? '就绪' : '不可用' }}
-              </Badge>
-              <Badge :kind="state.deps.ffmpeg ? 'success' : 'warning'">
+              </span>
+              <span class="badge" :class="state.deps.ffmpeg ? 'success' : 'warning'">
                 ffmpeg {{ state.deps.ffmpeg ? '就绪' : '缺失' }}
-              </Badge>
-              <Badge :kind="state.deps.ffprobe ? 'success' : 'warning'">
+              </span>
+              <span class="badge" :class="state.deps.ffprobe ? 'success' : 'warning'">
                 ffprobe {{ state.deps.ffprobe ? '就绪' : '缺失' }}
-              </Badge>
+              </span>
             </div>
             <div class="mono muted">{{ state.cli.gallery.path }}</div>
-            <div class="small" style="color: var(--warning)" v-if="!state.cli.gallery.available">
+            <div class="small warning" v-if="!state.cli.gallery.available">
               {{ state.cli.gallery.message }}
             </div>
           </div>
@@ -125,11 +118,13 @@ export default {
             <tr><th>目录</th><th>状态</th><th>文件数</th><th>体积</th><th>路径</th></tr>
           </thead>
           <tbody>
-            <tr v-for="row in storageRows()" :key="row.key">
+            <tr v-for="row in storageRows" :key="row.key">
               <td>{{ row.label }}</td>
               <td>
-                <Badge :kind="row.pending ? 'warning' : row.exists ? 'success' : 'error'">{{ row.pending ? '统计中…' : row.exists ? '存在' : '不存在' }}</Badge>
-                <span class="small" style="color: var(--error)" v-if="row.error"> {{ row.error }}</span>
+                <span class="badge" :class="row.pending ? 'warning' : row.exists ? 'success' : 'error'">
+                  {{ row.pending ? '统计中…' : row.exists ? '存在' : '不存在' }}
+                </span>
+                <span class="small error" v-if="row.error"> {{ row.error }}</span>
               </td>
               <td>{{ row.pending ? '—' : row.files }}</td>
               <td>{{ row.pending ? '—' : formatBytes(row.bytes) }}</td>

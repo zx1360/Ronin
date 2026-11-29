@@ -8,7 +8,7 @@ package review
 import (
 	"encoding/json"
 	"fmt"
-	"math/rand"
+	"math/rand/v2"
 	"sort"
 	"strings"
 	"time"
@@ -181,15 +181,16 @@ func Collect(r Range, wantEssays, wantRecords int, excludeEssayIDs ...uuid.UUID)
 		}
 	}
 
+	styleIndex := indexStyles(styles)
 	data := &Data{Stats: Stats{
 		From: r.From.Format("2006-01-02"),
 		To:   r.To.Format("2006-01-02"),
 		Days: r.Days(),
 	}}
 	data.Stats.Essay = collectEssays(r, visible, labelNames)
-	data.Stats.Booklet = collectBooklet(r, styles, records)
+	data.Stats.Booklet = collectBooklet(r, styleIndex, records)
 	data.Essays = sampleEssaysIn(r, visible, labelNames, wantEssays)
-	data.Records = sampleRecordsIn(r, styles, records, wantRecords)
+	data.Records = sampleRecordsIn(r, styleIndex, records, wantRecords)
 	return data, nil
 }
 
@@ -230,14 +231,13 @@ func collectEssays(r Range, articles []model.EssayArticle, labelNames map[string
 	return stats
 }
 
-// sampleEssaysIn 在范围内随机抽取若干随笔（不足则全取）。
 func sampleEssaysIn(r Range, articles []model.EssayArticle, labelNames map[string]string, want int) []EssaySample {
 	if want <= 0 {
 		return nil
 	}
 	var inRange []model.EssayArticle
 	for _, item := range articles {
-		if r.Contains(localDay(item.Date.Time())) {
+		if r.Contains(localDay(item.Date.Time())) && strings.TrimSpace(item.Content) != "" {
 			inRange = append(inRange, item)
 		}
 	}
@@ -246,7 +246,6 @@ func sampleEssaysIn(r Range, articles []model.EssayArticle, labelNames map[strin
 		inRange = inRange[:want]
 	}
 
-	// 抽出的几条按时间排序，读起来才像一条线索。
 	sort.Slice(inRange, func(i, j int) bool { return inRange[i].Date.Time().Before(inRange[j].Date.Time()) })
 
 	samples := make([]EssaySample, 0, len(inRange))
@@ -257,31 +256,25 @@ func sampleEssaysIn(r Range, articles []model.EssayArticle, labelNames map[strin
 				names = append(names, name)
 			}
 		}
-		content := strings.TrimSpace(item.Content)
-		if content == "" {
-			continue // 只有图片没有正文的随笔，对写作回顾没有价值
-		}
 		samples = append(samples, EssaySample{
 			Date:      localDay(item.Date.Time()).Format("2006-01-02"),
 			Title:     truncate(strings.TrimSpace(item.Title), 100),
 			WordCount: item.WordCount,
 			Labels:    names,
 			Mood:      moodLabel(item.Mood),
-			Content:   truncate(content, maxSampleRunes),
+			Content:   truncate(strings.TrimSpace(item.Content), maxSampleRunes),
 		})
 	}
 	return samples
 }
 
-// ---------- 打卡 ----------
-
-func collectBooklet(r Range, styles []model.BookletStyle, records []model.BookletRecord) BookletStats {
+func collectBooklet(r Range, styleIndex map[string]styleInfo, records []model.BookletRecord) BookletStats {
 	stats := BookletStats{Moods: []Count{}, Groups: []GroupStats{}}
-	styleIndex := indexStyles(styles)
 
 	var days []time.Time
+	messageDays := map[string]bool{}
+	fullyDoneDays := map[string]bool{}
 	moodCount := map[string]int{}
-	// 按项目组累计：记录数、全勤天数、已完成/应完成任务数。
 	type groupAcc struct {
 		records  int
 		fullDays int
@@ -295,10 +288,11 @@ func collectBooklet(r Range, styles []model.BookletStyle, records []model.Bookle
 		if !r.Contains(day) {
 			continue
 		}
+		dayKey := day.Format("2006-01-02")
 		stats.RecordCount++
 		days = append(days, day)
 		if strings.TrimSpace(rec.Message) != "" {
-			stats.MessageDays++
+			messageDays[dayKey] = true
 		}
 		if label := moodLabel(rec.Mood); label != "" {
 			moodCount[label]++
@@ -308,7 +302,7 @@ func collectBooklet(r Range, styles []model.BookletStyle, records []model.Bookle
 		group := styleIndex[rec.StyleID.String()]
 		done, total := countDone(completion, group.tasks)
 		if total > 0 && done == total {
-			stats.FullyDoneDays++
+			fullyDoneDays[dayKey] = true
 		}
 
 		acc := accs[rec.StyleID.String()]
@@ -325,6 +319,8 @@ func collectBooklet(r Range, styles []model.BookletStyle, records []model.Bookle
 	}
 
 	stats.ActiveDays = distinctDays(days)
+	stats.MessageDays = len(messageDays)
+	stats.FullyDoneDays = len(fullyDoneDays)
 	stats.LongestStreak = longestStreak(days)
 	stats.Moods = topCounts(moodCount, 0)
 
@@ -356,8 +352,7 @@ func collectBooklet(r Range, styles []model.BookletStyle, records []model.Bookle
 	return stats
 }
 
-// sampleRecordsIn 在范围内随机抽取若干打卡记录（不足则全取）。
-func sampleRecordsIn(r Range, styles []model.BookletStyle, records []model.BookletRecord, want int) []RecordSample {
+func sampleRecordsIn(r Range, styleIndex map[string]styleInfo, records []model.BookletRecord, want int) []RecordSample {
 	if want <= 0 {
 		return nil
 	}
@@ -373,7 +368,6 @@ func sampleRecordsIn(r Range, styles []model.BookletStyle, records []model.Bookl
 	}
 	sort.Slice(inRange, func(i, j int) bool { return inRange[i].Date.Time().Before(inRange[j].Date.Time()) })
 
-	styleIndex := indexStyles(styles)
 	samples := make([]RecordSample, 0, len(inRange))
 	for _, rec := range inRange {
 		group := styleIndex[rec.StyleID.String()]
@@ -534,12 +528,11 @@ func topCounts(counts map[string]int, limit int) []Count {
 	return items
 }
 
-// shuffle 就地洗牌。回顾的"随机素材"每次生成都换一批，因此用时间播种。
 func shuffle(n int, swap func(i, j int)) {
 	if n < 2 {
 		return
 	}
-	rand.New(rand.NewSource(time.Now().UnixNano())).Shuffle(n, swap)
+	rand.Shuffle(n, swap)
 }
 
 // truncate 按 rune 截断，避免把多字节字符截坏。

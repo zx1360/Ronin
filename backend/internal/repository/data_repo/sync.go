@@ -21,6 +21,11 @@ const SyncVersion = 2
 
 var ErrInvalidSyncCursor = errors.New("同步游标已失效，请重新完整合并")
 var ErrSyncConflict = errors.New("另一端已更新数据，本次修改未写入；请核对最新版本后重试")
+var ErrInvalidData = errors.New("同步数据校验失败")
+
+func invalidData(format string, args ...any) error {
+	return fmt.Errorf("%w: "+format, append([]any{ErrInvalidData}, args...)...)
+}
 
 type Tombstone struct {
 	Collection string         `json:"collection"`
@@ -224,13 +229,13 @@ func MergeSync(module string, data SyncData) error {
 
 func MergeSyncWithReceipt(module string, data SyncData, receipt *[]EssayReceipt) error {
 	if data.SyncVersion != SyncVersion {
-		return fmt.Errorf("请更新客户端：用户数据需要 sync_version=%d 的增量合并协议", SyncVersion)
+		return invalidData("请更新客户端：用户数据需要 sync_version=%d 的增量合并协议", SyncVersion)
 	}
 	if _, ok := collections[module]; !ok {
-		return fmt.Errorf("不支持的模块: %s", module)
+		return invalidData("不支持的模块: %s", module)
 	}
 	if (module == "essay" && (len(data.Styles)+len(data.Records) > 0)) || (module == "booklet" && (len(data.Essays)+len(data.Labels) > 0)) {
-		return fmt.Errorf("提交的数据不属于当前模块")
+		return invalidData("提交的数据不属于当前模块")
 	}
 	ctx, cancel := db.GetLongCtx()
 	defer cancel()
@@ -258,7 +263,7 @@ func MergeSyncWithReceipt(module string, data SyncData, receipt *[]EssayReceipt)
 			}
 			key := "delete:" + item.Collection + ":" + item.ID
 			if seen[key] {
-				return fmt.Errorf("数据 ID 重复: %s", key)
+				return invalidData("数据 ID 重复: %s", key)
 			}
 			seen[key] = true
 			updated, err := deleteRow(ctx, tx, module, spec, item.ID, dbutil.TS(item.UpdatedAt.Time()))
@@ -281,7 +286,7 @@ func MergeSyncWithReceipt(module string, data SyncData, receipt *[]EssayReceipt)
 				id, _ := row["id"].(string)
 				key := "row:" + name + ":" + id
 				if seen[key] {
-					return fmt.Errorf("数据 ID 重复: %s", key)
+					return invalidData("数据 ID 重复: %s", key)
 				}
 				seen[key] = true
 				updated, err := mergeRow(ctx, tx, module, spec, row, data.EssaySchemaVersion >= model.EssaySchemaVersion)
@@ -329,10 +334,10 @@ func MergeSyncWithReceipt(module string, data SyncData, receipt *[]EssayReceipt)
 func validVersion(id string, updated model.FlexTime) error {
 	parsed, err := uuid.Parse(id)
 	if err != nil || parsed == uuid.Nil || updated.Time().IsZero() {
-		return fmt.Errorf("数据缺少有效的 id 或 updated_at")
+		return invalidData("数据缺少有效的 id 或 updated_at")
 	}
 	if updated.Time().After(time.Now().Add(5 * time.Minute)) {
-		return fmt.Errorf("updated_at 超前超过五分钟，请校准设备时间")
+		return invalidData("updated_at 超前超过五分钟，请校准设备时间")
 	}
 	return nil
 }
@@ -370,7 +375,7 @@ func deleteRow(ctx context.Context, tx *sql.Tx, module string, spec collection, 
 		var parent *string
 		_ = tx.QueryRowContext(ctx, `SELECT name,parent_id FROM essay_labels WHERE id=?`, id).Scan(&name, &parent)
 		if id == model.HiddenEssayLabelID || (name == "隐藏" && parent == nil) {
-			return false, fmt.Errorf("隐藏标签不可删除")
+			return false, invalidData("隐藏标签不可删除")
 		}
 	}
 	if spec.name == "styles" {
@@ -387,7 +392,7 @@ func deleteRow(ctx context.Context, tx *sql.Tx, module string, spec collection, 
 			}
 			if updated > stamp {
 				rows.Close()
-				return false, fmt.Errorf("样式存在更新的打卡记录，请刷新后再删除")
+				return false, invalidData("样式存在更新的打卡记录，请刷新后再删除")
 			}
 			ids = append(ids, child)
 		}
@@ -411,11 +416,12 @@ func deleteRow(ctx context.Context, tx *sql.Tx, module string, spec collection, 
 
 func mergeRow(ctx context.Context, tx *sql.Tx, module string, spec collection, row map[string]any, splitLabels bool) (bool, error) {
 	id, _ := row["id"].(string)
-	var updated model.FlexTime
-	raw, _ := json.Marshal(row["updated_at"])
-	if err := json.Unmarshal(raw, &updated); err != nil {
-		return false, err
+	updatedRaw, _ := row["updated_at"].(string)
+	updatedAt, err := dbutil.ParseTS(updatedRaw)
+	if err != nil {
+		return false, invalidData("无效的 updated_at")
 	}
+	updated := model.FlexTime(updatedAt)
 	if err := validVersion(id, updated); err != nil {
 		return false, err
 	}
@@ -463,8 +469,9 @@ func mergeRow(ctx context.Context, tx *sql.Tx, module string, spec collection, r
 		return false, err
 	}
 	if spec.name == "records" {
+		styleID, _ := row["style_id"].(string)
 		styles, _ := findCollection(module, "styles")
-		parent, deleted, err := rowVersion(ctx, tx, module, styles, row["style_id"].(string))
+		parent, deleted, err := rowVersion(ctx, tx, module, styles, styleID)
 		if err != nil {
 			return false, err
 		}
@@ -472,8 +479,11 @@ func mergeRow(ctx context.Context, tx *sql.Tx, module string, spec collection, r
 			return true, trackChange(ctx, tx, module, spec, id, parent, true)
 		}
 		var tasksRaw string
-		if err := tx.QueryRowContext(ctx, `SELECT tasks FROM booklet_styles WHERE id=?`, row["style_id"]).Scan(&tasksRaw); err != nil {
-			return false, fmt.Errorf("打卡样式不存在，请刷新后重试")
+		if err := tx.QueryRowContext(ctx, `SELECT tasks FROM booklet_styles WHERE id=?`, styleID).Scan(&tasksRaw); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return false, invalidData("打卡样式不存在，请刷新后重试")
+			}
+			return false, err
 		}
 		var tasks []struct {
 			ID string `json:"id"`
@@ -481,17 +491,18 @@ func mergeRow(ctx context.Context, tx *sql.Tx, module string, spec collection, r
 		if err := json.Unmarshal([]byte(tasksRaw), &tasks); err != nil {
 			return false, err
 		}
-		completion := row["task_completion"].(map[string]any)
+		completion, _ := row["task_completion"].(map[string]any)
 		if len(completion) != len(tasks) {
-			return false, fmt.Errorf("打卡任务与样式不一致")
+			return false, invalidData("打卡任务与样式不一致")
 		}
 		for _, task := range tasks {
 			if _, ok := completion[task.ID]; !ok {
-				return false, fmt.Errorf("打卡任务与样式不一致")
+				return false, invalidData("打卡任务与样式不一致")
 			}
 		}
+		dateText, _ := row["date"].(string)
 		var other, otherStamp string
-		err = tx.QueryRowContext(ctx, `SELECT id,updated_at FROM booklet_records WHERE style_id=? AND date=? AND id<>?`, row["style_id"], row["date"].(string)[:10], id).Scan(&other, &otherStamp)
+		err = tx.QueryRowContext(ctx, `SELECT id,updated_at FROM booklet_records WHERE style_id=? AND date=? AND id<>?`, styleID, dateText[:10], id).Scan(&other, &otherStamp)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return false, err
 		}

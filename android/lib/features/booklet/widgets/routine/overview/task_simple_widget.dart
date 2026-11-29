@@ -1,7 +1,5 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
-import 'package:torrid/core/services/io/io_service.dart';
+import 'package:torrid/core/widgets/file_img_builder/file_img_builder.dart';
 
 /// 任务简洁展示组件
 /// 用于 Overview 页面展示任务的基本信息和完成次数
@@ -49,35 +47,9 @@ class TaskSimpleWidget extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // 任务相关图片
           ClipRRect(
             borderRadius: BorderRadius.circular(8),
-            child: FutureBuilder<File?>(
-              future: IoService.getImageFile(imgUrl),
-              builder: (context, snapshot) {
-                if (snapshot.connectionState == ConnectionState.done) {
-                  if (snapshot.hasData) {
-                    return Image.file(
-                      snapshot.data!,
-                      width: 60,
-                      height: 60,
-                      fit: BoxFit.cover,
-                      errorBuilder: (context, error, stackTrace) {
-                        return _buildPlaceholder();
-                      },
-                    );
-                  }
-                }
-                return Container(
-                  width: 60,
-                  height: 60,
-                  color: Colors.yellow.shade200,
-                  child: snapshot.connectionState == ConnectionState.waiting
-                      ? const CircularProgressIndicator(strokeWidth: 2)
-                      : Icon(Icons.task, color: Colors.yellow.shade700),
-                );
-              },
-            ),
+            child: FileImageBuilder(relativeImagePath: imgUrl, size: 60),
           ),
           const SizedBox(width: 12),
           // 任务标题和描述等信息
@@ -118,19 +90,6 @@ class TaskSimpleWidget extends StatelessWidget {
             ),
           ),
         ],
-      ),
-    );
-  }
-
-  /// 构建图片占位符
-  Widget _buildPlaceholder() {
-    return Container(
-      width: 60,
-      height: 60,
-      color: Colors.yellow.shade200,
-      child: Icon(
-        Icons.task,
-        color: Colors.yellow.shade700,
       ),
     );
   }

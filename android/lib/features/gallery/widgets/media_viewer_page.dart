@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:photo_view/photo_view.dart';
 import 'package:torrid/app/theme/theme_book.dart';
+import 'package:torrid/core/modals/snack_bar.dart';
+import 'package:torrid/core/utils/util.dart';
 import 'package:torrid/features/gallery/models/media_asset.dart';
 import 'package:torrid/features/gallery/models/media_orientation.dart';
 import 'package:torrid/features/gallery/providers/settings_providers.dart';
@@ -169,7 +171,7 @@ class _MediaViewerPageState extends ConsumerState<MediaViewerPage> {
     final subtitle = widget.subtitleBuilder?.call(asset);
     final meta = <String>[
       if (widget.assets.length > 1) '${_index + 1}/${widget.assets.length}',
-      _formatDate(asset.capturedAt),
+      formatDateTime(asset.capturedAt),
       if (!widget.review && subtitle != null && subtitle.isNotEmpty) subtitle,
     ];
 
@@ -189,7 +191,7 @@ class _MediaViewerPageState extends ConsumerState<MediaViewerPage> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
-                    _fileName(asset.filePath),
+                    fileNameOf(asset.filePath),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontSize: 14),
@@ -331,25 +333,10 @@ class _MediaViewerPageState extends ConsumerState<MediaViewerPage> {
       );
     } catch (error) {
       if (mounted && !cancel.isCancelled) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('分享失败：$error')));
+        displaySnackBar(context, '分享失败：$error');
       }
     } finally {
       if (mounted) setState(() => _shareCancel = null);
     }
   }
-}
-
-/// 取路径最后一段作为文件名（兼容两种分隔符）。
-String _fileName(String path) {
-  final segments = path.split(RegExp(r'[/\\]'));
-  return segments.isEmpty ? path : segments.last;
-}
-
-String _formatDate(DateTime time) {
-  final local = time.toLocal();
-  String pad(int value) => value.toString().padLeft(2, '0');
-  return '${local.year}-${pad(local.month)}-${pad(local.day)} '
-      '${pad(local.hour)}:${pad(local.minute)}';
 }

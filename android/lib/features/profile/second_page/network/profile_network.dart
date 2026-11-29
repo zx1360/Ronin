@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:torrid/app/theme/theme_book.dart';
 import 'package:torrid/core/constants/spacing.dart';
+import 'package:torrid/core/modals/snack_bar.dart';
 import 'package:torrid/providers/network_config/network_config_provider.dart';
 
 class ProfileNetwork extends ConsumerStatefulWidget {
@@ -37,9 +38,7 @@ class _ProfileNetworkState extends ConsumerState<ProfileNetwork> {
         _apiKeyController.text = next.apiKey;
       }
       if (next.message != null && next.message != prev?.message) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(next.message!)),
-        );
+        displaySnackBar(context, next.message!);
         ref.read(networkConfigManagerProvider.notifier).clearMessage();
       }
     });
@@ -260,8 +259,12 @@ class _ServerConfigTileState extends ConsumerState<_ServerConfigTile> {
       _hostController.text = widget.config.host;
       _portController.text = widget.config.port;
     }
-    _checkDirty();
+    _dirty = _computeDirty();
   }
+
+  bool _computeDirty() =>
+      _hostController.text.trim() != widget.config.host ||
+      _portController.text.trim() != widget.config.port;
 
   @override
   void dispose() {
@@ -271,8 +274,7 @@ class _ServerConfigTileState extends ConsumerState<_ServerConfigTile> {
   }
 
   void _checkDirty() {
-    final dirty = _hostController.text.trim() != widget.config.host ||
-        _portController.text.trim() != widget.config.port;
+    final dirty = _computeDirty();
     if (dirty != _dirty && mounted) setState(() => _dirty = dirty);
   }
 

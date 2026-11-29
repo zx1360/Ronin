@@ -5,7 +5,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:torrid/core/services/network/cert_trust.dart';
 import 'package:torrid/core/services/network/mdns_discovery.dart';
 import 'package:torrid/core/services/storage/prefs_service.dart';
-import 'package:uuid/uuid.dart';
+import 'package:torrid/core/utils/util.dart';
 
 part 'network_config_provider.g.dart';
 
@@ -19,7 +19,7 @@ class HostConfig {
 
   /// 新建配置 (自动分配稳定 ID)
   factory HostConfig.create({String host = '', String port = ''}) {
-    return HostConfig(id: const Uuid().v4(), host: host, port: port);
+    return HostConfig(id: generateId(), host: host, port: port);
   }
 
   HostConfig copyWith({String? host, String? port}) {
@@ -275,6 +275,7 @@ class NetworkConfigManager extends _$NetworkConfigManager {
 /// 也可通过 `ref.invalidate(serverReachableProvider(address))` 手动刷新.
 @Riverpod(keepAlive: true)
 Future<bool> serverReachable(Ref ref, String address) async {
+  final token = CancelToken();
   final dio = CertTrust.createDio(
     options: BaseOptions(
       baseUrl: 'https://$address',
@@ -282,9 +283,13 @@ Future<bool> serverReachable(Ref ref, String address) async {
       receiveTimeout: const Duration(seconds: 8),
     ),
   );
+  ref.onDispose(() {
+    token.cancel();
+    dio.close();
+  });
 
   try {
-    final resp = await dio.get('/API/test');
+    final resp = await dio.get('/API/test', cancelToken: token);
     return resp.statusCode == 200;
   } catch (_) {
     return false;

@@ -1,12 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:torrid/core/modals/snack_bar.dart';
+import 'package:torrid/core/utils/util.dart';
 import 'package:torrid/features/album/models/ai_search_models.dart';
 import 'package:torrid/features/album/services/ai_api_service.dart';
 import 'package:torrid/features/gallery/models/media_asset.dart';
 import 'package:torrid/features/album/providers/album_providers.dart';
 import 'package:torrid/features/album/widgets/album_media_viewer.dart';
-import 'package:torrid/features/album/widgets/album_dialogs.dart';
 import 'package:torrid/features/album/widgets/album_media_grid.dart';
 import 'package:torrid/features/album/widgets/album_ops_sheet.dart';
 import 'package:torrid/features/album/widgets/album_tag_picker.dart';
@@ -70,9 +69,7 @@ class _AlbumSearchTabState extends ConsumerState<AlbumSearchTab>
 
   List<String> _labelsFor(MediaAsset asset) {
     if (_displayedResult?.mode == 'filename') {
-      final path = asset.filePath;
-      final separator = path.lastIndexOf(RegExp(r'[/\\]'));
-      return [path.substring(separator + 1)];
+      return [fileNameOf(asset.filePath)];
     }
     return [
       for (final source in _sourcesById[asset.id] ?? const <String>[])
@@ -376,54 +373,26 @@ class _AlbumSearchTabState extends ConsumerState<AlbumSearchTab>
     }
   }
 
-  Future<void> _setDeleted(List<MediaAsset> selected, bool deleted) async {
-    final ids = [
-      for (final asset in selected)
-        if (asset.isDeleted != deleted) asset.id,
-    ];
-    if (deleted && !await confirmAlbumDeletion(context, ids.length)) return;
-    if (!mounted) return;
-    await _submit(
-      (actions) => actions.setDeleted(ids, deleted),
-      deleted ? '已标记待删除，可在「含待删除」中恢复' : '已恢复 ${ids.length} 项',
-    );
-  }
+  Future<void> _setDeleted(List<MediaAsset> selected, bool deleted) =>
+      deleteAlbumSelection(
+        context,
+        ref,
+        selected,
+        deleted: deleted,
+        onSuccess: _clearSelection,
+      );
 
-  Future<void> _bundle(List<MediaAsset> selected) async {
-    final bundle = await showAlbumBundleDialog(context, selected);
-    if (!mounted || bundle == null) return;
-    await _submit(
-      (actions) => actions.bundle(bundle.leadId, bundle.memberIds),
-      '已捆绑所选媒体',
-    );
-  }
-
-  Future<void> _unbundle(List<MediaAsset> selected) => _submit(
-    (actions) => actions.unbundle([
-      for (final asset in selected)
-        if (asset.isGroupMember) asset.id,
-    ]),
-    '已解绑所选成员',
+  Future<void> _bundle(List<MediaAsset> selected) => bundleAlbumSelection(
+    context,
+    ref,
+    selected,
+    onSuccess: _clearSelection,
   );
 
-  Future<void> _submit(
-    Future<void> Function(AlbumActions) action,
-    String success,
-  ) async {
-    var message = success;
-    try {
-      await action(ref.read(albumActionsProvider.notifier));
-      if (mounted) _clearSelection();
-    } catch (error) {
-      message = '操作失败：$error';
-
-      if (mounted) {
-        displaySnackBar(context, message);
-      }
-    }
-    // 仅出错时显示提示信息.
-    // if (mounted) {
-    //   displaySnackBar(context, message);
-    // }
-  }
+  Future<void> _unbundle(List<MediaAsset> selected) => unbundleAlbumSelection(
+    context,
+    ref,
+    selected,
+    onSuccess: _clearSelection,
+  );
 }

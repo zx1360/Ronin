@@ -2,11 +2,14 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:torrid/core/modals/confirm_modal.dart';
+import 'package:torrid/core/modals/snack_bar.dart';
 import 'package:torrid/features/gallery/models/media_asset.dart';
 import 'package:torrid/features/gallery/providers/gallery_providers.dart';
 import 'package:torrid/features/gallery/services/gallery_preview_catalog.dart';
-import 'package:torrid/features/gallery/widgets/browser/media_grid_layout.dart';
 import 'package:torrid/features/gallery/services/media_share_service.dart';
+import 'package:torrid/features/gallery/widgets/browser/media_grid_layout.dart';
+import 'package:torrid/features/gallery/widgets/bundle_lead_dialog.dart';
 import 'package:torrid/providers/api_client/api_client_provider.dart';
 
 part '../widgets/browser/scroll_wrapper.dart';
@@ -302,21 +305,15 @@ class _MediasBrowserPageState extends ConsumerState<MediasBrowserPage> {
         return; // 不跳转，由 _GridTile 的双击处理恢复
       }
 
-      // 通过 CurrentMediaAsset 跳转，以支持标签继承等功能
       try {
         await ref.read(currentMediaAssetProvider.notifier).jumpTo(index);
         if (mounted) Navigator.pop(context);
       } catch (error) {
-        if (mounted) {
-          ScaffoldMessenger.of(
-            context,
-          ).showSnackBar(SnackBar(content: Text('切换失败：$error')));
-        }
+        if (mounted) displaySnackBar(context, '切换失败：$error');
       }
     }
   }
 
-  /// 处理长按
   void _handleLongPress(MediaAsset asset) {
     if (!_isSelectionMode) {
       setState(() {
@@ -327,7 +324,6 @@ class _MediasBrowserPageState extends ConsumerState<MediasBrowserPage> {
     }
   }
 
-  /// 切换选中状态
   void _toggleSelection(String id) {
     setState(() {
       if (_selectedIds.contains(id)) {
@@ -337,24 +333,19 @@ class _MediasBrowserPageState extends ConsumerState<MediasBrowserPage> {
         _selectedIds.add(id);
         _selectionOrder.add(id);
       }
-
-      // 如果没有选中项，退出选择模式
       if (_selectedIds.isEmpty) {
         _isSelectionMode = false;
       }
     });
   }
 
-  /// 全选
   void _selectAll(List<MediaAsset> assets) {
     setState(() {
       if (_selectedIds.length == assets.length) {
-        // 已全选，则取消全选
         _selectedIds.clear();
         _selectionOrder.clear();
         _isSelectionMode = false;
       } else {
-        // 全选
         _selectedIds.clear();
         _selectionOrder.clear();
         for (final asset in assets) {
@@ -365,7 +356,6 @@ class _MediasBrowserPageState extends ConsumerState<MediasBrowserPage> {
     });
   }
 
-  /// 退出选择模式
   void _exitSelectionMode() {
     setState(() {
       _isSelectionMode = false;
@@ -396,11 +386,7 @@ class _MediasBrowserPageState extends ConsumerState<MediasBrowserPage> {
         }
       });
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('操作失败: $e')));
-      }
+      if (mounted) displaySnackBar(context, '操作失败: $e');
     } finally {
       if (mounted) setState(() => _working = false);
     }

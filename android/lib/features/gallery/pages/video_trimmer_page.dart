@@ -6,6 +6,8 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:torrid/core/modals/snack_bar.dart';
+import 'package:torrid/core/services/network/api_client.dart';
 import 'package:torrid/features/gallery/models/media_asset.dart';
 import 'package:torrid/features/gallery/providers/gallery_providers.dart';
 import 'package:torrid/providers/api_client/api_client_provider.dart';
@@ -27,6 +29,7 @@ class _VideoTrimmerPageState extends ConsumerState<VideoTrimmerPage> {
   String? _initError, _frameError;
   Uint8List? _frame;
   Timer? _frameTimer;
+  CancelToken? _loadCancel;
   CancelToken? _frameCancel;
   int _frameRequest = 0;
 
@@ -41,17 +44,23 @@ class _VideoTrimmerPageState extends ConsumerState<VideoTrimmerPage> {
   @override
   void dispose() {
     _frameTimer?.cancel();
+    _loadCancel?.cancel();
     _frameCancel?.cancel();
     _frameRequest++;
     super.dispose();
   }
 
   Future<void> _load() async {
+    _loadCancel?.cancel();
+    final token = _loadCancel = CancelToken();
     try {
       final response = await ref
           .read(apiClientManagerProvider)
-          .get(galleryMediaPath(widget.asset, 'video-info'));
-      if (!mounted) return;
+          .get(
+            galleryMediaPath(widget.asset, 'video-info'),
+            cancelToken: token,
+          );
+      if (!mounted || token.isCancelled) return;
       final data = response.data as Map<String, dynamic>;
       final duration = (data['duration_ms'] as num).toDouble() / 1000;
       if (!duration.isFinite || duration <= 0) throw StateError('无法读取视频时长');
@@ -89,7 +98,9 @@ class _VideoTrimmerPageState extends ConsumerState<VideoTrimmerPage> {
       });
       _requestPreview(immediate: true);
     } catch (e) {
-      if (mounted) setState(() => _initError = '视频信息加载失败: $e');
+      if (mounted && !ApiClient.isCancelError(e)) {
+        setState(() => _initError = '视频信息加载失败: $e');
+      }
     }
   }
 
@@ -174,11 +185,7 @@ class _VideoTrimmerPageState extends ConsumerState<VideoTrimmerPage> {
         Navigator.pop(context);
       }
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('保存失败: $e')));
-      }
+      if (mounted) displaySnackBar(context, '保存失败: $e');
     } finally {
       if (mounted) setState(() => _saving = false);
     }

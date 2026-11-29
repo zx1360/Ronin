@@ -8,31 +8,18 @@ import (
 	"time"
 )
 
-// 模型仲裁
-//
-// 本机只有一块 GPU：两个 4B 模型同时驻留会互相挤占显存，双方都变慢甚至被丢回 CPU。
-// 因此同一时刻只允许一个模型在跑，规则如下：
-//   - 前台对话（交互式）优先级高：需要另一个模型时直接中断当前工作并释放其显存；
-//   - 后台批处理（VLM 自动标注）优先级低：需要另一个模型时先等待，超时才接管。
-//     否则用户一边聊天一边被反复打断，比"标注慢一点"糟糕得多。
-//
-// 被中断的一方通过 [Engine.ModelAbortReason] 读到中断原因，据此给出友好提示而不是
-// 报成失败。
+// 模型仲裁：单 GPU 下同一时刻只允许一个模型在跑。
+// 前台（对话）可抢占后台；后台先等待前台结束，超时后才接管。
+// 被中断的一方通过 [ModelLease.AbortReason] 读取中断原因。
 
-// 模型使用优先级。
 const (
-	// ModelForeground 交互式工作（对话）：可抢占后台工作。
 	ModelForeground = iota
-	// ModelBackground 后台批处理：不抢占，先等待前台结束。
 	ModelBackground
 )
 
-// backgroundWaitTimeout 后台工作等待前台释放模型的最长时间，超时后接管。
-//
-// 是变量而非常量：单元测试需要把它压到毫秒级。
+// 变量而非常量：供单元测试压低超时。
 var backgroundWaitTimeout = 5 * time.Minute
 
-// modelSession 一次模型使用期。
 type modelSession struct {
 	id        int64
 	model     string
@@ -40,53 +27,45 @@ type modelSession struct {
 	priority  int
 	startedAt time.Time
 	cancel    context.CancelFunc
-	abort     string // 被中断时的原因（空串表示未被打断）
+	abort     string
 }
 
-// ModelLease 一次模型使用权。
 type ModelLease struct {
 	engine  *Engine
 	session *modelSession
 	ctx     context.Context
-
-	// Notice 本次申请需要提示调用方的说明（抢占/等待了谁），无冲突时为空。
-	Notice string
+	Notice  string
 }
 
-// Context 返回本次工作应使用的 ctx（被抢占时会被取消）。
 func (l *ModelLease) Context() context.Context { return l.ctx }
 
-// AbortReason 返回本次工作被打断的原因（空串表示未被打断）。
 func (l *ModelLease) AbortReason() string {
+	if l == nil || l.session == nil {
+		return ""
+	}
 	arb := &l.engine.arbiter
 	arb.mu.Lock()
 	defer arb.mu.Unlock()
 	return l.session.abort
 }
 
-// Release 结束本次使用：取消 ctx 并让出模型。
 func (l *ModelLease) Release() {
-	if l.session == nil || l.session.cancel == nil {
-		return // 未取得使用权的空租约（等待被取消）
+	if l == nil || l.session == nil || l.session.cancel == nil {
+		return
 	}
 	l.session.cancel()
 	l.engine.releaseModel(l.session.id)
 }
 
-// modelArbiter 模型仲裁状态。
 type modelArbiter struct {
-	mu       sync.Mutex
-	seq      int64
-	active   *modelSession
-	lastUsed string // 上一次用过的模型：切换时立即卸载，避免两个模型同时驻留
-	switched bool   // 因模型切换中断过后台批次（worker 据此把任务退回队列）
-	// lastSwitch 最近一次"后台批次被前台抢占"的说明，供桌面端展示
+	mu         sync.Mutex
+	seq        int64
+	active     []*modelSession // 同模型允许多个并发会话共存
+	lastUsed   string          // 切换模型时立刻卸载上一个，避免显存争抢
+	switched   bool            // 因模型切换中断过后台批次（worker 据此退回队列）
 	lastSwitch string
 }
 
-// UseModel 申请以 model 执行 label 描述的工作。
-//
-// 同一时刻只有一个模型在跑（见文件头注释）；调用方必须 Release。
 func (e *Engine) UseModel(ctx context.Context, model, label string, priority int) *ModelLease {
 	ctx, cancel := context.WithCancel(ctx)
 	session, notice := e.acquireModel(ctx, model, label, priority, cancel)
@@ -94,15 +73,9 @@ func (e *Engine) UseModel(ctx context.Context, model, label string, priority int
 		cancel()
 		return &ModelLease{engine: e, ctx: ctx, Notice: notice}
 	}
-	return &ModelLease{
-		engine:  e,
-		session: session,
-		ctx:     ctx,
-		Notice:  notice,
-	}
+	return &ModelLease{engine: e, session: session, ctx: ctx, Notice: notice}
 }
 
-// acquireModel 按优先级取得模型使用权；ctx 被取消时返回 nil。
 func (e *Engine) acquireModel(
 	ctx context.Context,
 	model, label string,
@@ -114,7 +87,7 @@ func (e *Engine) acquireModel(
 
 	for {
 		arb.mu.Lock()
-		if arb.active == nil || arb.active.model == model {
+		if len(arb.active) == 0 || arb.active[0].model == model {
 			arb.seq++
 			session := &modelSession{
 				id:        arb.seq,
@@ -124,8 +97,7 @@ func (e *Engine) acquireModel(
 				startedAt: time.Now(),
 				cancel:    cancel,
 			}
-			arb.active = session
-			// 显存只够一个 4B 模型：换模型时立刻卸载上一个（它的 keep_alive 可能还有数分钟）
+			arb.active = append(arb.active, session)
 			previous := arb.lastUsed
 			arb.lastUsed = model
 			arb.mu.Unlock()
@@ -134,16 +106,16 @@ func (e *Engine) acquireModel(
 			}
 			return session, notice
 		}
-		victim := arb.active
+		victims := append([]*modelSession(nil), arb.active...)
+		lead := victims[0]
 		arb.mu.Unlock()
 
 		if priority == ModelForeground {
-			notice = fmt.Sprintf("已中断正在运行的%s（%s），本次改用 %s", victim.label, victim.model, model)
-			e.abortModelSession(victim, fmt.Sprintf("模型已切换到 %s，本次工作被中断", model))
+			notice = fmt.Sprintf("已中断正在运行的%s（%s），本次改用 %s", lead.label, lead.model, model)
+			bgPreempted := e.abortModelSessions(victims, fmt.Sprintf("模型已切换到 %s，本次工作被中断", model))
 			log.Printf("[AI:model] %s", notice)
-			if victim.priority == ModelBackground {
-				e.recordSwitchNotice(fmt.Sprintf("%s 被中断：模型已切换到 %s，任务已退回队列",
-					victim.label, model))
+			if bgPreempted {
+				e.recordSwitchNotice(fmt.Sprintf("%s 被中断：模型已切换到 %s，任务已退回队列", lead.label, model))
 			}
 			continue
 		}
@@ -153,45 +125,65 @@ func (e *Engine) acquireModel(
 			return nil, notice
 		case <-time.After(time.Second):
 		}
-		if time.Since(victim.startedAt) > backgroundWaitTimeout {
+		if time.Since(lead.startedAt) > backgroundWaitTimeout {
 			notice = fmt.Sprintf("等待 %s 超过 %s，已接管模型使用权（改用 %s）",
-				victim.model, backgroundWaitTimeout, model)
-			e.abortModelSession(victim, fmt.Sprintf("模型已被后台任务接管（%s）", model))
+				lead.model, backgroundWaitTimeout, model)
+			e.abortModelSessions(victims, fmt.Sprintf("模型已被后台任务接管（%s）", model))
 			log.Printf("[AI:model] %s", notice)
 		}
 	}
 }
 
-// abortModelSession 中断指定会话：调用方随即成为新的使用者。
-func (e *Engine) abortModelSession(session *modelSession, reason string) {
+func (e *Engine) abortModelSessions(victims []*modelSession, reason string) bool {
+	if len(victims) == 0 {
+		return false
+	}
+	victimIDs := make(map[int64]bool, len(victims))
+	for _, s := range victims {
+		victimIDs[s.id] = true
+	}
+
 	arb := &e.arbiter
 	arb.mu.Lock()
-	if arb.active != nil && arb.active.id == session.id {
-		arb.active = nil
-		session.abort = reason
-		if session.priority == ModelBackground {
-			// 只有后台批次需要"退回队列"这条特殊处理
-			arb.switched = true
+	var aborted []*modelSession
+	kept := arb.active[:0]
+	bgPreempted := false
+	for _, s := range arb.active {
+		if victimIDs[s.id] {
+			s.abort = reason
+			if s.priority == ModelBackground {
+				arb.switched = true
+				bgPreempted = true
+			}
+			aborted = append(aborted, s)
+		} else {
+			kept = append(kept, s)
 		}
 	}
+	arb.active = kept
 	arb.mu.Unlock()
 
-	session.cancel()
-	// 旧模型的 keep_alive 可能还有数分钟，显式卸载以免与新模型抢显存
-	e.unloadModelAsync(session.model)
+	for _, s := range aborted {
+		s.cancel()
+	}
+	if len(aborted) > 0 {
+		e.unloadModelAsync(aborted[0].model)
+	}
+	return bgPreempted
 }
 
-// releaseModel 释放模型使用权（只释放自己那次会话）。
 func (e *Engine) releaseModel(sessionID int64) {
 	arb := &e.arbiter
 	arb.mu.Lock()
-	if arb.active != nil && arb.active.id == sessionID {
-		arb.active = nil
+	for i, s := range arb.active {
+		if s.id == sessionID {
+			arb.active = append(arb.active[:i], arb.active[i+1:]...)
+			break
+		}
 	}
 	arb.mu.Unlock()
 }
 
-// unloadModelAsync 尽力卸载模型（失败只记日志，不影响调用方）。
 func (e *Engine) unloadModelAsync(model string) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -202,7 +194,6 @@ func (e *Engine) unloadModelAsync(model string) {
 	}()
 }
 
-// recordSwitchNotice 记录后台批次被抢占的说明（供桌面端展示）。
 func (e *Engine) recordSwitchNotice(notice string) {
 	arb := &e.arbiter
 	arb.mu.Lock()
@@ -210,7 +201,6 @@ func (e *Engine) recordSwitchNotice(notice string) {
 	arb.mu.Unlock()
 }
 
-// LastSwitchNotice 返回最近一次后台批次被抢占的说明（空串表示没有）。
 func (e *Engine) LastSwitchNotice() string {
 	arb := &e.arbiter
 	arb.mu.Lock()
@@ -218,20 +208,16 @@ func (e *Engine) LastSwitchNotice() string {
 	return arb.lastSwitch
 }
 
-// ActiveModel 返回当前正在使用的模型（空串表示空闲）。
 func (e *Engine) ActiveModel() string {
 	arb := &e.arbiter
 	arb.mu.Lock()
 	defer arb.mu.Unlock()
-	if arb.active == nil {
+	if len(arb.active) == 0 {
 		return ""
 	}
-	return arb.active.model
+	return arb.active[0].model
 }
 
-// TakeSwitchAbort 返回"是否因模型切换中断过后台批次"，读取后清空。
-//
-// worker 据此把未完成的任务退回队列（而不是计一次失败）。
 func (e *Engine) TakeSwitchAbort() bool {
 	arb := &e.arbiter
 	arb.mu.Lock()

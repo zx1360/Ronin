@@ -1,6 +1,8 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:torrid/app/theme/theme_book.dart';
+import 'package:torrid/core/services/network/api_client.dart';
 import 'package:torrid/features/chat/models/chat_options.dart';
 import 'package:torrid/features/chat/providers/chat_providers.dart';
 import 'package:torrid/features/chat/services/chat_api_service.dart';
@@ -22,6 +24,7 @@ class _ChatSettingsPageState extends ConsumerState<ChatSettingsPage> {
   ChatServerInfo? _server;
   String? _modelStatus;
   bool _loadingModels = false;
+  CancelToken? _loadCancel;
 
   @override
   void initState() {
@@ -35,11 +38,14 @@ class _ChatSettingsPageState extends ConsumerState<ChatSettingsPage> {
 
   @override
   void dispose() {
+    _loadCancel?.cancel();
     _keepAliveController.dispose();
     super.dispose();
   }
 
   Future<void> _loadServerInfo({bool start = false}) async {
+    _loadCancel?.cancel();
+    final token = _loadCancel = CancelToken();
     setState(() {
       _loadingModels = true;
       _modelStatus = null;
@@ -51,9 +57,9 @@ class _ChatSettingsPageState extends ConsumerState<ChatSettingsPage> {
           ? (_server?.model ?? '')
           : options.model;
       final info = start
-          ? await api.startModel(options, model)
-          : await api.info();
-      if (!mounted) return;
+          ? await api.startModel(options, model, cancelToken: token)
+          : await api.info(cancelToken: token);
+      if (!mounted || token.isCancelled) return;
       setState(() {
         _server = info;
         if (start) {
@@ -61,9 +67,14 @@ class _ChatSettingsPageState extends ConsumerState<ChatSettingsPage> {
         }
       });
     } catch (e) {
-      if (mounted) setState(() => _modelStatus = e.toString());
+      if (mounted && !token.isCancelled && !ApiClient.isCancelError(e)) {
+        setState(() => _modelStatus = e.toString());
+      }
     } finally {
-      if (mounted) setState(() => _loadingModels = false);
+      if (mounted && identical(_loadCancel, token)) {
+        _loadCancel = null;
+        setState(() => _loadingModels = false);
+      }
     }
   }
 

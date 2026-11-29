@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -17,20 +16,14 @@ import (
 	"monarch/internal/service/review"
 )
 
-// 回顾的范围与长度上限：超出即 400，不静默夹取。
 const (
-	reviewDefaultDays   = 30
-	reviewMaxDays       = 730
-	reviewMaxRoleRunes  = 1000
-	reviewMaxToneRunes  = 500
-	reviewMaxFocusRunes = 500
-	// 未指定抽样条数时的默认值：给模型一点具体材料，又不至于挤占上下文。
+	reviewDefaultDays    = 30
+	reviewMaxDays        = 730
+	reviewMaxFocusRunes  = 500
 	defaultSampleEssays  = 3
 	defaultSampleRecords = 3
 )
 
-// 预设存储延迟初始化：只有真正用到该功能时才读写文件，
-// 避免 route_export 之类的只读进程也生成一份配置文件。
 var (
 	reviewStoreOnce sync.Once
 	reviewStore     *config.ReviewPresetStore
@@ -127,12 +120,12 @@ func Review(c *gin.Context) {
 		value string
 		limit int
 	}{
-		{"角色设定", role, reviewMaxRoleRunes},
-		{"语气要求", tone, reviewMaxToneRunes},
+		{"角色设定", role, config.ReviewMaxRoleRunes},
+		{"语气要求", tone, config.ReviewMaxToneRunes},
 		{"关注点", focus, reviewMaxFocusRunes},
 	} {
-		if utf8.RuneCountInString(item.value) > item.limit {
-			c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("%s最多 %d 字", item.label, item.limit)})
+		if err := config.CheckRunes(item.label, item.value, item.limit); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
 		}
 	}

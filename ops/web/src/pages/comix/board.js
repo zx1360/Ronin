@@ -1,7 +1,7 @@
 import { ref, computed, onMounted } from 'vue';
 import { useApi, assetUrl } from '../../api.js';
 import { state, toast, confirmAction } from '../../store.js';
-import { usePolling } from '../../composables.js';
+import { useAction, useLatest, usePolling } from '../../composables.js';
 import { taskActive } from '../../utils.js';
 import {
   chapterStatusKind,
@@ -12,13 +12,16 @@ import {
   validateRange,
 } from './helpers.js';
 
+const encodePath = (raw) => String(raw).replace(/^\/+/, '').split('/').map(encodeURIComponent).join('/');
+
 export function useComixBoard() {
   const api = useApi();
+  const { busy, run: runAction } = useAction(api);
+  const chaptersReq = useLatest();
   const unwrap = (payload) => payload.data;
 
   const config = ref(null);
   const configError = ref('');
-  const initRunning = ref(false);
 
   const loadConfig = async () => {
     try {
@@ -31,42 +34,13 @@ export function useComixBoard() {
     }
   };
 
-  const comixAvailable = computed(() => {
-    if (config.value) return config.value.available === true;
-    return state.cli.comix.available === true;
-  });
-  const comixMessage = computed(() => {
-    if (config.value && config.value.message) return config.value.message;
-    return state.cli.comix.message || '';
-  });
-  const comixPython = computed(() => {
-    const value = config.value && (config.value.python || config.value.configured_python);
-    return value || state.cli.comix.python || '—';
-  });
-  const comixRoot = computed(() => (config.value && config.value.root) || state.cli.comix.root || '—');
-
-  const runInit = async () => {
-    const ok = await confirmAction('执行 comix init：建表并注册站点（幂等，可重复执行）。', {
-      title: '确认初始化 comix',
-    });
-    if (!ok) return;
-    initRunning.value = true;
-    try {
-      const data = unwrap(await api.post('/API/comix/init', {}, { timeoutMs: 120000 }));
-      const message = data && typeof data.message === 'string' ? data.message : '';
-      toast(`初始化完成${message ? `：${message}` : ''}`, 'success');
-      await Promise.all([loadSites(), loadConfig()]);
-    } catch (err) {
-      if (api.signal.aborted) return;
-      toast(`初始化失败: ${err.message}`, 'error');
-    } finally {
-      initRunning.value = false;
-    }
-  };
+  const comixAvailable = computed(() => (config.value ? config.value.available === true : state.cli.comix.available === true));
+  const comixMessage = computed(() => config.value?.message || state.cli.comix.message || '');
+  const comixPython = computed(() => config.value?.python || config.value?.configured_python || state.cli.comix.python || '—');
+  const comixRoot = computed(() => config.value?.root || state.cli.comix.root || '—');
 
   const sites = ref([]);
   const sitesError = ref('');
-
   const loadSites = async () => {
     try {
       const data = unwrap(await api.get('/API/comix/sites'));
@@ -79,11 +53,21 @@ export function useComixBoard() {
     }
   };
 
-  // 网址提交结果只轮询任务摘要，详情统一在任务中心查看。
+  const runInit = async () => {
+    const ok = await confirmAction('执行 comix init：建表并注册站点（幂等，可重复执行）。', {
+      title: '确认初始化 comix',
+    });
+    if (!ok) return;
+    await runAction(async () => {
+      const data = unwrap(await api.post('/API/comix/init', {}, { timeoutMs: 120000 }));
+      const message = typeof data?.message === 'string' ? data.message : '';
+      toast(`初始化完成${message ? `：${message}` : ''}`, 'success');
+      await Promise.all([loadSites(), loadConfig()]);
+    }, '初始化失败');
+  };
 
   const tasks = ref([]);
   const tasksError = ref('');
-  /** 已提交但尚未出现在后端列表里的任务，用于兜底轮询。 */
   const pendingIds = ref([]);
   let pendingRounds = 0;
 
@@ -108,7 +92,6 @@ export function useComixBoard() {
   const poller = usePolling(async (signal) => {
     await loadTasks(signal);
     if (signal.aborted) return;
-    // 已提交的任务若始终不出现（被裁剪/提交被吞），不能让轮询永远跑下去
     if (pendingIds.value.length) {
       pendingRounds += 1;
       if (pendingRounds > 15) {
@@ -123,7 +106,7 @@ export function useComixBoard() {
   const trackSubmitted = async (ids) => {
     const list = (ids || []).filter(Boolean);
     if (list.length) {
-      pendingIds.value = Array.from(new Set([...pendingIds.value, ...list]));
+      pendingIds.value = [...new Set([...pendingIds.value, ...list])];
       pendingRounds = 0;
     }
     await poller.trigger();
@@ -131,7 +114,7 @@ export function useComixBoard() {
 
   const startTask = async (endpoint, body, label) => {
     const data = unwrap(await api.post(`/API/comix/${endpoint}`, body, { timeoutMs: 60000 }));
-    const taskId = data && typeof data.task_id === 'string' ? data.task_id : '';
+    const taskId = typeof data?.task_id === 'string' ? data.task_id : '';
     if (!taskId) throw new Error(`${label}未返回 task_id`);
     toast(`${label}已提交: ${taskId}`, 'success');
     await trackSubmitted([taskId]);
@@ -140,7 +123,6 @@ export function useComixBoard() {
 
   const urlInput = ref('');
   const latestInput = ref('');
-  const submitting = ref(false);
   const submitItems = ref([]);
 
   const submitResults = computed(() => {
@@ -149,10 +131,7 @@ export function useComixBoard() {
   });
 
   const submitUrls = async () => {
-    const urls = urlInput.value
-      .split('\n')
-      .map((line) => line.trim())
-      .filter(Boolean);
+    const urls = urlInput.value.split('\n').map((line) => line.trim()).filter(Boolean);
     if (!urls.length) {
       toast('请先粘贴至少一个漫画详情页网址', 'error');
       return;
@@ -160,14 +139,11 @@ export function useComixBoard() {
     const latestText = latestInput.value.trim();
     const latestError = validateLatest(latestText);
     if (latestError) {
-      // 非法输入会被后端当成"留空=全部"，静默变成全量下载，必须拦下
       toast(latestError, 'error');
       return;
     }
-
-    submitting.value = true;
-    submitItems.value = [];
-    try {
+    await runAction(async () => {
+      submitItems.value = [];
       const body = { urls };
       if (latestText) body.latest = Number(latestText);
       const data = unwrap(await api.post('/API/comix/download-url', body, { timeoutMs: 60000 }));
@@ -178,12 +154,7 @@ export function useComixBoard() {
       else if (!ids.length) toast(`提交失败：${failCount} 个网址均未能启动任务`, 'error');
       else toast(`已启动 ${ids.length} 个下载任务${failCount ? `，${failCount} 个提交失败` : ''}`, 'success');
       await trackSubmitted(ids);
-    } catch (err) {
-      if (api.signal.aborted) return;
-      toast(`提交失败: ${err.message}`, 'error');
-    } finally {
-      submitting.value = false;
-    }
+    }, '提交失败');
   };
 
   const comics = ref([]);
@@ -222,10 +193,9 @@ export function useComixBoard() {
     return comics.value
       .filter((comic) => {
         if (word) {
-          const hit =
-            String(comic.title || '').toLowerCase().includes(word) ||
-            String(comic.site_name || '').toLowerCase().includes(word) ||
-            String(comic.comic_id) === word;
+          const hit = String(comic.title || '').toLowerCase().includes(word)
+            || String(comic.site_name || '').toLowerCase().includes(word)
+            || String(comic.comic_id) === word;
           if (!hit) return false;
         }
         if (filter === 'public') return comic.is_public === true;
@@ -240,11 +210,9 @@ export function useComixBoard() {
       .map((comic) => {
         const total = Number(comic.total_chapters) || 0;
         const downloaded = Number(comic.downloaded) || 0;
-
         return {
           ...comic,
-          // 封面地址必须经 assetUrl 带密钥；无封面时前端给占位样式
-          coverPath: comic.cover_image ? assetUrl(`/static/${comic.cover_image}`) : '',
+          coverPath: comic.cover_image ? assetUrl(`/static/${encodePath(comic.cover_image)}`) : '',
           percent: total > 0 ? Math.min(100, Math.round((downloaded / total) * 100)) : 0,
         };
       });
@@ -276,15 +244,16 @@ export function useComixBoard() {
     if (rangeText) body.range = rangeText;
     if (downloadForm.value.noRetryFailed) body.no_retry_failed = true;
 
-    try {
-      await startTask('download', body, '增量下载');
-      downloadTarget.value = null;
-      await loadComics();
-    } catch (err) {
-      if (api.signal.aborted) return;
-      downloadError.value = err.message;
-      toast(`提交下载失败: ${err.message}`, 'error');
-    }
+    await runAction(async () => {
+      try {
+        await startTask('download', body, '增量下载');
+        downloadTarget.value = null;
+        await loadComics();
+      } catch (err) {
+        downloadError.value = err.message;
+        throw err;
+      }
+    }, '提交下载失败');
   };
 
   const runUpdateCheck = async (comic, all) => {
@@ -296,9 +265,7 @@ export function useComixBoard() {
         return;
       }
     }
-    const body = {};
-    if (all) body.all = true;
-    else body.comic_id = comic.comic_id;
+    const body = all ? { all: true } : { comic_id: comic.comic_id };
     if (checkDownload.value) {
       body.download = true;
       if (latestText) body.latest = Number(latestText);
@@ -309,31 +276,26 @@ export function useComixBoard() {
       { title: all ? '确认全站追更检查' : '确认追更检查' },
     );
     if (!ok) return;
-    try {
-      await startTask('update-check', body, all ? '全站追更检查' : '追更检查');
-    } catch (err) {
-      if (api.signal.aborted) return;
-      toast(`提交追更检查失败: ${err.message}`, 'error');
-    }
+    await runAction(() => startTask('update-check', body, all ? '全站追更检查' : '追更检查'), '提交追更检查失败');
   };
 
   const toggleComicFlag = async (comic, field) => {
     const next = comic[field] !== true;
-    const action = field === 'is_public'
-      ? `设为${next ? '公开' : '隐藏'}`
-      : `标记为${next ? '已读' : '未读'}`;
-    const ok = await confirmAction(`将「${comic.title}」${action}？`, {
-      title: '更新书库管理字段',
-    });
-    if (!ok) return;
-    try {
+    const action = field === 'is_public' ? `设为${next ? '公开' : '隐藏'}` : `标记为${next ? '已读' : '未读'}`;
+    if (!await confirmAction(`将「${comic.title}」${action}？`, { title: '更新书库管理字段' })) return;
+    await runAction(async () => {
       await api.put(`/API/comic/comic-info/${comic.comic_id}`, { [field]: next });
       toast(`「${comic.title}」已${action}`, 'success');
-    } catch (err) {
-      if (api.signal.aborted) return;
-      toast(`更新失败: ${err.message}`, 'error');
-    }
+    }, '更新失败');
     await loadComics();
+  };
+
+  const closeChapters = () => {
+    chaptersReq.cancel();
+    chaptersLoading.value = false;
+    chaptersComic.value = null;
+    chapters.value = [];
+    chaptersError.value = '';
   };
 
   const removeComic = async (comic) => {
@@ -342,22 +304,19 @@ export function useComixBoard() {
       { title: '删除漫画', danger: true },
     );
     if (!ok) return;
-    try {
+    await runAction(async () => {
       const data = unwrap(
         await api.post('/API/comix/delete', { comic_id: comic.comic_id, keep_files: false }, { timeoutMs: 180000 }),
       );
-      if (data && data.files_removed === false) {
+      if (chaptersComic.value?.comic_id === comic.comic_id) closeChapters();
+      if (downloadTarget.value?.comic_id === comic.comic_id) downloadTarget.value = null;
+      if (data?.files_removed === false) {
         toast(`记录已删除，文件清理失败，残留目录：${data.leftover_path || '未知'}`, 'error');
       } else {
         toast(`「${comic.title}」已删除`, 'success');
       }
-    } catch (err) {
-      if (api.signal.aborted) return;
-      toast(`删除失败: ${err.message}`, 'error');
-    } finally {
-      // 失败也要刷新：服务端可能已部分完成（DB 已删、文件残留）
-      await loadComics();
-    }
+    }, '删除失败');
+    await loadComics();
   };
 
   const runClean = async () => {
@@ -366,36 +325,26 @@ export function useComixBoard() {
       danger: true,
     });
     if (!ok) return;
-    try {
-      await startTask('clean', {}, '孤儿回收');
-    } catch (err) {
-      if (api.signal.aborted) return;
-      toast(`提交清理失败: ${err.message}`, 'error');
-    }
+    await runAction(() => startTask('clean', {}, '孤儿回收'), '提交清理失败');
   };
 
   const openChapters = async (comic) => {
+    const req = chaptersReq.next();
     chaptersComic.value = comic;
     chapters.value = [];
     chaptersError.value = '';
     chapterKeyword.value = '';
     chaptersLoading.value = true;
     try {
-      const data = unwrap(await api.get(`/API/comix/chapters/${comic.comic_id}`));
-      if (chaptersComic.value?.comic_id !== comic.comic_id) return;
+      const data = unwrap(await api.get(`/API/comix/chapters/${comic.comic_id}`, { signal: req.signal }));
+      if (req.signal.aborted) return;
       chapters.value = Array.isArray(data.chapters) ? data.chapters : [];
     } catch (err) {
-      if (api.signal.aborted) return;
-      if (chaptersComic.value?.comic_id === comic.comic_id) chaptersError.value = err.message;
+      if (api.signal.aborted || req.signal.aborted) return;
+      chaptersError.value = err.message;
     } finally {
-      if (chaptersComic.value?.comic_id === comic.comic_id) chaptersLoading.value = false;
+      if (!req.signal.aborted) chaptersLoading.value = false;
     }
-  };
-
-  const closeChapters = () => {
-    chaptersComic.value = null;
-    chapters.value = [];
-    chaptersError.value = '';
   };
 
   const chapterDoneCount = computed(() => chapters.value.filter((item) => item.status === 'done').length);
@@ -404,14 +353,10 @@ export function useComixBoard() {
   const filteredChapters = computed(() => {
     const word = chapterKeyword.value.trim().toLowerCase();
     return chapters.value
-      .filter((chapter) => {
-        if (!word) return true;
-        return (
-          String(chapter.title || '').toLowerCase().includes(word) ||
-          String(chapter.chapter_no).includes(word) ||
-          String(chapter.status || '').toLowerCase().includes(word)
-        );
-      })
+      .filter((chapter) => !word
+        || String(chapter.title || '').toLowerCase().includes(word)
+        || String(chapter.chapter_no).includes(word)
+        || String(chapter.status || '').toLowerCase().includes(word))
       .map((chapter) => ({
         ...chapter,
         statusKind: chapterStatusKind(chapter.status),
@@ -430,12 +375,13 @@ export function useComixBoard() {
   });
 
   return {
+    busy,
     onTabChange,
-    configError, initRunning, comixAvailable, comixMessage, comixPython, comixRoot,
+    configError, comixAvailable, comixMessage, comixPython, comixRoot,
     loadConfig, runInit,
     sites, sitesError, loadSites,
     tasksError,
-    urlInput, latestInput, submitting, submitResults, submitUrls,
+    urlInput, latestInput, submitResults, submitUrls,
     comics, comicsError, comicsLoading, keyword, statusFilter, filteredComics, loadComics,
     checkDownload, checkLatest, runUpdateCheck, runClean,
     downloadTarget, downloadForm, downloadError, openDownload, submitDownload,

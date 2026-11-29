@@ -2,6 +2,7 @@
 library;
 
 import 'package:json_annotation/json_annotation.dart';
+import 'package:torrid/core/utils/util.dart';
 
 part 'gallery_overview.g.dart';
 
@@ -54,16 +55,7 @@ class GalleryOverview {
       _$GalleryOverviewFromJson(json);
 
   /// 格式化总大小
-  String get formattedSize {
-    if (totalSize < 1024) return '$totalSize B';
-    if (totalSize < 1024 * 1024) {
-      return '${(totalSize / 1024).toStringAsFixed(1)} KB';
-    }
-    if (totalSize < 1024 * 1024 * 1024) {
-      return '${(totalSize / (1024 * 1024)).toStringAsFixed(1)} MB';
-    }
-    return '${(totalSize / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB';
-  }
+  String get formattedSize => formatFileSize(totalSize);
 
   /// 图片占比百分比
   String get imagePercent => '${(imageRatio * 100).toStringAsFixed(1)}%';

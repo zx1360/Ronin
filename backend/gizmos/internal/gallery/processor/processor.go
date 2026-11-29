@@ -13,6 +13,7 @@ import (
 	"image/color/palette"
 	"image/draw"
 	"image/gif"
+	"io"
 	"log"
 	"os"
 	"os/exec"
@@ -64,20 +65,28 @@ type ProcessResult struct {
 	PreviewPath string
 }
 
-// Process 为媒体文件生成缩略图与预览图，返回相对 thumbsDir/previewDir 的路径。
-func (p *Processor) Process(fileInfo *model.FileInfo, mediaPath, yearMonth string) (*ProcessResult, error) {
-	baseName := strings.TrimSuffix(filepath.Base(fileInfo.FileName), filepath.Ext(fileInfo.FileName))
-
-	// 统一输出 jpg；动态 GIF 保持 gif 以保留动画
+// DerivedRelPaths 返回相对于 Thumbs/Preview 根目录的派生图路径。
+func DerivedRelPaths(yearMonth, fileName string, isGIF bool) (thumbRel, previewRel string) {
+	baseName := strings.TrimSuffix(filepath.Base(fileName), filepath.Ext(fileName))
 	ext := ".jpg"
-	if fileInfo.IsAnimated && fileInfo.Extension == ".gif" {
+	if isGIF {
 		ext = ".gif"
 	}
-	thumbFileName := baseName + "_thumb" + ext
-	previewFileName := baseName + "_preview" + ext
+	join := func(name string) string {
+		if yearMonth == "" || yearMonth == "." {
+			return name
+		}
+		return filepath.Join(yearMonth, name)
+	}
+	return join(baseName + "_thumb" + ext), join(baseName + "_preview" + ext)
+}
 
-	thumbFullPath := filepath.Join(p.thumbsDir, yearMonth, thumbFileName)
-	previewFullPath := filepath.Join(p.previewDir, yearMonth, previewFileName)
+// Process 为媒体文件生成缩略图与预览图，返回相对 thumbsDir/previewDir 的路径。
+func (p *Processor) Process(fileInfo *model.FileInfo, mediaPath, yearMonth string) (*ProcessResult, error) {
+	isGIF := fileInfo.IsAnimated && fileInfo.Extension == ".gif"
+	thumbRel, previewRel := DerivedRelPaths(yearMonth, fileInfo.FileName, isGIF)
+	thumbFullPath := filepath.Join(p.thumbsDir, thumbRel)
+	previewFullPath := filepath.Join(p.previewDir, previewRel)
 	for _, dir := range []string{filepath.Dir(thumbFullPath), filepath.Dir(previewFullPath)} {
 		if err := os.MkdirAll(dir, 0755); err != nil {
 			return nil, fmt.Errorf("创建派生图目录失败: %w", err)
@@ -89,15 +98,12 @@ func (p *Processor) Process(fileInfo *model.FileInfo, mediaPath, yearMonth strin
 		NeedPreview: true,
 		ThumbSize:   ThumbSize,
 		PreviewSize: PreviewSize,
-	}, fileInfo.IsVideo, fileInfo.IsAnimated && fileInfo.Extension == ".gif")
+	}, fileInfo.IsVideo, isGIF)
 	if err != nil {
 		return nil, err
 	}
 
-	return &ProcessResult{
-		ThumbPath:   filepath.Join(yearMonth, thumbFileName),
-		PreviewPath: filepath.Join(yearMonth, previewFileName),
-	}, nil
+	return &ProcessResult{ThumbPath: thumbRel, PreviewPath: previewRel}, nil
 }
 
 // Generate 从 srcPath 生成缩略图/预览图到给定绝对路径。
@@ -133,13 +139,13 @@ func processImage(srcPath, thumbPath, previewPath string, req GenerateRequest) e
 
 	if req.NeedThumb {
 		thumb := imaging.Fill(src, req.ThumbSize, req.ThumbSize, imaging.Center, imaging.Lanczos)
-		if err := imaging.Save(thumb, thumbPath, imaging.JPEGQuality(JpegQuality)); err != nil {
+		if err := writeJPEG(thumbPath, thumb); err != nil {
 			return fmt.Errorf("保存缩略图失败: %w", err)
 		}
 	}
 	if req.NeedPreview {
 		preview := imaging.Fit(src, req.PreviewSize, req.PreviewSize, imaging.Lanczos)
-		if err := imaging.Save(preview, previewPath, imaging.JPEGQuality(JpegQuality)); err != nil {
+		if err := writeJPEG(previewPath, preview); err != nil {
 			return fmt.Errorf("保存预览图失败: %w", err)
 		}
 	}
@@ -178,26 +184,17 @@ func processVideo(srcPath, thumbPath, previewPath string, req GenerateRequest) e
 
 // processAnimatedGif 处理动态 GIF（缩略图与预览图都保留动画）
 func processAnimatedGif(srcPath, thumbPath, previewPath string, req GenerateRequest) error {
-	// 每次重新打开文件解码，避免依赖句柄的 Seek 复位
-	decode := func() (*gif.GIF, error) {
-		file, err := os.Open(srcPath)
-		if err != nil {
-			return nil, fmt.Errorf("打开 GIF 失败: %w", err)
-		}
-		defer file.Close()
-
-		gifImg, err := gif.DecodeAll(file)
-		if err != nil {
-			return nil, fmt.Errorf("解码 GIF 失败: %w", err)
-		}
-		return gifImg, nil
+	file, err := os.Open(srcPath)
+	if err != nil {
+		return fmt.Errorf("打开 GIF 失败: %w", err)
+	}
+	gifImg, err := gif.DecodeAll(file)
+	file.Close()
+	if err != nil {
+		return fmt.Errorf("解码 GIF 失败: %w", err)
 	}
 
 	if req.NeedThumb {
-		gifImg, err := decode()
-		if err != nil {
-			return err
-		}
 		thumbGif, err := resizeGif(gifImg, req.ThumbSize, req.ThumbSize, true)
 		if err != nil {
 			return fmt.Errorf("生成 GIF 缩略图失败: %w", err)
@@ -206,12 +203,7 @@ func processAnimatedGif(srcPath, thumbPath, previewPath string, req GenerateRequ
 			return fmt.Errorf("保存 GIF 缩略图失败: %w", err)
 		}
 	}
-
 	if req.NeedPreview {
-		gifImg, err := decode()
-		if err != nil {
-			return err
-		}
 		previewGif, err := resizeGif(gifImg, req.PreviewSize, req.PreviewSize, false)
 		if err != nil {
 			return fmt.Errorf("生成 GIF 预览图失败: %w", err)
@@ -223,16 +215,38 @@ func processAnimatedGif(srcPath, thumbPath, previewPath string, req GenerateRequ
 	return nil
 }
 
-func writeGif(path string, g *gif.GIF) error {
-	file, err := os.Create(path)
+func writeAtomic(path string, encode func(io.Writer) error) error {
+	file, err := os.CreateTemp(filepath.Dir(path), ".ronin-derived-*.tmp")
 	if err != nil {
 		return err
 	}
-	if err := gif.EncodeAll(file, g); err != nil {
+	tmp := file.Name()
+	if err := encode(file); err != nil {
 		file.Close()
+		_ = os.Remove(tmp)
 		return err
 	}
-	return file.Close()
+	if err := file.Close(); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return nil
+}
+
+func writeJPEG(path string, img image.Image) error {
+	return writeAtomic(path, func(w io.Writer) error {
+		return imaging.Encode(w, img, imaging.JPEG, imaging.JPEGQuality(JpegQuality))
+	})
+}
+
+func writeGif(path string, g *gif.GIF) error {
+	return writeAtomic(path, func(w io.Writer) error {
+		return gif.EncodeAll(w, g)
+	})
 }
 
 // resizeGif 先合成增量帧，再缩放完整画布，保留偏移、透明区域与帧时序。
@@ -266,7 +280,12 @@ palettes:
 			}
 		}
 	}
-	canvas := image.NewNRGBA(image.Rect(0, 0, g.Config.Width, g.Config.Height))
+	canvasW, canvasH := g.Config.Width, g.Config.Height
+	if canvasW <= 0 || canvasH <= 0 {
+		b := g.Image[0].Bounds()
+		canvasW, canvasH = b.Max.X, b.Max.Y
+	}
+	canvas := image.NewNRGBA(image.Rect(0, 0, canvasW, canvasH))
 	clear := func(rect image.Rectangle) {
 		draw.Draw(canvas, rect, &image.Uniform{C: background}, image.Point{}, draw.Src)
 	}

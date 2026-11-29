@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:torrid/core/modals/confirm_modal.dart';
+import 'package:torrid/core/modals/snack_bar.dart';
 import 'package:torrid/core/services/debug/logging_service.dart';
 import 'package:torrid/core/services/io/io_service.dart';
 import 'package:torrid/core/utils/util.dart';
@@ -32,9 +33,7 @@ class _CreateStyleSheetState extends ConsumerState<CreateStyleSheet> {
     super.dispose();
   }
 
-  void _error(Object error) => ScaffoldMessenger.of(
-    context,
-  ).showSnackBar(SnackBar(content: Text('$error')));
+  void _error(Object error) => displaySnackBar(context, '$error');
 
   Future<void> _pickImage(NewTask task) async {
     setState(() => _busy = true);

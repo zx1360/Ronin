@@ -4,6 +4,8 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:torrid/core/modals/confirm_modal.dart';
+import 'package:torrid/core/modals/snack_bar.dart';
 import 'package:torrid/features/gallery/models/image_edit.dart';
 import 'package:torrid/features/gallery/models/media_asset.dart';
 import 'package:torrid/features/gallery/providers/gallery_providers.dart';
@@ -64,6 +66,7 @@ class _ImageEditorPageState extends ConsumerState<ImageEditorPage> {
           info.image.width.toDouble(),
           info.image.height.toDouble(),
         );
+        info.dispose();
         _removeListener();
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) {
@@ -108,41 +111,25 @@ class _ImageEditorPageState extends ConsumerState<ImageEditorPage> {
             restore ? null : _edit.encode(_imageSize!),
           );
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('编辑已保存，原文件将在后端执行编辑时更新')));
+        displaySnackBar(context, '编辑已保存，原文件将在后端执行编辑时更新');
         Navigator.pop(context);
       }
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('保存失败: $e')));
-      }
+      if (mounted) displaySnackBar(context, '保存失败: $e');
     } finally {
       if (mounted) setState(() => _saving = false);
     }
   }
 
   Future<void> _restore() async {
-    final ok = await showDialog<bool>(
+    final ok = await showConfirmDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('清除待执行的编辑'),
-        content: const Text('清除旋转和裁切参数；已由后端执行的编辑不会撤销。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('取消'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('清除'),
-          ),
-        ],
-      ),
+      title: '清除待执行的编辑',
+      content: '清除旋转和裁切参数；已由后端执行的编辑不会撤销。',
+      confirmText: '清除',
+      danger: true,
     );
-    if (ok == true && mounted) await _save(restore: true);
+    if (ok && mounted) await _save(restore: true);
   }
 
   @override

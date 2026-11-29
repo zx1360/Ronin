@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:torrid/core/modals/snack_bar.dart';
+import 'package:torrid/core/utils/util.dart';
 import 'package:torrid/features/chat/chat_entry.dart';
 import 'package:torrid/features/gallery/models/media_asset.dart';
 import 'package:torrid/features/album/providers/album_providers.dart';
@@ -34,7 +35,7 @@ void openAlbumMediaViewer(
             onPressed: () => askAiAboutMedia(
               viewerContext,
               mediaId: asset.id,
-              fileName: asset.filePath.split(RegExp(r'[/\\]')).last,
+              fileName: fileNameOf(asset.filePath),
             ),
           ),
           if (!asset.isDeleted)
@@ -84,6 +85,6 @@ Future<void> _markForDeletion(
     await ref.read(albumActionsProvider.notifier).setDeleted([asset.id], true);
     if (route?.isCurrent == true) navigator.pop();
   } catch (error) {
-    displaySnackBar(context, '操作失败: $error');
+    if (context.mounted) displaySnackBar(context, '操作失败: $error');
   }
 }

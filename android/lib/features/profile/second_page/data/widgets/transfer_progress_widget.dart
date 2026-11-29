@@ -48,7 +48,6 @@ class TransferProgressWidget extends ConsumerWidget {
     return switch (status) {
       TransferStatus.success => Colors.green.shade50,
       TransferStatus.failed => Colors.red.shade50,
-      TransferStatus.retrying => Colors.orange.shade50,
       _ => AppTheme.surfaceContainer,
     };
   }
@@ -104,7 +103,6 @@ class _Header extends ConsumerWidget {
     return switch (status) {
       TransferStatus.success => Colors.green.shade700,
       TransferStatus.failed => Colors.red.shade700,
-      TransferStatus.retrying => Colors.orange.shade700,
       _ => Colors.grey.shade600,
     };
   }
@@ -122,11 +120,6 @@ class _StatusIcon extends StatelessWidget {
         width: 24,
         height: 24,
         child: CircularProgressIndicator(strokeWidth: 2),
-      ),
-      TransferStatus.retrying => const Icon(
-        Icons.refresh,
-        color: Colors.orange,
-        size: 24,
       ),
       TransferStatus.success => const Icon(
         Icons.check_circle,
@@ -160,11 +153,7 @@ class _ProgressBar extends StatelessWidget {
               value: progress.progress,
               minHeight: 8,
               backgroundColor: Colors.grey.shade200,
-              valueColor: AlwaysStoppedAnimation<Color>(
-                progress.status == TransferStatus.retrying
-                    ? Colors.orange
-                    : AppTheme.primary,
-              ),
+              valueColor: const AlwaysStoppedAnimation<Color>(AppTheme.primary),
             ),
           ),
           const SizedBox(height: 8),

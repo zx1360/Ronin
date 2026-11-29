@@ -176,31 +176,35 @@ func RegenerateMedia(capability string, mediaIDs []uuid.UUID, inputSig string) (
 
 	var affected int64
 	err := db.Tx(ctx, func(tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx, `
-			UPDATE jobs
-			SET status = 'pending', attempts = 0, last_error = NULL,
-			    started_at = NULL, finished_at = NULL, input_sig = ?
-			WHERE capability = ? AND media_id IN (`+placeholders(len(mediaIDs))+`)`,
-			append([]any{inputSig, capability}, uuidArgs(mediaIDs)...)...)
-		if err != nil {
-			return fmt.Errorf("重置指定媒体任务失败: %w", err)
-		}
-		affected, _ = res.RowsAffected()
+		for start := 0; start < len(mediaIDs); start += insertChunk {
+			chunk := mediaIDs[start:min(start+insertChunk, len(mediaIDs))]
+			res, err := tx.ExecContext(ctx, `
+				UPDATE jobs
+				SET status = 'pending', attempts = 0, last_error = NULL,
+				    started_at = NULL, finished_at = NULL, input_sig = ?
+				WHERE capability = ? AND media_id IN (`+dbutil.Placeholders(len(chunk))+`)`,
+				append([]any{inputSig, capability}, dbutil.Args(chunk)...)...)
+			if err != nil {
+				return fmt.Errorf("重置指定媒体任务失败: %w", err)
+			}
+			n, _ := res.RowsAffected()
+			affected += n
 
-		values := make([]string, 0, len(mediaIDs))
-		args := make([]any, 0, len(mediaIDs)*3)
-		for _, id := range mediaIDs {
-			values = append(values, "(?, ?, ?)")
-			args = append(args, capability, id, inputSig)
+			values := make([]string, 0, len(chunk))
+			args := make([]any, 0, len(chunk)*3)
+			for _, id := range chunk {
+				values = append(values, "(?, ?, ?)")
+				args = append(args, capability, id, inputSig)
+			}
+			res, err = tx.ExecContext(ctx,
+				`INSERT INTO jobs (capability, media_id, input_sig) VALUES `+strings.Join(values, ", ")+
+					` ON CONFLICT (capability, media_id) DO NOTHING`, args...)
+			if err != nil {
+				return fmt.Errorf("入队 AI 任务失败: %w", err)
+			}
+			inserted, _ := res.RowsAffected()
+			affected += inserted
 		}
-		res, err = tx.ExecContext(ctx,
-			`INSERT INTO jobs (capability, media_id, input_sig) VALUES `+strings.Join(values, ", ")+
-				` ON CONFLICT (capability, media_id) DO NOTHING`, args...)
-		if err != nil {
-			return fmt.Errorf("入队 AI 任务失败: %w", err)
-		}
-		inserted, _ := res.RowsAffected()
-		affected += inserted
 		return nil
 	})
 	return affected, err
@@ -251,9 +255,6 @@ func rowsAffected(res sql.Result, err error, message string) (int64, error) {
 }
 
 // Claim 原子认领至多 limit 条待处理任务（pending → running，attempts+1）。
-//
-// 单写者模型下进程内不存在竞争（写连接唯一），跨进程也不会有第二个 AI worker，
-// 因此用一条 UPDATE ... RETURNING 完成"挑选 + 置位"，无需 PG 的 SKIP LOCKED。
 func Claim(capability string, limit int) ([]ClaimedJob, error) {
 	ctx, cancel := db.GetLongCtx()
 	defer cancel()
@@ -301,58 +302,71 @@ func FinishDone(jobIDs []int64, inputSig string) error {
 	}
 	ctx, cancel := db.GetLongCtx()
 	defer cancel()
-	_, err := db.Exec(ctx, `
-		UPDATE jobs
-		SET status = 'done', finished_at = strftime('%Y-%m-%d %H:%M:%f', 'now', 'localtime'),
-		    last_error = NULL, input_sig = ?
-		WHERE id IN (`+placeholders(len(jobIDs))+`)`, append([]any{inputSig}, int64Args(jobIDs)...)...)
-	if err != nil {
-		return fmt.Errorf("更新任务完成状态失败: %w", err)
-	}
-	return nil
+	return db.Tx(ctx, func(tx *sql.Tx) error {
+		for start := 0; start < len(jobIDs); start += insertChunk {
+			chunk := jobIDs[start:min(start+insertChunk, len(jobIDs))]
+			if _, err := tx.ExecContext(ctx, `
+				UPDATE jobs
+				SET status = 'done', finished_at = strftime('%Y-%m-%d %H:%M:%f', 'now', 'localtime'),
+				    last_error = NULL, input_sig = ?
+				WHERE id IN (`+dbutil.Placeholders(len(chunk))+`)`,
+				append([]any{inputSig}, dbutil.Args(chunk)...)...); err != nil {
+				return fmt.Errorf("更新任务完成状态失败: %w", err)
+			}
+		}
+		return nil
+	})
 }
 
 // FinishFailed 记录失败；未超过 maxAttempts 时退回 pending 等待重试，否则置为 failed。
-//
-// 同时记录执行指纹，使差异统计反映失败任务实际使用的档位与执行者。
 func FinishFailed(jobIDs []int64, errMsg string, maxAttempts int, inputSig string) error {
 	if len(jobIDs) == 0 {
 		return nil
 	}
 	ctx, cancel := db.GetLongCtx()
 	defer cancel()
-	_, err := db.Exec(ctx, `
-		UPDATE jobs
-		SET last_error = ?,
-		    input_sig = ?,
-		    status = CASE WHEN attempts < ? THEN 'pending' ELSE 'failed' END,
-		    started_at = CASE WHEN attempts < ? THEN NULL ELSE started_at END,
-		    finished_at = CASE WHEN attempts < ?
-		                       THEN NULL
-		                       ELSE strftime('%Y-%m-%d %H:%M:%f', 'now', 'localtime') END
-		WHERE id IN (`+placeholders(len(jobIDs))+`)`,
-		append([]any{truncate(errMsg, 1000), inputSig, maxAttempts, maxAttempts, maxAttempts},
-			int64Args(jobIDs)...)...)
-	if err != nil {
-		return fmt.Errorf("更新任务失败状态失败: %w", err)
-	}
-	return nil
+	clipped := dbutil.TruncateRunes(errMsg, 1000)
+	return db.Tx(ctx, func(tx *sql.Tx) error {
+		for start := 0; start < len(jobIDs); start += insertChunk {
+			chunk := jobIDs[start:min(start+insertChunk, len(jobIDs))]
+			if _, err := tx.ExecContext(ctx, `
+				UPDATE jobs
+				SET last_error = ?,
+				    input_sig = ?,
+				    status = CASE WHEN attempts < ? THEN 'pending' ELSE 'failed' END,
+				    started_at = CASE WHEN attempts < ? THEN NULL ELSE started_at END,
+				    finished_at = CASE WHEN attempts < ?
+				                       THEN NULL
+				                       ELSE strftime('%Y-%m-%d %H:%M:%f', 'now', 'localtime') END
+				WHERE id IN (`+dbutil.Placeholders(len(chunk))+`)`,
+				append([]any{clipped, inputSig, maxAttempts, maxAttempts, maxAttempts},
+					dbutil.Args(chunk)...)...); err != nil {
+				return fmt.Errorf("更新任务失败状态失败: %w", err)
+			}
+		}
+		return nil
+	})
 }
 
-// ReleaseRunning 把 running 退回 pending（中断/停机时使用，不计失败）。
+// ReleaseRunning 把 running 退回 pending（中断/停机时使用，撤销本次认领计数）。
 func ReleaseRunning(jobIDs []int64) error {
 	if len(jobIDs) == 0 {
 		return nil
 	}
 	ctx, cancel := db.GetLongCtx()
 	defer cancel()
-	_, err := db.Exec(ctx, `
-		UPDATE jobs SET status = 'pending', started_at = NULL
-		WHERE status = 'running' AND id IN (`+placeholders(len(jobIDs))+`)`, int64Args(jobIDs)...)
-	if err != nil {
-		return fmt.Errorf("释放任务失败: %w", err)
-	}
-	return nil
+	return db.Tx(ctx, func(tx *sql.Tx) error {
+		for start := 0; start < len(jobIDs); start += insertChunk {
+			chunk := jobIDs[start:min(start+insertChunk, len(jobIDs))]
+			if _, err := tx.ExecContext(ctx, `
+				UPDATE jobs SET status = 'pending', attempts = MAX(attempts - 1, 0), started_at = NULL
+				WHERE status = 'running' AND id IN (`+dbutil.Placeholders(len(chunk))+`)`,
+				dbutil.Args(chunk)...); err != nil {
+				return fmt.Errorf("释放任务失败: %w", err)
+			}
+		}
+		return nil
+	})
 }
 
 // RecoverStaleRunning 回收超过 staleAfter 仍处于 running 的任务（进程崩溃后的孤儿）。
@@ -384,24 +398,45 @@ func RetryFailed(capability string, mediaIDs []uuid.UUID) (int64, error) {
 		return 0, err
 	}
 
-	query := `UPDATE jobs SET status = 'pending', attempts = 0, last_error = NULL,
-	          started_at = NULL, finished_at = NULL WHERE status = 'failed'`
-	args := []any{}
-	if capability != "" {
-		query += " AND capability = ?"
-		args = append(args, capability)
-	}
-	if len(mediaIDs) > 0 {
-		query += " AND media_id IN (" + placeholders(len(mediaIDs)) + ")"
-		args = append(args, uuidArgs(mediaIDs)...)
+	if len(mediaIDs) == 0 {
+		query := `UPDATE jobs SET status = 'pending', attempts = 0, last_error = NULL,
+		          started_at = NULL, finished_at = NULL WHERE status = 'failed'`
+		args := []any{}
+		if capability != "" {
+			query += " AND capability = ?"
+			args = append(args, capability)
+		}
+		res, err := db.Exec(ctx, query, args...)
+		if err != nil {
+			return 0, fmt.Errorf("重试失败任务失败: %w", err)
+		}
+		n, _ := res.RowsAffected()
+		return n, nil
 	}
 
-	res, err := db.Exec(ctx, query, args...)
-	if err != nil {
-		return 0, fmt.Errorf("重试失败任务失败: %w", err)
-	}
-	n, _ := res.RowsAffected()
-	return n, nil
+	var total int64
+	err := db.Tx(ctx, func(tx *sql.Tx) error {
+		for start := 0; start < len(mediaIDs); start += insertChunk {
+			chunk := mediaIDs[start:min(start+insertChunk, len(mediaIDs))]
+			query := `UPDATE jobs SET status = 'pending', attempts = 0, last_error = NULL,
+			          started_at = NULL, finished_at = NULL WHERE status = 'failed'`
+			args := []any{}
+			if capability != "" {
+				query += " AND capability = ?"
+				args = append(args, capability)
+			}
+			query += " AND media_id IN (" + dbutil.Placeholders(len(chunk)) + ")"
+			args = append(args, dbutil.Args(chunk)...)
+			res, err := tx.ExecContext(ctx, query, args...)
+			if err != nil {
+				return fmt.Errorf("重试失败任务失败: %w", err)
+			}
+			n, _ := res.RowsAffected()
+			total += n
+		}
+		return nil
+	})
+	return total, err
 }
 
 // FailedJob 一条失败任务及其媒体信息（供界面回答"到底哪些文件处理失败了"）。
@@ -594,20 +629,4 @@ func PendingCapabilities(ctx context.Context) ([]string, error) {
 		pending = append(pending, capability)
 	}
 	return pending, rows.Err()
-}
-
-// int64Args 把 int64 列表转为 SQL 参数。
-func int64Args(values []int64) []any {
-	args := make([]any, len(values))
-	for i, v := range values {
-		args[i] = v
-	}
-	return args
-}
-
-func truncate(s string, max int) string {
-	if len(s) <= max {
-		return s
-	}
-	return s[:max]
 }

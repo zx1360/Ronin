@@ -5,6 +5,7 @@ import 'package:torrid/features/comic/models/comic_info.dart';
 import 'package:torrid/features/comic/providers/download_task_provider.dart';
 import 'package:torrid/core/widgets/image_widget/common_image_widget.dart';
 import 'package:torrid/core/modals/confirm_modal.dart';
+import 'package:torrid/core/modals/snack_bar.dart';
 
 class ComicHeader extends ConsumerWidget {
   final ComicInfo info;
@@ -57,11 +58,11 @@ class ComicHeader extends ConsumerWidget {
                             onPressed: () async {
                               final confirm = await showConfirmDialog(
                                 context: context,
-                                title: "删除漫画",
-                                content: "将从本地目录彻底删除本漫画.",
-                                confirmFunc: () {},
+                                title: '删除漫画',
+                                content: '将从本地目录彻底删除本漫画。',
+                                danger: true,
                               );
-                              if (confirm == null || confirm == false) return;
+                              if (!confirm) return;
                               await ref
                                   .read(comicDownloadTasksProvider.notifier)
                                   .deleteLocalComic(info);
@@ -76,22 +77,17 @@ class ComicHeader extends ConsumerWidget {
                             onPressed: () async {
                               final confirm = await showConfirmDialog(
                                 context: context,
-                                title: "下载漫画",
-                                content: "将本漫画加入下载任务，支持后台与中断续传.",
-                                confirmFunc: () {},
+                                title: '下载漫画',
+                                content: '将本漫画加入下载任务，支持后台与中断续传。',
                               );
-                              if (confirm == null || confirm == false) return;
+                              if (!confirm) return;
                               final task = await ref
                                   .read(comicDownloadTasksProvider.notifier)
                                   .enqueueComic(comicInfo: info);
 
                               if (!context.mounted) return;
                               if (task == null) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
-                                    content: Text("该漫画已有进行中的下载任务"),
-                                  ),
-                                );
+                                displaySnackBar(context, '该漫画已有进行中的下载任务');
                                 return;
                               }
                             },

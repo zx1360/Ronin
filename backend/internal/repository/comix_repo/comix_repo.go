@@ -41,9 +41,7 @@ type Comic struct {
 	Failed        int    `json:"failed"`
 	Pending       int    `json:"pending"`
 	MaxChapterNo  int    `json:"max_chapter_no"`
-	// 封面：cover_url 为站点原始地址（可能为空，如 xmanhua 站点未解析到）；
-	// cover_image 为本地相对路径 comics/{id}/{chapter_id}/{file}（空表示无可用封面）。
-	// 客户端用 cover_image 经 /_static/{cover_image} 展示缩略图。
+	// cover_image 为本地相对路径 comics/{id}/{chapter_id}/{file}，经 /static/{cover_image} 提供。
 	CoverURL   string `json:"cover_url"`
 	CoverImage string `json:"cover_image"`
 	// IsLegacy：legacy 站点的本地历史资源，不参与追更（Python 端同样跳过）。
@@ -69,13 +67,6 @@ type Chapter struct {
 
 // ErrComicNotFound 漫画不存在。
 var ErrComicNotFound = errors.New("漫画不存在")
-
-// withDB 以默认超时的上下文执行查询。
-func withDB[T any](fn func(ctx context.Context, conn *sql.DB) (T, error)) (T, error) {
-	ctx, cancel := db.GetDefaultCtx()
-	defer cancel()
-	return fn(ctx, db.Read())
-}
 
 // MatchSiteByURL 根据详情页 URL 的 host 匹配已注册站点（comic_sites.base_url）。
 // 比较时忽略协议与 "www." 前缀；匹配失败返回不支持站点的明确错误。
@@ -126,9 +117,8 @@ func supportedSiteNames(sites []Site) string {
 	return strings.Join(names, " / ")
 }
 
-// ListSites 列出全部站点。
 func ListSites() ([]Site, error) {
-	return withDB(func(ctx context.Context, conn *sql.DB) ([]Site, error) {
+	return db.WithRead(func(ctx context.Context, conn *sql.DB) ([]Site, error) {
 		rows, err := conn.QueryContext(ctx, `
 			SELECT code, name, base_url, enabled
 			FROM comic_sites
@@ -139,7 +129,7 @@ func ListSites() ([]Site, error) {
 		}
 		defer rows.Close()
 
-		var sites []Site
+		sites := []Site{}
 		for rows.Next() {
 			var s Site
 			if err := rows.Scan(&s.Code, &s.Name, &s.BaseURL, &s.Enabled); err != nil {
@@ -160,7 +150,7 @@ func ListSites() ([]Site, error) {
 // 图片数取 comic_chapters.page_count 汇总：与爬虫写入的页数一致，且避免 COUNT
 // 图片表的全量计数开销。
 func ListComics() ([]Comic, error) {
-	return withDB(func(ctx context.Context, conn *sql.DB) ([]Comic, error) {
+	return db.WithRead(func(ctx context.Context, conn *sql.DB) ([]Comic, error) {
 		rows, err := conn.QueryContext(ctx, `
 			SELECT
 				c.id,
@@ -193,7 +183,7 @@ func ListComics() ([]Comic, error) {
 		}
 		defer rows.Close()
 
-		var comics []Comic
+		comics := []Comic{}
 		for rows.Next() {
 			var c Comic
 			if err := rows.Scan(&c.ComicID, &c.Title, &c.Site, &c.SiteName,
@@ -214,7 +204,7 @@ func ListComics() ([]Comic, error) {
 
 // ListChapters 列出指定漫画的章节（精简列，避免大 payload）。
 func ListChapters(comicID int) ([]Chapter, error) {
-	return withDB(func(ctx context.Context, conn *sql.DB) ([]Chapter, error) {
+	return db.WithRead(func(ctx context.Context, conn *sql.DB) ([]Chapter, error) {
 		// 与 CLI 语义一致：漫画不存在时返回业务错误
 		var exists bool
 		if err := conn.QueryRowContext(ctx,
@@ -236,7 +226,7 @@ func ListChapters(comicID int) ([]Chapter, error) {
 		}
 		defer rows.Close()
 
-		var chapters []Chapter
+		chapters := []Chapter{}
 		for rows.Next() {
 			var c Chapter
 			if err := rows.Scan(&c.ID, &c.ChapterNo, &c.Title, &c.Status,
@@ -271,7 +261,7 @@ func DeleteComic(comicID int, keepFiles bool) (*DeletedComic, error) {
 		return nil, errors.New("漫画任务正在运行，请稍后重试")
 	}
 	defer comix.MutationMu.Unlock()
-	return withDB(func(ctx context.Context, conn *sql.DB) (*DeletedComic, error) {
+	return db.WithRead(func(ctx context.Context, conn *sql.DB) (*DeletedComic, error) {
 		var title, relDir string
 		err := conn.QueryRowContext(ctx,
 			`SELECT title, rel_dir FROM comics WHERE id = ?`, comicID,

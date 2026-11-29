@@ -1,24 +1,40 @@
 from __future__ import annotations
 
 import os
+import time
 from contextlib import contextmanager
 from functools import cached_property
-from typing import List, Tuple
-from urllib.parse import unquote, urlsplit
+from typing import Callable, List, Tuple
+from urllib.parse import unquote, urljoin, urlsplit
 
 import requests
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError, sync_playwright
 from requests.utils import get_environ_proxies, select_proxy
 
-from .. import config
+from .. import config, db
 from ..models import ChapterInfo, ComicDetail, ComicInfo
 from util.common import (
+    OperationTimeoutError,
     create_http_session,
     download_pages_atomic,
     get_random_headers,
     random_sleep,
     require_public_url,
+    run_with_timeout,
 )
+
+_CHAPTER_IMAGE_SELECT_JS = """
+els => els.map(el => {
+  const img = el.querySelector('img');
+  return el.getAttribute('data-original')
+    || el.getAttribute('data-src')
+    || el.getAttribute('data-echo')
+    || (img && (img.getAttribute('src')
+      || img.getAttribute('data-src')
+      || img.getAttribute('data-original')
+      || img.getAttribute('data-echo')));
+}).filter(Boolean)
+"""
 
 
 class BaseAdapter:
@@ -136,15 +152,100 @@ class BaseAdapter:
     # 常用辅助
     def normalize_match(self, candidates: List[ComicInfo], name: str) -> List[ComicInfo]:
         """给搜索候选标注命中方式：标题完全一致为 exact，否则 fuzzy。"""
-        import re as _re
-
-        def norm(s: str) -> str:
-            return _re.sub(r"[\s\-—_|/\\:：()（）\[\]【】.。·、，,！!？?~～*＊]", "", s).lower()
-
-        target = norm(name)
+        target = db.normalize_title(name)
         for c in candidates:
-            c.match = "exact" if norm(c.title) == target else "fuzzy"
+            c.match = "exact" if db.normalize_title(c.title) == target else "fuzzy"
         return candidates
+
+    def run_playwright_chapter(
+        self, attempt: Callable[[], Tuple[List[str], int]], timeout_sec: int = 300
+    ) -> Tuple[List[str], int]:
+        """带整体超时与重试执行 Playwright 章节抓取；驱动挂死时立即中止。"""
+        last_error: Exception | None = None
+        for _ in range(self.chapter_retry_times):
+            try:
+                return run_with_timeout(attempt, timeout_sec)  # type: ignore[return-value]
+            except PlaywrightTimeoutError as exc:
+                last_error = RuntimeError(f"页面加载超时: {exc}")
+            except OperationTimeoutError:
+                raise
+            except Exception as exc:
+                last_error = exc
+            self.sleep()
+        raise RuntimeError(f"章节页面抓取失败: {last_error}")
+
+    def poll_window_params(
+        self, page, domain_key: str, fallback_domain: str = "", rounds: int = 30
+    ) -> List[str]:
+        """轮询页面解密后的 window.params.chapter_images 并补全域名。"""
+        script = (
+            f"() => {{ const o = window.params;"
+            f" if (!o || !Array.isArray(o.chapter_images)) return null;"
+            f" return {{list: o.chapter_images.slice(), domain: o.{domain_key}}}; }}"
+        )
+        params_data = None
+        for _ in range(rounds):
+            try:
+                params_data = page.evaluate(script)
+            except Exception:
+                params_data = None
+            if params_data and params_data.get("list"):
+                break
+            time.sleep(0.5)
+        if not params_data or not params_data.get("list"):
+            return []
+        domain_val = params_data.get("domain")
+        if isinstance(domain_val, list):
+            domain_val = domain_val[0] if domain_val else ""
+        domain = (domain_val or fallback_domain).rstrip("/")
+        return [
+            u if u.startswith("http") else f"{domain}/{u.lstrip('/')}"
+            for u in params_data["list"]
+            if isinstance(u, str) and u.strip()
+        ]
+
+    def scroll_chapter_images(
+        self,
+        page,
+        *,
+        rounds: int = 60,
+        filter_url: Callable[[str], bool] | None = None,
+        stop_check: Callable[[int, int, int], bool] | None = None,
+    ) -> Tuple[List[str], int]:
+        """滚动采集 .chapter-images .chapter-image 内的图片链接。"""
+        page.wait_for_selector(".chapter-images .chapter-image", timeout=20000)
+        time.sleep(1)
+        expected_total = page.eval_on_selector_all(
+            ".chapter-images .chapter-image", "els => els.length"
+        )
+        img_urls: List[str] = []
+        last_count = 0
+        stable_rounds = 0
+        for _ in range(rounds):
+            fetched = page.eval_on_selector_all(
+                ".chapter-images .chapter-image", _CHAPTER_IMAGE_SELECT_JS
+            )
+            cleaned = [u.strip() for u in fetched if isinstance(u, str) and u.strip()]
+            cleaned = [
+                u for u in cleaned
+                if not u.startswith("data:") and (filter_url is None or filter_url(u))
+            ]
+            cleaned = list(dict.fromkeys(cleaned))
+            stable_rounds = stable_rounds + 1 if len(cleaned) <= last_count else 0
+            img_urls = cleaned
+            last_count = len(img_urls)
+
+            if stop_check is not None:
+                if stop_check(len(img_urls), expected_total, stable_rounds):
+                    break
+            elif expected_total > 0:
+                if len(img_urls) >= expected_total and stable_rounds >= 1:
+                    break
+            elif img_urls and stable_rounds >= 5:
+                break
+            page.mouse.wheel(0, 2200)
+            time.sleep(0.6)
+        return img_urls, expected_total
 
     # 封面候选 xpath（按站点覆盖；未命中时回退 og:image / data-src / 首图）
     cover_xpaths: List[str] = [
@@ -176,7 +277,6 @@ class BaseAdapter:
         return ""
 
     def _absolutize(self, url: str, page_url: str) -> str:
-        from urllib.parse import urljoin
         if url.startswith("//"):
             return "https:" + url
         return urljoin(page_url or self.base_url, url)

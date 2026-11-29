@@ -161,24 +161,11 @@ func applyOpsSettings(dst *OpsSettings, update OpsSettings) {
 }
 
 func validateOpsSettings(update OpsSettings) error {
-	values := []struct {
-		key      string
-		value    *int
-		min, max int
-	}{
+	return validateIntRanges([]intRange{
 		{"auto_refresh_seconds", update.AutoRefreshSeconds, minAutoRefresh, maxAutoRefresh},
 		{"ai_refresh_seconds", update.AiRefreshSeconds, minAiRefresh, maxAiRefresh},
 		{"log_line_limit", update.LogLineLimit, minLogLines, maxLogLines},
-	}
-	for _, item := range values {
-		if item.value == nil {
-			continue
-		}
-		if *item.value < item.min || *item.value > item.max {
-			return fmt.Errorf("%s 超出范围 %d-%d", item.key, item.min, item.max)
-		}
-	}
-	return nil
+	})
 }
 
 func cloneOpsSettings(src OpsSettings) OpsSettings {

@@ -109,9 +109,9 @@ class _ContentWidgetState extends ConsumerState<ContentWidget> {
     // 索引越界保护
     if (currentIndex < 0 || currentIndex >= assets.length) {
       final safe = currentIndex.clamp(0, assets.length - 1);
-      WidgetsBinding.instance.addPostFrameCallback(
-        (_) => ref.read(currentMediaAssetProvider.notifier).jumpTo(safe),
-      );
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) ref.read(currentMediaAssetProvider.notifier).jumpTo(safe);
+      });
       return _buildCentered(
         const CircularProgressIndicator(color: Colors.white),
       );
@@ -138,10 +138,11 @@ class _ContentWidgetState extends ConsumerState<ContentWidget> {
           ),
         );
       }
-      WidgetsBinding.instance.addPostFrameCallback(
-        (_) =>
-            ref.read(currentMediaAssetProvider.notifier).skipToNextNonDeleted(),
-      );
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          ref.read(currentMediaAssetProvider.notifier).skipToNextNonDeleted();
+        }
+      });
       return _buildCentered(
         const CircularProgressIndicator(color: Colors.white),
       );

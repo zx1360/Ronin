@@ -12,6 +12,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
+	"monarch/internal/dbutil"
 	"monarch/internal/repository/ai_repo"
 	"monarch/internal/service/ai"
 )
@@ -147,33 +148,15 @@ type duplicateIgnoreRequest struct {
 	MediaIDs []string `json:"media_ids"`
 }
 
-// IgnoreDuplicates 处理 POST /API/ai/duplicates/ignore：把选中媒体标记为"非重复"。
-//
-// 语义是"人工否决"：这些媒体之后的近重复分组中不再出现，随时可恢复。
 func IgnoreDuplicates(c *gin.Context) {
-	e := engine(c)
-	if e == nil || !schemaGuard(c) {
-		return
-	}
-	ids, ok := parseMediaIDBody(c)
-	if !ok {
-		return
-	}
-	n, err := ai_repo.IgnoreDuplicates(ids)
-	if err != nil {
-		fail(c, err)
-		return
-	}
-	e.Index().InvalidateIgnores()
-	if err := e.Index().EnsureIgnores(); err != nil {
-		fail(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"ignored": n, "total": e.Index().IgnoreCount()})
+	mutateDuplicateIgnores(c, ai_repo.IgnoreDuplicates, "ignored")
 }
 
-// UnignoreDuplicates 处理 POST /API/ai/duplicates/unignore：恢复被标记的媒体。
 func UnignoreDuplicates(c *gin.Context) {
+	mutateDuplicateIgnores(c, ai_repo.UnignoreDuplicates, "restored")
+}
+
+func mutateDuplicateIgnores(c *gin.Context, mutate func([]uuid.UUID) (int64, error), countKey string) {
 	e := engine(c)
 	if e == nil || !schemaGuard(c) {
 		return
@@ -182,7 +165,7 @@ func UnignoreDuplicates(c *gin.Context) {
 	if !ok {
 		return
 	}
-	n, err := ai_repo.UnignoreDuplicates(ids)
+	n, err := mutate(ids)
 	if err != nil {
 		fail(c, err)
 		return
@@ -192,7 +175,7 @@ func UnignoreDuplicates(c *gin.Context) {
 		fail(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"restored": n, "total": e.Index().IgnoreCount()})
+	c.JSON(http.StatusOK, gin.H{countKey: n, "total": e.Index().IgnoreCount()})
 }
 
 // ListIgnoredDuplicates 处理 GET /API/ai/duplicates/ignored：已标记"非重复"的媒体。
@@ -269,7 +252,7 @@ func buildSearchRequest(c *gin.Context) (ai.SearchRequest, error) {
 		return req, err
 	}
 	req.PersonIDs = personIDs
-	req.VLMTags = append(req.VLMTags, ai_repo.SplitAndTrim(c.Query("vlm_tags"))...)
+	req.VLMTags = append(req.VLMTags, dbutil.SplitCSV(c.Query("vlm_tags"))...)
 	from, err := parseOptionalTime(c, "from")
 	if err != nil {
 		return req, err
@@ -301,7 +284,7 @@ func parseTime(raw string) (time.Time, error) {
 
 // parseUUIDParams 解析逗号分隔的 UUID 查询参数；任一非法即报错（供 400 回写）。
 func parseUUIDParams(c *gin.Context, key string) ([]string, error) {
-	values := ai_repo.SplitAndTrim(c.Query(key))
+	values := dbutil.SplitCSV(c.Query(key))
 	for _, raw := range values {
 		if _, err := uuid.Parse(raw); err != nil {
 			return nil, errors.New(key + " 含非法 ID: " + raw)

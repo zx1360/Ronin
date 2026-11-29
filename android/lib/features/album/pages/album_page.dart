@@ -592,18 +592,14 @@ class _AlbumPageState extends ConsumerState<AlbumPage>
 
   // 批量操作
 
-  Future<void> _setDeleted(List<MediaAsset> selected, bool deleted) async {
-    final ids = [
-      for (final asset in selected)
-        if (asset.isDeleted != deleted) asset.id,
-    ];
-    if (deleted && !await confirmAlbumDeletion(context, ids.length)) return;
-    if (!mounted) return;
-    await _run(
-      () => ref.read(albumActionsProvider.notifier).setDeleted(ids, deleted),
-      ok: deleted ? '已标记待删除，可在「含待删除」中恢复' : '已恢复 ${ids.length} 项',
-    );
-  }
+  Future<void> _setDeleted(List<MediaAsset> selected, bool deleted) =>
+      deleteAlbumSelection(
+        context,
+        ref,
+        selected,
+        deleted: deleted,
+        onSuccess: _clearSelection,
+      );
 
   Future<void> _editSelectionMessage() async {
     final ids = _selectedIdsOrdered;
@@ -620,45 +616,28 @@ class _AlbumPageState extends ConsumerState<AlbumPage>
       maxLines: 3,
     );
     if (!mounted || text == null) return;
-    await _run(
+    await runAlbumSelectionAction(
+      context,
       () => ref.read(albumActionsProvider.notifier).setMessage(ids, text),
-      ok: '备注已更新',
+      onSuccess: _clearSelection,
     );
   }
 
-  Future<void> _bundleSelection(List<MediaAsset> selected) async {
-    final bundle = await showAlbumBundleDialog(context, selected);
-    if (!mounted || bundle == null) return;
-    await _run(
-      () => ref
-          .read(albumActionsProvider.notifier)
-          .bundle(bundle.leadId, bundle.memberIds),
-      ok: '已捆绑所选媒体',
-    );
-  }
+  Future<void> _bundleSelection(List<MediaAsset> selected) =>
+      bundleAlbumSelection(
+        context,
+        ref,
+        selected,
+        onSuccess: _clearSelection,
+      );
 
-  Future<void> _unbundleSelection(List<MediaAsset> selected) async {
-    final ids = [
-      for (final asset in selected)
-        if (asset.isGroupMember) asset.id,
-    ];
-    await _run(
-      () => ref.read(albumActionsProvider.notifier).unbundle(ids),
-      ok: '已解绑 ${ids.length} 项',
-    );
-  }
-
-  /// 执行批量操作: 统一错误提示并在成功后退出多选
-  Future<void> _run(Future<void> Function() action, {String? ok}) async {
-    try {
-      await action();
-      if (!mounted) return;
-      _clearSelection();
-      // if (ok != null) _snack(ok);
-    } catch (e) {
-      _snack('操作失败: $e');
-    }
-  }
+  Future<void> _unbundleSelection(List<MediaAsset> selected) =>
+      unbundleAlbumSelection(
+        context,
+        ref,
+        selected,
+        onSuccess: _clearSelection,
+      );
 
   void _snack(String message) {
     if (!mounted) return;

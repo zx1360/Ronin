@@ -1,9 +1,68 @@
 import 'dart:io';
+import 'dart:typed_data';
 
-import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:torrid/core/services/network/api_client.dart';
 import 'package:torrid/features/comic/models/chapter_info.dart';
+import 'package:torrid/features/comic/models/comic_info.dart';
+import 'package:torrid/features/comic/pages/comic_read_flip.dart';
+import 'package:torrid/features/comic/pages/comic_read_scroll.dart';
 import 'package:torrid/providers/api_client/api_client_provider.dart';
+
+/// 根据阅读偏好打开翻页或下拉阅读器。
+Future<void> openComicReader(
+  BuildContext context, {
+  required ComicInfo comicInfo,
+  required List<ChapterInfo> chapters,
+  required int chapterIndex,
+  required bool isLocal,
+  required bool flipReading,
+}) {
+  return Navigator.push(
+    context,
+    MaterialPageRoute(
+      builder: (_) => flipReading
+          ? ComicReadPage(
+              comicInfo: comicInfo,
+              chapters: chapters,
+              chapterIndex: chapterIndex,
+              isLocal: isLocal,
+            )
+          : ComicScrollPage(
+              comicInfo: comicInfo,
+              chapters: chapters,
+              chapterIndex: chapterIndex,
+              isLocal: isLocal,
+            ),
+    ),
+  );
+}
+
+/// 读取章节图片字节（本地文件或在线 `/static/...`）。
+Future<Uint8List> loadComicImageBytes(
+  Map<String, dynamic> image, {
+  required bool isLocal,
+  required ApiClient apiClient,
+}) async {
+  final rawPath = image['path']?.toString() ?? '';
+  if (rawPath.isEmpty) {
+    throw Exception('图片路径为空');
+  }
+  if (isLocal) {
+    final file = File(rawPath);
+    if (!await file.exists()) {
+      throw Exception('本地图片不存在: $rawPath');
+    }
+    return file.readAsBytes();
+  }
+  final normalized = rawPath.startsWith('/') ? rawPath.substring(1) : rawPath;
+  final response = await apiClient.getBinary('/static/$normalized');
+  if (response.statusCode != 200 || response.data == null) {
+    throw Exception('在线图片下载失败: $rawPath');
+  }
+  return response.data!;
+}
 
 /// 计算章节的有效图片数量（优先使用声明数量，其次使用列表长度）
 int effectiveImageCount(ChapterInfo chapter) {

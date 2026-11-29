@@ -2,10 +2,31 @@ import 'dart:io';
 
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
-import 'package:uuid/uuid.dart';
 import 'package:torrid/core/services/debug/logging_service.dart';
+import 'package:torrid/core/utils/util.dart';
 
 class IoService {
+  static Future<Directory>? _supportDirFuture;
+  static Future<Directory?>? _externalDirFuture;
+
+  static Future<Directory> _supportDir() =>
+      _supportDirFuture ??= getApplicationSupportDirectory().catchError((
+        Object error,
+        StackTrace stack,
+      ) {
+        _supportDirFuture = null;
+        Error.throwWithStackTrace(error, stack);
+      });
+
+  static Future<Directory?> _externalDir() =>
+      _externalDirFuture ??= getExternalStorageDirectory().catchError((
+        Object error,
+        StackTrace stack,
+      ) {
+        _externalDirFuture = null;
+        Error.throwWithStackTrace(error, stack);
+      });
+
   static const _userDirectories = {
     'img_storage/booklet': 'booklet',
     'img_storage/essay': 'essay',
@@ -32,9 +53,7 @@ class IoService {
     final relative = key.startsWith('/') ? key.substring(1) : key;
     for (final entry in _userDirectories.entries) {
       if (relative == entry.key || relative.startsWith('${entry.key}/')) {
-        final root = Directory(
-          path.join((await getApplicationSupportDirectory()).path, 'media'),
-        );
+        final root = Directory(path.join((await _supportDir()).path, 'media'));
         // 同步键使用服务端路径格式，磁盘位置由本机映射。
         return safePath(root, relative.replaceFirst(entry.key, entry.value));
       }
@@ -48,13 +67,13 @@ class IoService {
   static Future<File> userFile(String key) async => File(await _userPath(key));
 
   static Future<Directory> offlineDirectory(String relativePath) async {
-    final root = await getExternalStorageDirectory();
+    final root = await _externalDir();
     if (root == null) throw const FileSystemException('离线存储不可用');
     return Directory(safePath(root, relativePath)).create(recursive: true);
   }
 
   static Future<File> offlineFile(String relativePath) async {
-    final root = await getExternalStorageDirectory();
+    final root = await _externalDir();
     if (root == null) throw const FileSystemException('离线存储不可用');
     return File(safePath(root, relativePath));
   }
@@ -79,7 +98,7 @@ class IoService {
 
   static Future<String> importUserImage(String directory, File source) async {
     final extension = path.extension(source.path).toLowerCase();
-    final key = '$directory/${const Uuid().v4()}$extension';
+    final key = '$directory/${generateId()}$extension';
     final target = await userFile(key);
     await target.parent.create(recursive: true);
     final work = await target.parent.createTemp('.write-');
@@ -114,7 +133,7 @@ class IoService {
   }
 
   static Future<void> deleteOfflineDirectory(String key) async {
-    final root = await getExternalStorageDirectory();
+    final root = await _externalDir();
     if (root == null) throw const FileSystemException('离线存储不可用');
     final directory = Directory(safePath(root, key));
     if (await directory.exists()) await directory.delete(recursive: true);

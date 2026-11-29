@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image"
 	"math"
+	"math/bits"
 	"os"
 	"sort"
 
@@ -54,7 +55,7 @@ func ComputePHash(path string) int64 {
 
 // HammingDistance 返回两个感知哈希的汉明距离（越小越相似）。
 func HammingDistance(a, b int64) int {
-	return popcount(uint64(a) ^ uint64(b))
+	return bits.OnesCount64(uint64(a) ^ uint64(b))
 }
 
 // decodeImage 打开并解码图片文件。
@@ -162,13 +163,4 @@ func medianOf(values []float64) float64 {
 		return sorted[mid]
 	}
 	return (sorted[mid-1] + sorted[mid]) / 2
-}
-
-func popcount(v uint64) int {
-	count := 0
-	for v != 0 {
-		v &= v - 1
-		count++
-	}
-	return count
 }

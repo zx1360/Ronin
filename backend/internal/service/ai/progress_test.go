@@ -33,7 +33,7 @@ func TestProgressDoesNotProbe(t *testing.T) {
 		t.Fatal("进度查询触发了诊断")
 	}
 	for _, sidecar := range e.sidecars() {
-		if sidecar.probe != nil {
+		if sidecar.probe.get() != nil {
 			t.Fatal("进度查询探测了 Python 依赖")
 		}
 	}

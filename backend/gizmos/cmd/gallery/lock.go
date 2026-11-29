@@ -35,22 +35,18 @@ func checkLibrary(ctx context.Context, lock *os.File, mediaDir string) error {
 		return err
 	}
 	if len(bound) == 0 {
-		assets, err := repository.NewRepository().GetAllAssets(ctx)
+		empty, matched, err := repository.NewRepository().HasMatchingMedia(ctx, func(filePath string, expected []byte) bool {
+			rel, ok := galleryfs.RelativePath(filePath)
+			if !ok {
+				return false
+			}
+			hash, err := galleryfs.HashFile(filepath.Join(mediaDir, rel))
+			return err == nil && bytes.Equal(hash, expected)
+		})
 		if err != nil {
 			return err
 		}
-		matches := len(assets) == 0
-		for _, asset := range assets {
-			rel, ok := galleryfs.RelativePath(asset.FilePath)
-			if !ok {
-				continue
-			}
-			if hash, err := galleryfs.HashFile(filepath.Join(mediaDir, rel)); err == nil && bytes.Equal(hash, asset.Hash) {
-				matches = true
-				break
-			}
-		}
-		if !matches {
+		if !empty && !matched {
 			return fmt.Errorf("媒体目录与数据库不匹配，请核对 DB_FILE 和 Gallery 根目录")
 		}
 	}

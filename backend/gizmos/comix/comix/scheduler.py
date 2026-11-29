@@ -91,20 +91,41 @@ def _resolve_candidate(
     """从候选列表解析用户选择。"""
     if not candidates:
         raise NotFound("未找到匹配的漫画")
-    if site_code:
-        filtered = [c for c in candidates if c["site"] == site_code]
-        if not filtered:
-            raise NotFound(f"站点 {site_code} 无候选")
-        if len(filtered) > 1 and pick is None:
-            raise CandidateChoiceRequired(filtered)
-        return filtered[pick] if pick is not None else filtered[0]
+    pool = [c for c in candidates if c["site"] == site_code] if site_code else candidates
+    if not pool:
+        raise NotFound(f"站点 {site_code} 无候选")
     if pick is not None:
-        if 0 <= pick < len(candidates):
-            return candidates[pick]
-        raise CandidateChoiceRequired(candidates)
-    if len(candidates) == 1:
-        return candidates[0]
-    raise CandidateChoiceRequired(candidates)
+        if 0 <= pick < len(pool):
+            return pool[pick]
+        raise CandidateChoiceRequired(pool)
+    if len(pool) == 1:
+        return pool[0]
+    raise CandidateChoiceRequired(pool)
+
+
+def _refresh_comic_meta(comic: dict, chapters: list[dict]) -> None:
+    db.update_comic_meta(
+        comic["id"],
+        title=comic["title"],
+        detail_url=comic["detail_url"],
+        author=comic["author"],
+        status=comic["status"],
+        total_chapters=len(chapters),
+        max_chapter_no=max((ch["chapter_no"] for ch in chapters), default=0),
+    )
+
+
+def _select_comics(comic_id: Optional[int], all_comics: bool, *, require_filter: bool = False) -> list[dict]:
+    if comic_id is not None:
+        comic = db.get_comic(comic_id)
+        if not comic:
+            raise NotFound(f"漫画 {comic_id} 不存在")
+        return [comic]
+    if all_comics:
+        return db.list_comics()
+    if require_filter:
+        raise NotFound("需要指定 --comic-id 或 --all")
+    return []
 
 # 添加漫画
 
@@ -135,16 +156,7 @@ def _register_comic(site_code: str, detail, download: bool, range_spec: str | No
 
     comic = db.get_comic(comic_id)
     chapters = db.list_chapters(comic_id)
-    max_no = max((ch["chapter_no"] for ch in chapters), default=0)
-    db.update_comic_meta(
-        comic_id,
-        title=comic["title"],
-        detail_url=comic["detail_url"],
-        author=comic["author"],
-        status=comic["status"],
-        total_chapters=len(chapters),
-        max_chapter_no=max_no,
-    )
+    _refresh_comic_meta(comic, chapters)
 
     # 跨站同名关联提示
     related = [
@@ -384,15 +396,7 @@ def _sync_chapters_from_site(comic: dict, adapter) -> dict:
     info["added"] = sum(1 for o in outcomes if o["inserted"])
     info["renumbered"] = sum(1 for o in outcomes if o["renumbered"])
     if info["added"] or info["renumbered"]:
-        db.update_comic_meta(
-            comic["id"],
-            title=comic["title"],
-            detail_url=comic["detail_url"],
-            author=comic["author"],
-            status=comic["status"],
-            total_chapters=len(chapters_now),
-            max_chapter_no=max((ch["chapter_no"] for ch in chapters_now), default=0),
-        )
+        _refresh_comic_meta(comic, chapters_now)
     return info
 
 
@@ -419,14 +423,15 @@ def repair_covers(comic_id: Optional[int] = None) -> dict:
     comics = db.list_comics()
     if comic_id is not None:
         comics = [c for c in comics if c["id"] == comic_id]
+    first_images = db.first_images_by_comic(comic_id)
 
     fixed: list[dict] = []
     cleared: list[dict] = []
     checked = 0
     for comic in comics:
         checked += 1
-        old = db.get_cover_image(comic["id"])
-        new = db.first_image_of_comic(comic["id"])
+        old = comic.get("cover_image") or ""
+        new = first_images.get(comic["id"], "")
         if old and old != new and _cover_file_exists(old):
             continue  # 现有封面有效，不打扰
         if old == new:
@@ -453,21 +458,13 @@ def check_updates(comic_id: Optional[int] = None, all_comics: bool = False,
     download=True 时自动登记并下载新章节（增量）。
     """
     ensure_sites()
-    if comic_id is not None:
-        comics = [db.get_comic(comic_id)]
-        if not comics[0]:
-            raise NotFound(f"漫画 {comic_id} 不存在")
-    elif all_comics:
-        comics = db.list_comics()
-    else:
-        comics = []
+    comics = _select_comics(comic_id, all_comics)
 
     reports: list[dict] = []
     for comic in comics:
         # 本地历史资源（legacy）无来源站点，跳过连载更新
         if comic["site_code"] == "legacy":
             continue
-        adapter = get_adapter(comic["site_code"])
         existing_before = db.list_chapters(comic["id"])
         base = {
             "comic_id": comic["id"],
@@ -475,13 +472,20 @@ def check_updates(comic_id: Optional[int] = None, all_comics: bool = False,
             "site": comic["site_code"],
             "site_name": comic.get("site_name", ""),
             "detail_url": comic["detail_url"],
-            # 可核验性：同时给出本地登记数/已下载数/未下载数/失败数与站点章节数
             "local_registered": len(existing_before),
             "local_downloaded": sum(1 for ch in existing_before if ch["status"] == "done"),
             "local_pending": sum(1 for ch in existing_before if ch["status"] == "pending"),
             "local_failed": sum(1 for ch in existing_before if ch["status"] == "failed"),
             "local_max_no": max((ch["chapter_no"] for ch in existing_before), default=0),
         }
+        adapter = get_adapter(comic["site_code"])
+        if adapter is None:
+            reports.append({
+                **base, "site_total": 0, "latest_site_no": 0, "new_chapters": [],
+                "error": f"站点 {comic['site_code']} 适配器不可用",
+                "message": "站点适配器不可用，跳过检查",
+            })
+            continue
         try:
             detail = adapter.get_chapters(comic["detail_url"])
         except Exception as exc:
@@ -551,17 +555,8 @@ def check_updates(comic_id: Optional[int] = None, all_comics: bool = False,
                     comic["id"], chapter_ids=target_ids, latest_n=latest_n,
                     sync_site=False,  # 本轮已拉取过站点章节列表，无需重复请求
                 )
-            # 刷新漫画元信息（total_chapters / max_chapter_no 保持与章节表一致）
             chapters_now = db.list_chapters(comic["id"])
-            db.update_comic_meta(
-                comic["id"],
-                title=comic["title"],
-                detail_url=comic["detail_url"],
-                author=comic["author"],
-                status=comic["status"],
-                total_chapters=len(chapters_now),
-                max_chapter_no=max((ch["chapter_no"] for ch in chapters_now), default=0),
-            )
+            _refresh_comic_meta(comic, chapters_now)
         reports.append(report)
 
     return {"reports": reports}
@@ -580,15 +575,7 @@ def sync_comics(comic_id: Optional[int] = None, all_comics: bool = False,
     `stale` 为本地有、站点已下架（改版删除）的章节数，供人工判断。
     """
     ensure_sites()
-    if comic_id is not None:
-        comic = db.get_comic(comic_id)
-        if not comic:
-            raise NotFound(f"漫画 {comic_id} 不存在")
-        comics = [comic]
-    elif all_comics:
-        comics = db.list_comics()
-    else:
-        raise NotFound("需要指定 --comic-id 或 --all")
+    comics = _select_comics(comic_id, all_comics, require_filter=True)
 
     results: list[dict] = []
     for comic in comics:
@@ -600,6 +587,10 @@ def sync_comics(comic_id: Optional[int] = None, all_comics: bool = False,
             "missing_on_site": 0, "error": "", "cover": "",
         }
         adapter = get_adapter(comic["site_code"])
+        if adapter is None:
+            entry["error"] = f"站点 {comic['site_code']} 适配器不可用"
+            results.append(entry)
+            continue
         try:
             detail = adapter.get_chapters(comic["detail_url"])
         except Exception as exc:  # noqa: BLE001
@@ -612,34 +603,16 @@ def sync_comics(comic_id: Optional[int] = None, all_comics: bool = False,
         db.set_cover_url(comic["id"], getattr(detail.comic, "cover_url", ""),
                          force=force_covers)
 
-        if register:
-            outcomes = db.insert_chapters(comic["id"], comic["site_id"], site_chapters)
-            entry["added"] = sum(1 for o in outcomes if o["inserted"])
-            entry["renumbered"] += sum(1 for o in outcomes if o["renumbered"])
-        else:
-            # 只重排：把站点已有的 URL 对应的本地行移动到站点序号
-            site_by_url = {ch["url"]: ch for ch in site_chapters}
-            with db.transaction() as conn:
-                for local in db.list_chapters(comic["id"]):
-                    target = site_by_url.get(local["url"])
-                    if target and target["chapter_no"] != local["chapter_no"]:
-                        db._place_chapter_at(  # noqa: SLF001 - 内部维护工具
-                            conn, comic["id"], local["id"], target["chapter_no"]
-                        )
-                        entry["renumbered"] += 1
+        outcomes = db.insert_chapters(
+            comic["id"], comic["site_id"], site_chapters, register=register
+        )
+        entry["added"] = sum(1 for o in outcomes if o["inserted"])
+        entry["renumbered"] = sum(1 for o in outcomes if o["renumbered"])
 
         chapters_now = db.list_chapters(comic["id"])
         site_urls = {ch["url"] for ch in site_chapters}
         entry["missing_on_site"] = sum(1 for ch in chapters_now if ch["url"] not in site_urls)
-        db.update_comic_meta(
-            comic["id"],
-            title=comic["title"],
-            detail_url=comic["detail_url"],
-            author=comic["author"],
-            status=comic["status"],
-            total_chapters=len(chapters_now),
-            max_chapter_no=max((ch["chapter_no"] for ch in chapters_now), default=0),
-        )
+        _refresh_comic_meta(comic, chapters_now)
         if fix_covers:
             entry["cover"] = _ensure_cover_image(comic["id"])
         results.append(entry)
@@ -683,23 +656,7 @@ def delete_comic(comic_id: int, keep_files: bool = False) -> dict:
 def list_comics() -> list[dict]:
     """列出全部已登记漫画（含各站已下载章节数）。"""
     ensure_sites()
-    result = []
-    for comic in db.list_comics():
-        chapters = db.list_chapters(comic["id"])
-        result.append({
-            "comic_id": comic["id"],
-            "title": comic["title"],
-            "site": comic["site_code"],
-            "site_name": comic["site_name"],
-            "detail_url": comic["detail_url"],
-            "rel_dir": comic["rel_dir"],
-            "total_chapters": len(chapters),
-            "downloaded": sum(1 for ch in chapters if ch["status"] == "done"),
-            "failed": sum(1 for ch in chapters if ch["status"] == "failed"),
-            # 实时计算，避免 comic 表缓存值滞后
-            "max_chapter_no": max((ch["chapter_no"] for ch in chapters), default=0),
-        })
-    return result
+    return db.list_comics_with_stats()
 
 
 def list_chapters(comic_id: int) -> dict:

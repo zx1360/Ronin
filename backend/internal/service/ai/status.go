@@ -129,7 +129,6 @@ type Status struct {
 	ConfigPath       string                   `json:"config_path"`
 	EmbedModel       string                   `json:"embed_model"`
 	Device           string                   `json:"device"`
-	Workers          int                      `json:"workers"`
 	BatchSize        int                      `json:"batch_size"`
 	IdleTimeoutS     int                      `json:"idle_timeout_seconds"`
 	JobTimeoutS      int                      `json:"job_timeout_seconds"`
@@ -160,7 +159,6 @@ func (e *Engine) Status(ctx context.Context) *Status {
 		Started:      e.started,
 		EmbedModel:   cfg.EmbedModel,
 		Device:       cfg.Device,
-		Workers:      cfg.Workers,
 		BatchSize:    cfg.BatchSize,
 		IdleTimeoutS: int(cfg.IdleTimeout.Seconds()),
 		JobTimeoutS:  int(cfg.JobTimeout.Seconds()),
@@ -195,8 +193,8 @@ func (e *Engine) Status(ctx context.Context) *Status {
 	if total, err := ai_repo.CountUndeletedMedia(); err == nil {
 		status.MediaTotal = total
 	}
-	if persons, err := ai_repo.ListPersons(); err == nil {
-		status.PersonCount = len(persons)
+	if count, err := ai_repo.CountPersons(); err == nil {
+		status.PersonCount = count
 	}
 
 	byCap := map[string]model.AiCapabilityStat{}

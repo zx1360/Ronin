@@ -29,7 +29,7 @@ func (e *Engine) relatedMatches(ctx context.Context, asset model.MediaAsset) ([]
 	}
 	var query []float32
 	if row != nil {
-		query = dequantize(row, row.Dim)
+		query = dequantizeBytes(row.Vec, row.Scale)
 	} else {
 		modelName = "" // 仍可读取已捆绑的文件
 	}
@@ -43,7 +43,7 @@ func (e *Engine) relatedMatches(ctx context.Context, asset model.MediaAsset) ([]
 			id: item.MediaID, bundled: item.Bundled, otherGroup: item.OtherGroup, caption: item.Caption,
 		}
 		if !item.Bundled {
-			match.score = cosine(query, dequantize(&item.EmbeddingRow, item.Dim))
+			match.score = cosine(query, dequantizeBytes(item.Vec, item.Scale))
 			if match.score < 0.78 {
 				continue
 			}

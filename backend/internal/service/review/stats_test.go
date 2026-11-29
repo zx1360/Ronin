@@ -1,9 +1,14 @@
 package review
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
+
+	"monarch/internal/model"
 )
 
 func day(raw string) time.Time {
@@ -158,5 +163,38 @@ func TestMoodLabel(t *testing.T) {
 	unknown := "excited"
 	if got := moodLabel(&unknown); got != "" {
 		t.Fatalf("未知心情应忽略，得到 %q", got)
+	}
+}
+
+func TestSampleEssaysSkipsEmpty(t *testing.T) {
+	r := Range{From: day("2026-03-01"), To: day("2026-03-05")}
+	d := model.FlexTime(time.Date(2026, 3, 2, 10, 0, 0, 0, time.Local))
+	articles := []model.EssayArticle{
+		{ID: uuid.New(), Date: d, Content: "   "},
+		{ID: uuid.New(), Date: d, Content: ""},
+		{ID: uuid.New(), Date: d, Content: "真实内容 A"},
+		{ID: uuid.New(), Date: d, Content: "真实内容 B"},
+	}
+	got := sampleEssaysIn(r, articles, nil, 2)
+	if len(got) != 2 {
+		t.Fatalf("空内容不应占用抽样配额，got=%d want=2", len(got))
+	}
+}
+
+func TestCollectBookletDistinctDays(t *testing.T) {
+	r := Range{From: day("2026-03-01"), To: day("2026-03-05")}
+	s1, s2 := uuid.New(), uuid.New()
+	styles := []model.BookletStyle{
+		{ID: s1, Tasks: json.RawMessage(`[{"id":"t1","title":"早起"}]`)},
+		{ID: s2, Tasks: json.RawMessage(`[{"id":"t2","title":"跑步"}]`)},
+	}
+	sameDay := model.FlexTime(time.Date(2026, 3, 2, 0, 0, 0, 0, time.UTC))
+	records := []model.BookletRecord{
+		{ID: uuid.New(), StyleID: s1, Date: sameDay, Message: "记录1", TaskCompletion: json.RawMessage(`{"t1":true}`)},
+		{ID: uuid.New(), StyleID: s2, Date: sameDay, Message: "记录2", TaskCompletion: json.RawMessage(`{"t2":true}`)},
+	}
+	stats := collectBooklet(r, indexStyles(styles), records)
+	if stats.RecordCount != 2 || stats.ActiveDays != 1 || stats.FullyDoneDays != 1 || stats.MessageDays != 1 {
+		t.Fatalf("同日多组应按去重天数计数: %+v", stats)
 	}
 }

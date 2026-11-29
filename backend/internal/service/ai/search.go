@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -121,17 +122,17 @@ func (e *Engine) Search(ctx context.Context, req SearchRequest) (*model.AiSearch
 		if searchErr == nil || !smartText || semanticCtx.Err() == nil {
 			return result, searchErr
 		}
+		err = searchErr
 	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return nil, ctxErr
 	}
-	if !textOnly {
+	if !smartText {
 		return nil, err
 	}
 	return e.plainSearch(ctx, filters, query, ModeKeyword, limit, req.Offset)
 }
 
-// queryVector 生成查询向量：优先复用库内媒体的向量，其次对图片/文本实时编码。
 func (e *Engine) queryVector(ctx context.Context, query, mediaID, imagePath string) ([]float32, error) {
 	embedModel := e.Config().EmbedModel
 	if mediaID != "" {
@@ -144,9 +145,8 @@ func (e *Engine) queryVector(ctx context.Context, query, mediaID, imagePath stri
 			return nil, err
 		}
 		if row != nil {
-			return dequantize(row, row.Dim), nil
+			return dequantizeBytes(row.Vec, row.Scale), nil
 		}
-		// 该媒体尚无向量：用它的文件现算一次（与 embed 能力同档，结果一致）
 		items, _, err := e.resolveItems(model.CapEmbed, []string{mediaID})
 		if err != nil || len(items) == 0 {
 			return nil, fmt.Errorf("该媒体尚未生成向量，可先对其执行 embed 处理")
@@ -154,36 +154,22 @@ func (e *Engine) queryVector(ctx context.Context, query, mediaID, imagePath stri
 		imagePath = items[0].Path
 	}
 
-	switch {
-	case imagePath != "":
-		results, err := e.embed.RunBatch(ctx, map[string]any{"model": embedModel},
-			[]SidecarItem{{ID: "query", Path: imagePath}})
-		if err != nil {
-			return nil, err
-		}
-		if len(results) == 0 || !results[0].OK {
-			return nil, fmt.Errorf("图片编码失败: %s", firstNonEmpty(resultError(results), "侧车无响应"))
-		}
-		var payload embedPayload
-		if err := json.Unmarshal(results[0].Result, &payload); err != nil {
-			return nil, fmt.Errorf("解析图片向量失败: %w", err)
-		}
-		return decodeQuantized(payload)
-	default:
-		results, err := e.text.RunBatch(ctx, map[string]any{"model": embedModel},
-			[]SidecarItem{{ID: "query", Text: query}})
-		if err != nil {
-			return nil, err
-		}
-		if len(results) == 0 || !results[0].OK {
-			return nil, fmt.Errorf("文本编码失败: %s", firstNonEmpty(resultError(results), "侧车无响应"))
-		}
-		var payload embedPayload
-		if err := json.Unmarshal(results[0].Result, &payload); err != nil {
-			return nil, fmt.Errorf("解析文本向量失败: %w", err)
-		}
-		return decodeQuantized(payload)
+	sidecar, label, item := e.text, "文本", SidecarItem{ID: "query", Text: query}
+	if imagePath != "" {
+		sidecar, label, item = e.embed, "图片", SidecarItem{ID: "query", Path: imagePath}
 	}
+	results, err := sidecar.RunBatch(ctx, map[string]any{"model": embedModel}, []SidecarItem{item})
+	if err != nil {
+		return nil, err
+	}
+	if len(results) == 0 || !results[0].OK {
+		return nil, fmt.Errorf("%s编码失败: %s", label, firstNonEmpty(resultError(results), "侧车无响应"))
+	}
+	var payload embedPayload
+	if err := json.Unmarshal(results[0].Result, &payload); err != nil {
+		return nil, fmt.Errorf("解析%s向量失败: %w", label, err)
+	}
+	return decodeQuantized(payload)
 }
 
 func resultError(results []BatchResult) string {
@@ -193,17 +179,12 @@ func resultError(results []BatchResult) string {
 	return results[0].Error
 }
 
-// decodeQuantized 把侧车返回的 int8 向量还原为 float32。
 func decodeQuantized(payload embedPayload) ([]float32, error) {
 	raw, err := base64.StdEncoding.DecodeString(payload.Vec)
 	if err != nil || len(raw) != payload.Dim {
 		return nil, fmt.Errorf("向量数据非法（dim=%d len=%d）", payload.Dim, len(raw))
 	}
-	out := make([]float32, len(raw))
-	for i, b := range raw {
-		out[i] = float32(int8(b)) * payload.Scale
-	}
-	return out, nil
+	return dequantizeBytes(raw, payload.Scale), nil
 }
 
 // plainSearch 不做向量打分的结构化检索（关键词/文件名），SQL 分页，结果稳定。
@@ -296,12 +277,14 @@ func (e *Engine) semanticSearch(ctx context.Context, filters ai_repo.SearchFilte
 	}
 
 	scores := make(map[uuid.UUID]float32, len(hits))
+	semanticMatched := make(map[uuid.UUID]bool, len(hits))
 	ordered := make([]uuid.UUID, 0, len(hits))
 	for _, hit := range hits {
 		if hit.Score < minScore {
 			continue
 		}
 		scores[hit.MediaID] = hit.Score
+		semanticMatched[hit.MediaID] = true
 		ordered = append(ordered, hit.MediaID)
 	}
 
@@ -360,10 +343,12 @@ func (e *Engine) semanticSearch(ctx context.Context, filters ai_repo.SearchFilte
 		return nil, err
 	}
 	for i := range hitList {
+		if semanticMatched[hitList[i].ID] {
+			hitList[i].Source = append(hitList[i].Source, "semantic")
+		}
 		if extra, ok := sources[hitList[i].ID]; ok {
 			hitList[i].Source = append(hitList[i].Source, extra...)
 		}
-		hitList[i].Source = append([]string{"semantic"}, hitList[i].Source...)
 	}
 
 	return &model.AiSearchResponse{Hits: hitList, Total: total, Mode: ModeSemantic}, nil
@@ -373,14 +358,9 @@ func paginate(ids []uuid.UUID, offset, limit int) []uuid.UUID {
 	if offset >= len(ids) {
 		return nil
 	}
-	end := offset + limit
-	if end > len(ids) {
-		end = len(ids)
-	}
-	return ids[offset:end]
+	return ids[offset:min(offset+limit, len(ids))]
 }
 
-// buildHits 按给定顺序取回媒体资产并组装命中列表。
 func buildHits(ctx context.Context, ids []uuid.UUID, scores []float32, sources []string) ([]model.AiSearchHit, error) {
 	if len(ids) == 0 {
 		return []model.AiSearchHit{}, nil
@@ -398,9 +378,9 @@ func buildHits(ctx context.Context, ids []uuid.UUID, scores []float32, sources [
 	for i, id := range ids {
 		asset, ok := byID[id]
 		if !ok {
-			continue // 已被删除
+			continue
 		}
-		hit := model.AiSearchHit{MediaAsset: asset, Source: sources}
+		hit := model.AiSearchHit{MediaAsset: asset, Source: slices.Clone(sources)}
 		if hit.Source == nil {
 			hit.Source = []string{}
 		}

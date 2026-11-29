@@ -8,6 +8,4 @@
 
 随笔与积微允许 Torrid 和 Northstar 分别编辑，双方通过 Monarch 按[跨端契约](../../backend/data/contracts/README.md)同步。Monarch 的局域网 HTTPS（mDNS 发现）和回环 HTTP 共用路由，`/ops/` 与 `/API/ops/local/*` 限回环访问。
 
-Go 路由和 CLI 源码是接口真源。改路由或 Monarch/Gallery 参数时，可在 `backend/` 运行 `pwsh -File references/scripts/generate_refs.ps1` 刷新快照，核对已有快照时用 `-Check`。生成物不入库。
-
-自用场景优先简单实现和复用。后端空闲须低负荷静默，新增常驻组件须先获同意。配置和密钥从 `backend/.env` 读取，避免输出或提交。
+Go 路由和 CLI 源码是接口真源。

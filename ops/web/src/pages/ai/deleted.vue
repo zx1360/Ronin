@@ -1,95 +1,78 @@
-<script>
-import { useSelection } from '../../selection.js';
-// 恢复软删除只修改标记，原文件由 Gallery execute 处理。
-
+<script setup>
 import { ref, computed } from 'vue';
+import { useSelection } from '../../selection.js';
 import { useApi } from '../../api.js';
+import { useAction, useLatest } from '../../composables.js';
 import { toast } from '../../store.js';
 import Card from '../../components/Card.vue';
 import Placeholder from '../../components/Placeholder.vue';
+import MediaTile from '../../components/MediaTile.vue';
 import { formatTime } from '../../utils.js';
 import { baseName, num, revealMedia, thumbUrl } from './shared.js';
 
 const PAGE_SIZE = 60;
 
-export default {
-  components: { Card, Placeholder },
-  props: {
-    aiDisabled: { type: Boolean, default: false },
-  },
-  setup() {
-    const api = useApi();
-    const items = ref([]);
-    const total = ref(0);
-    const loaded = ref(false);
-    const loading = ref(false);
-    const busy = ref(false);
-    const error = ref('');
-    const { selected, toggle, isSelected, selectAll: select, clear: clearSelection, retain } = useSelection();
+defineProps({ aiDisabled: { type: Boolean, default: false } });
 
-    const hasMore = computed(() => items.value.length < total.value);
-    const allSelected = computed(() => items.value.length > 0 && selected.value.length === items.value.length);
-    const unloadedCount = computed(() => Math.max(0, total.value - items.value.length));
-    const rangeText = computed(
-      () => '每批 ' + PAGE_SIZE + ' 条 · 已加载 ' + items.value.length + ' / 共 ' + total.value + ' 项',
+const api = useApi();
+const { busy, run } = useAction(api);
+const req = useLatest();
+
+const items = ref([]);
+const total = ref(0);
+const loaded = ref(false);
+const loading = ref(false);
+const error = ref('');
+const { selected, toggle, isSelected, selectAll: select, clear: clearSelection, retain } = useSelection();
+
+const hasMore = computed(() => items.value.length < total.value);
+const allSelected = computed(() => items.value.length > 0 && selected.value.length === items.value.length);
+const unloadedCount = computed(() => Math.max(0, total.value - items.value.length));
+const rangeText = computed(() => `每批 ${PAGE_SIZE} 条 · 已加载 ${items.value.length} / 共 ${total.value} 项`);
+
+const load = async (more) => {
+  if (more && (loading.value || !hasMore.value)) return;
+  const controller = req.next();
+  loaded.value = true;
+  loading.value = true;
+  error.value = '';
+  const offset = more ? items.value.length : 0;
+  try {
+    const data = await api.get(
+      `/API/gallery/media?only_deleted=true&sort_by=captured_at&sort_order=desc&limit=${PAGE_SIZE}&offset=${offset}`,
+      { signal: controller.signal },
     );
+    if (controller.signal.aborted) return;
+    const page = (Array.isArray(data?.media_assets) ? data.media_assets : []).map((item) => ({
+      id: item.id || '',
+      filePath: item.file_path || '',
+      name: baseName(item.file_path) || String(item.id || '').slice(0, 8),
+      thumb: thumbUrl(item.id),
+      captured: formatTime(item.captured_at, false),
+      mimeType: item.mime_type || '',
+    }));
+    items.value = more ? items.value.concat(page) : page;
+    total.value = num(data?.total);
+    retain(items.value.map((item) => item.id));
+  } catch (err) {
+    if (api.signal.aborted || controller.signal.aborted) return;
+    error.value = err.message;
+  } finally {
+    if (!controller.signal.aborted) loading.value = false;
+  }
+};
 
-    const load = async (more) => {
-      if (loading.value) return;
-      if (more && !hasMore.value) return;
-      loaded.value = true;
-      loading.value = true;
-      error.value = '';
-      const offset = more ? items.value.length : 0;
-      try {
-        const data = await api.get(
-          '/API/gallery/media?only_deleted=true&sort_by=captured_at&sort_order=desc'
-          + '&limit=' + PAGE_SIZE + '&offset=' + offset,
-        );
-        const page = (Array.isArray(data && data.media_assets) ? data.media_assets : []).map((item) => ({
-          id: item.id || '',
-          filePath: item.file_path || '',
-          name: baseName(item.file_path) || String(item.id || '').slice(0, 8),
-          thumb: thumbUrl(item.id),
-          captured: formatTime(item.captured_at, false),
-          mimeType: item.mime_type || '',
-        }));
-        items.value = more ? items.value.concat(page) : page;
-        total.value = num(data && data.total);
-        retain(items.value.map((item) => item.id));
-      } catch (err) {
-        if (api.signal.aborted) return;
-        error.value = err.message;
-      } finally {
-        loading.value = false;
-      }
-    };
+const selectAll = () => select(items.value.map((item) => item.id));
 
-    const selectAll = () => select(items.value.map((item) => item.id));
-
-    const restore = async (ids) => {
-      if (!ids.length) return;
-      busy.value = true;
-      try {
-        const data = await api.patch('/API/gallery/media', { media_ids: ids, is_deleted: false });
-        const count = data && Array.isArray(data.media_assets) ? data.media_assets.length : ids.length;
-        toast('已取消 ' + count + ' 个文件的软删除标记', 'success');
-        selected.value = selected.value.filter((id) => ids.indexOf(id) < 0);
-        await load(false);
-      } catch (err) {
-        if (api.signal.aborted) return;
-        toast('恢复失败: ' + err.message, 'error');
-      } finally {
-        busy.value = false;
-      }
-    };
-
-    return {
-      items, total, loaded, loading, busy, error, selected, hasMore,
-      allSelected, unloadedCount, rangeText, PAGE_SIZE,
-      load, toggle, isSelected, clearSelection, selectAll, restore, revealMedia,
-    };
-  },
+const restore = (ids) => {
+  if (!ids.length) return;
+  return run(async () => {
+    const data = await api.patch('/API/gallery/media', { media_ids: ids, is_deleted: false });
+    const count = Array.isArray(data?.media_assets) ? data.media_assets.length : ids.length;
+    toast(`已取消 ${count} 个文件的软删除标记`, 'success');
+    selected.value = selected.value.filter((id) => !ids.includes(id));
+    await load(false);
+  }, '恢复失败');
 };
 </script>
 
@@ -102,25 +85,25 @@ export default {
       </template>
 
       <div class="small muted">
-        这些文件只有数据库里的软删除标记，磁盘文件仍在。取消标记即恢复；确认删除请走「任务管理」里的 Gallery execute。
+        这些文件只有数据库里的软删除标记，磁盘文件仍在。取消标记即恢复；真正删除请走「任务中心」的「媒体库维护 → 执行媒体变更」。
       </div>
-      <div class="small" style="color: var(--warning)" v-if="aiDisabled">
+      <div class="small warning" v-if="aiDisabled">
         提示：AI 处理层已关闭，但本页只依赖 gallery 接口，仍可正常使用。
       </div>
 
       <div class="toolbar">
-        <button class="ghost sm" :disabled="loading" @click="load(false)">{{ loaded ? '刷新' : '加载已删除媒体' }}</button>
+        <button class="ghost sm" :disabled="busy" @click="load(false)">{{ loaded ? '刷新' : '加载已删除媒体' }}</button>
         <template v-if="items.length">
-          <button class="ghost sm" v-if="hasMore" :disabled="loading" @click="load(true)">
+          <button class="ghost sm" v-if="hasMore" :disabled="loading || busy" @click="load(true)">
             加载更多（每批 {{ PAGE_SIZE }} 条）
           </button>
-          <button class="ghost sm" :disabled="busy || allSelected" @click="selectAll()">
+          <button class="ghost sm" :disabled="busy || loading || allSelected" @click="selectAll()">
             全选已加载的 {{ items.length }} 项
           </button>
-          <button class="ghost sm" :disabled="busy || !selected.length" @click="clearSelection()">
+          <button class="ghost sm" :disabled="busy || loading || !selected.length" @click="clearSelection()">
             取消选择（{{ selected.length }}）
           </button>
-          <button class="primary sm" :disabled="busy || !selected.length" @click="restore(selected)">
+          <button class="primary sm" :disabled="busy || loading || !selected.length" @click="restore(selected)">
             取消软删除（{{ selected.length }}）
           </button>
           <span class="grow"></span>
@@ -132,33 +115,30 @@ export default {
       <Placeholder v-else-if="!loaded" text="点击「加载已删除媒体」拉取清单" />
       <Placeholder v-else-if="!items.length && !loading" text="没有被软删除的媒体" />
       <template v-else>
-        <div class="small muted" style="margin-bottom: 8px">
+        <div class="small muted mb-sm">
           选择范围仅限已加载的 {{ items.length }} 项<span v-if="unloadedCount">；还有 {{ unloadedCount }} 项未加载，需先「加载更多」才能选中</span>。
         </div>
 
         <div class="media-grid wide">
-          <div
+          <MediaTile
             v-for="item in items"
             :key="item.id"
-            class="media-tile"
-            :class="{ selected: isSelected(item.id) }"
+            :src="item.thumb"
+            :selected="isSelected(item.id)"
             @click="toggle(item.id)"
           >
-            <img :src="item.thumb" alt="" loading="lazy" />
-            <div class="meta">
-              <div :title="item.filePath">{{ item.name }}</div>
-              <div class="small muted">{{ item.captured }}</div>
-              <div class="small muted mono">{{ item.mimeType || '—' }}</div>
-              <div class="row" style="margin-top: 4px">
-                <button class="ghost sm" :disabled="busy" @click.stop="restore([item.id])">取消软删除</button>
-                <button class="ghost sm" @click.stop="revealMedia(item.filePath)">打开目录</button>
-              </div>
+            <div :title="item.filePath">{{ item.name }}</div>
+            <div class="small muted">{{ item.captured }}</div>
+            <div class="small muted mono">{{ item.mimeType || '—' }}</div>
+            <div class="row" style="margin-top: 4px">
+              <button class="ghost sm" :disabled="busy || loading" @click.stop="restore([item.id])">取消软删除</button>
+              <button class="ghost sm" @click.stop="revealMedia(item.filePath)">打开目录</button>
             </div>
-          </div>
+          </MediaTile>
         </div>
 
         <div class="pager" v-if="hasMore">
-          <button class="ghost sm" :disabled="loading" @click="load(true)">
+          <button class="ghost sm" :disabled="loading || busy" @click="load(true)">
             加载更多（已显示 {{ items.length }} / {{ total }}）
           </button>
           <span class="small muted">{{ rangeText }}</span>

@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:torrid/app/theme/theme_book.dart';
 import 'package:torrid/core/modals/confirm_modal.dart';
+import 'package:torrid/core/modals/snack_bar.dart';
 import 'package:torrid/core/models/mood.dart';
 import 'package:torrid/core/utils/util.dart';
 import 'package:torrid/core/widgets/mood_selector/mood_selector.dart';
@@ -141,11 +142,7 @@ class _EssayWritePageState extends ConsumerState<EssayWritePage>
   }
 
   void _error(Object error) {
-    if (mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('$error')));
-    }
+    if (mounted) displaySnackBar(context, '$error');
   }
 
   Future<void> _discard() async {

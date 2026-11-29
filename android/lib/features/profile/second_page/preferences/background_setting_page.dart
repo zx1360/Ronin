@@ -4,10 +4,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path/path.dart' as p;
-import 'package:uuid/uuid.dart';
 
 import 'package:torrid/app/theme/theme_book.dart';
 import 'package:torrid/core/constants/spacing.dart';
+import 'package:torrid/core/modals/confirm_modal.dart';
+import 'package:torrid/core/modals/snack_bar.dart';
+import 'package:torrid/core/utils/util.dart';
 import 'package:torrid/providers/personalization/personalization_providers.dart';
 
 enum ImageCategory { background, sidebar }
@@ -24,7 +26,6 @@ class _BackgroundSettingPageState extends ConsumerState<BackgroundSettingPage>
     with SingleTickerProviderStateMixin {
   late TabController _tabController;
   final ImagePicker _picker = ImagePicker();
-  final Uuid _uuid = const Uuid();
   bool _isLoading = false;
 
   @override
@@ -101,15 +102,23 @@ class _BackgroundSettingPageState extends ConsumerState<BackgroundSettingPage>
         ),
       ),
       data: (files) {
-        String pathFor(File file) => paths.firstWhere(
-          (path) => p.basename(path) == p.basename(file.path),
-        );
-        if (files.isEmpty) {
+        String? pathFor(File file) {
+          final base = p.basename(file.path);
+          for (final path in paths) {
+            if (p.basename(path) == base) return path;
+          }
+          return null;
+        }
+        final paired = <(File, String)>[
+          for (final file in files)
+            if (pathFor(file) case final rel?) (file, rel),
+        ];
+        if (paired.isEmpty) {
           return _buildEmptyState(category);
         }
 
-        if (files.length == 1) {
-          return _buildSingleImage(files.first, pathFor(files.first), category);
+        if (paired.length == 1) {
+          return _buildSingleImage(paired.first.$1, paired.first.$2, category);
         }
 
         return GridView.builder(
@@ -120,10 +129,9 @@ class _BackgroundSettingPageState extends ConsumerState<BackgroundSettingPage>
             mainAxisSpacing: AppSpacing.sm,
             childAspectRatio: 0.75,
           ),
-          itemCount: files.length,
+          itemCount: paired.length,
           itemBuilder: (context, index) {
-            final file = files[index];
-            final relativePath = pathFor(file);
+            final (file, relativePath) = paired[index];
             return _buildImageCard(file, relativePath, category);
           },
         );
@@ -279,7 +287,7 @@ class _BackgroundSettingPageState extends ConsumerState<BackgroundSettingPage>
         imageQuality: 85,
       );
 
-      if (pickedList.isEmpty) return;
+      if (pickedList.isEmpty || !mounted) return;
 
       setState(() => _isLoading = true);
 
@@ -290,7 +298,7 @@ class _BackgroundSettingPageState extends ConsumerState<BackgroundSettingPage>
       for (final picked in pickedList) {
         final bytes = await picked.readAsBytes();
         final ext = p.extension(picked.path).toLowerCase();
-        final fileName = '${_uuid.v4()}$ext';
+        final fileName = '${generateId()}$ext';
 
         bool success;
         if (category == ImageCategory.background) {
@@ -308,24 +316,17 @@ class _BackgroundSettingPageState extends ConsumerState<BackgroundSettingPage>
 
       if (mounted) {
         setState(() => _isLoading = false);
-        String message;
-        if (failCount == 0) {
-          message = '成功添加 $successCount 张图片';
-        } else if (successCount == 0) {
-          message = '图片添加失败';
-        } else {
-          message = '添加 $successCount 张成功，$failCount 张失败';
-        }
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(message)));
+        final message = failCount == 0
+            ? '成功添加 $successCount 张图片'
+            : successCount == 0
+            ? '图片添加失败'
+            : '添加 $successCount 张成功，$failCount 张失败';
+        displaySnackBar(context, message);
       }
     } catch (e) {
       if (mounted) {
         setState(() => _isLoading = false);
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('操作失败: $e')));
+        displaySnackBar(context, '操作失败: $e');
       }
     }
   }
@@ -334,43 +335,24 @@ class _BackgroundSettingPageState extends ConsumerState<BackgroundSettingPage>
     String relativePath,
     ImageCategory category,
   ) async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showConfirmDialog(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('确认删除'),
-        content: const Text('确定要删除这张图片吗？'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('取消'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(context, true),
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
-            child: const Text('删除'),
-          ),
-        ],
-      ),
+      title: '确认删除',
+      content: '确定要删除这张图片吗？',
+      confirmText: '删除',
+      danger: true,
     );
+    if (!confirmed || !mounted) return;
 
-    if (confirmed == true) {
-      setState(() => _isLoading = true);
+    setState(() => _isLoading = true);
+    final notifier = ref.read(appSettingsProvider.notifier);
+    final success = category == ImageCategory.background
+        ? await notifier.removeBackgroundImage(relativePath)
+        : await notifier.removeSidebarImage(relativePath);
 
-      final notifier = ref.read(appSettingsProvider.notifier);
-      bool success;
-
-      if (category == ImageCategory.background) {
-        success = await notifier.removeBackgroundImage(relativePath);
-      } else {
-        success = await notifier.removeSidebarImage(relativePath);
-      }
-
-      if (mounted) {
-        setState(() => _isLoading = false);
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(success ? '删除成功' : '删除失败')));
-      }
+    if (mounted) {
+      setState(() => _isLoading = false);
+      displaySnackBar(context, success ? '删除成功' : '删除失败');
     }
   }
 }

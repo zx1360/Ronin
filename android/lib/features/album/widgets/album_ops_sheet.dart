@@ -1,16 +1,20 @@
-import 'package:torrid/core/modals/snack_bar.dart';
-import 'package:torrid/core/modals/text_input_dialog.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
+import 'package:torrid/core/modals/snack_bar.dart';
+import 'package:torrid/core/modals/text_input_dialog.dart';
+import 'package:torrid/core/services/network/api_client.dart';
+import 'package:torrid/core/utils/util.dart';
 import 'package:torrid/features/album/models/ai_search_models.dart';
+import 'package:torrid/features/album/providers/album_providers.dart';
 import 'package:torrid/features/album/services/ai_api_service.dart';
+import 'package:torrid/features/album/widgets/album_dialogs.dart';
+import 'package:torrid/features/album/widgets/album_media_grid.dart';
+import 'package:torrid/features/album/widgets/album_tag_picker.dart';
 import 'package:torrid/features/gallery/models/media_asset.dart';
 import 'package:torrid/features/gallery/models/tag.dart';
 import 'package:torrid/features/gallery/providers/gallery_providers.dart';
-import 'package:torrid/features/album/providers/album_providers.dart';
-import 'package:torrid/features/album/widgets/album_media_grid.dart';
-import 'package:torrid/features/album/widgets/album_tag_picker.dart';
+import 'package:torrid/features/gallery/widgets/bundle_lead_dialog.dart';
 
 class AlbumSelectionBar extends StatelessWidget {
   final int count;
@@ -118,120 +122,84 @@ class AlbumSelectionBar extends StatelessWidget {
   }
 }
 
-// 捆绑主文件选择
+/// 批量操作统一包装：出错弹提示，成功后执行 [onSuccess]（如清空多选）。
+Future<void> runAlbumSelectionAction(
+  BuildContext context,
+  Future<void> Function() action, {
+  VoidCallback? onSuccess,
+}) async {
+  try {
+    await action();
+    if (!context.mounted) return;
+    onSuccess?.call();
+  } catch (e) {
+    if (context.mounted) displaySnackBar(context, '操作失败: $e');
+  }
+}
+
+Future<void> deleteAlbumSelection(
+  BuildContext context,
+  WidgetRef ref,
+  List<MediaAsset> selected, {
+  required bool deleted,
+  VoidCallback? onSuccess,
+}) async {
+  final ids = [
+    for (final asset in selected)
+      if (asset.isDeleted != deleted) asset.id,
+  ];
+  if (ids.isEmpty) return;
+  if (deleted && !await confirmAlbumDeletion(context, ids.length)) return;
+  if (!context.mounted) return;
+  await runAlbumSelectionAction(
+    context,
+    () => ref.read(albumActionsProvider.notifier).setDeleted(ids, deleted),
+    onSuccess: onSuccess,
+  );
+}
+
+Future<void> bundleAlbumSelection(
+  BuildContext context,
+  WidgetRef ref,
+  List<MediaAsset> selected, {
+  VoidCallback? onSuccess,
+}) async {
+  final bundle = await showAlbumBundleDialog(context, selected);
+  if (!context.mounted || bundle == null) return;
+  await runAlbumSelectionAction(
+    context,
+    () => ref
+        .read(albumActionsProvider.notifier)
+        .bundle(bundle.leadId, bundle.memberIds),
+    onSuccess: onSuccess,
+  );
+}
+
+Future<void> unbundleAlbumSelection(
+  BuildContext context,
+  WidgetRef ref,
+  List<MediaAsset> selected, {
+  VoidCallback? onSuccess,
+}) {
+  final ids = [
+    for (final asset in selected)
+      if (asset.isGroupMember) asset.id,
+  ];
+  return runAlbumSelectionAction(
+    context,
+    () => ref.read(albumActionsProvider.notifier).unbundle(ids),
+    onSuccess: onSuccess,
+  );
+}
 
 Future<({String leadId, List<String> memberIds})?> showAlbumBundleDialog(
   BuildContext context,
   List<MediaAsset> assets,
-) async {
-  final leadId = await showDialog<String>(
-    context: context,
-    builder: (_) => _LeadPickerDialog(assets: assets),
-  );
-  if (leadId == null) return null;
-  return (
-    leadId: leadId,
-    memberIds: [
-      for (final asset in assets)
-        if (asset.id != leadId) asset.id,
-    ],
-  );
-}
-
-class _LeadPickerDialog extends StatefulWidget {
-  final List<MediaAsset> assets;
-
-  const _LeadPickerDialog({required this.assets});
-
-  @override
-  State<_LeadPickerDialog> createState() => _LeadPickerDialogState();
-}
-
-class _LeadPickerDialogState extends State<_LeadPickerDialog> {
-  bool _canLead(MediaAsset asset) => !asset.isDeleted && asset.isGroupLead;
-
-  late String? _leadId = widget.assets.where(_canLead).firstOrNull?.id;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return AlertDialog(
-      title: const Text('选择主文件'),
-      content: SizedBox(
-        width: double.maxFinite,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              _leadId == null
-                  ? '所选媒体中没有可作为主文件的项。'
-                  : '其余所选文件会加入主文件。若其中已有捆绑组，组内成员会一并移入。',
-              style: theme.textTheme.bodySmall,
-            ),
-            const SizedBox(height: 8),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 260),
-              child: ListView.builder(
-                shrinkWrap: true,
-                itemCount: widget.assets.length,
-                itemBuilder: (context, index) {
-                  final asset = widget.assets[index];
-                  final selected = asset.id == _leadId;
-                  final canLead = _canLead(asset);
-                  return ListTile(
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    enabled: canLead,
-                    selected: selected,
-                    leading: SizedBox.square(
-                      dimension: 40,
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(6),
-                        child: AlbumThumb(asset: asset),
-                      ),
-                    ),
-                    trailing: Icon(
-                      selected
-                          ? Icons.radio_button_checked
-                          : Icons.radio_button_unchecked,
-                      size: 20,
-                    ),
-                    title: Text(
-                      _fileName(asset.filePath),
-                      style: const TextStyle(fontSize: 13),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    subtitle: canLead
-                        ? null
-                        : Text(asset.isDeleted ? '待删除' : '已是其他主文件的成员'),
-                    onTap: canLead
-                        ? () => setState(() => _leadId = asset.id)
-                        : null,
-                  );
-                },
-              ),
-            ),
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('取消'),
-        ),
-        FilledButton(
-          onPressed: _leadId == null
-              ? null
-              : () => Navigator.pop(context, _leadId),
-          child: const Text('捆绑'),
-        ),
-      ],
-    );
-  }
-}
-
-// 单张媒体详情
+) => showBundleLeadDialog(
+  context,
+  assets,
+  thumbnailBuilder: (asset) => AlbumThumb(asset: asset),
+);
 
 /// 单张媒体详情底部弹窗
 Future<MediaAsset?> showAlbumMediaDetail(
@@ -261,6 +229,8 @@ class _MediaDetailSheetState extends ConsumerState<_MediaDetailSheet> {
   List<String>? _tagIds;
   bool _loadFailed = false;
   AiMediaDetail? _aiDetail;
+  CancelToken? _mediaCancel;
+  CancelToken? _aiCancel;
 
   @override
   void initState() {
@@ -269,7 +239,16 @@ class _MediaDetailSheetState extends ConsumerState<_MediaDetailSheet> {
     _loadAiDetail();
   }
 
+  @override
+  void dispose() {
+    _mediaCancel?.cancel();
+    _aiCancel?.cancel();
+    super.dispose();
+  }
+
   Future<void> _loadMedia() async {
+    _mediaCancel?.cancel();
+    final token = _mediaCancel = CancelToken();
     try {
       final result = await ref
           .read(galleryApiProvider)
@@ -277,17 +256,18 @@ class _MediaDetailSheetState extends ConsumerState<_MediaDetailSheet> {
             ids: [widget.fallback.id],
             includeDeleted: true,
             limit: 1,
+            cancelToken: token,
           );
       final asset = result.mediaAssets.firstOrNull;
       if (asset == null) throw StateError('媒体已不存在');
-      if (!mounted) return;
+      if (!mounted || token.isCancelled) return;
       setState(() {
         _asset = asset;
         _tagIds = result.mediaTagLinks.map((link) => link.tagId).toList();
         _loadFailed = false;
       });
-    } catch (_) {
-      if (mounted) {
+    } catch (e) {
+      if (mounted && !token.isCancelled && !ApiClient.isCancelError(e)) {
         setState(() {
           _tagIds = null;
           _loadFailed = true;
@@ -298,11 +278,13 @@ class _MediaDetailSheetState extends ConsumerState<_MediaDetailSheet> {
 
   /// AI 结果读取失败（未初始化 AI 层 / 离线）时整块不展示。
   Future<void> _loadAiDetail() async {
+    _aiCancel?.cancel();
+    final token = _aiCancel = CancelToken();
     try {
       final detail = await ref
           .read(aiApiProvider)
-          .fetchMediaDetail(widget.fallback.id);
-      if (mounted) setState(() => _aiDetail = detail);
+          .fetchMediaDetail(widget.fallback.id, cancelToken: token);
+      if (mounted && !token.isCancelled) setState(() => _aiDetail = detail);
     } catch (_) {}
   }
 
@@ -346,7 +328,7 @@ class _MediaDetailSheetState extends ConsumerState<_MediaDetailSheet> {
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
-                    _fileName(asset.filePath),
+                    fileNameOf(asset.filePath),
                     style: const TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.w600,
@@ -374,13 +356,13 @@ class _MediaDetailSheetState extends ConsumerState<_MediaDetailSheet> {
             const SizedBox(height: 6),
             _InfoRow(
               icon: Icons.schedule,
-              text: DateFormat(
-                'yyyy-MM-dd HH:mm',
-              ).format(asset.capturedAt.toLocal()),
+              text: formatDateTime(asset.capturedAt),
             ),
             _InfoRow(
               icon: Icons.sd_storage_outlined,
-              text: _formatSize(asset.sizeBytes),
+              text: asset.sizeBytes <= 0
+                  ? '大小未知'
+                  : formatFileSize(asset.sizeBytes),
             ),
             if (asset.isGroupMember)
               const _InfoRow(icon: Icons.link, text: '已捆绑到其他文件'),
@@ -432,7 +414,7 @@ class _MediaDetailSheetState extends ConsumerState<_MediaDetailSheet> {
                     : _loadFailed
                     ? '标签暂不可用'
                     : '正在加载标签…',
-                style: TextStyle(fontSize: 12, color: Colors.grey),
+                style: const TextStyle(fontSize: 12, color: Colors.grey),
               )
             else
               Wrap(
@@ -535,16 +517,13 @@ class _MediaDetailSheetState extends ConsumerState<_MediaDetailSheet> {
     );
   }
 
-  // 操作
-
-  Future<void> _run(Future<void> Function() action, {String? ok}) async {
+  Future<void> _run(Future<void> Function() action) async {
     setState(() => _busy = true);
     try {
       await action();
       if (mounted) await _loadMedia();
-      // if (ok != null) _snack(ok);
     } catch (e) {
-      _snack('操作失败: $e');
+      if (mounted) displaySnackBar(context, '操作失败: $e');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -563,7 +542,6 @@ class _MediaDetailSheetState extends ConsumerState<_MediaDetailSheet> {
     await _run(
       () =>
           ref.read(albumActionsProvider.notifier).setMessage([asset.id], text),
-      ok: '备注已更新',
     );
   }
 
@@ -582,29 +560,19 @@ class _MediaDetailSheetState extends ConsumerState<_MediaDetailSheet> {
       () => ref
           .read(albumActionsProvider.notifier)
           .editTags([asset.id], add: toAdd, remove: toRemove),
-      ok: '标签已更新',
     );
   }
 
-  Future<void> _removeTag(MediaAsset asset, String tagId) async {
-    await _run(
-      () => ref
-          .read(albumActionsProvider.notifier)
-          .removeTags([asset.id], [tagId]),
-      ok: '已移除标签',
-    );
-  }
+  Future<void> _removeTag(MediaAsset asset, String tagId) => _run(
+    () => ref
+        .read(albumActionsProvider.notifier)
+        .removeTags([asset.id], [tagId]),
+  );
 
   Future<void> _restore(MediaAsset asset) => _run(
     () =>
         ref.read(albumActionsProvider.notifier).setDeleted([asset.id], false),
-    ok: '已恢复',
   );
-
-  void _snack(String message) {
-    if (!mounted) return;
-    displaySnackBar(context, message);
-  }
 }
 
 class _InfoRow extends StatelessWidget {
@@ -631,15 +599,4 @@ class _InfoRow extends StatelessWidget {
       ),
     );
   }
-}
-
-// 工具
-
-String _fileName(String path) => path.split(RegExp(r'[\\/]')).last;
-
-String _formatSize(int bytes) {
-  if (bytes <= 0) return '大小未知';
-  if (bytes < 1024) return '$bytes B';
-  if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
-  return '${(bytes / 1024 / 1024).toStringAsFixed(1)} MB';
 }

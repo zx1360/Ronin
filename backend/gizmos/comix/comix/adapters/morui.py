@@ -30,9 +30,6 @@ class MoruiAdapter(BaseAdapter):
     # 详情页封面在 p.cover 内（推荐位封面也在 a.cover 下，避免误取）
     cover_xpaths = ['//p[contains(@class,"cover")]//img/@src']
 
-    # ------------------------------------------------------------------
-    # search
-    # ------------------------------------------------------------------
     def search(self, name: str) -> List[ComicInfo]:
         url = f"{self.base_url}search/?q={quote(name)}"
         root = etree.HTML(self.get(url).text)
@@ -64,9 +61,6 @@ class MoruiAdapter(BaseAdapter):
             )
         return self.normalize_match(results, name)
 
-    # ------------------------------------------------------------------
-    # get_chapters（支持多章节分区：分区合并为一条顺序章节列表）
-    # ------------------------------------------------------------------
     def get_chapters(self, detail_url: str) -> ComicDetail:
         root = etree.HTML(self.get(detail_url).text)
 
@@ -134,9 +128,6 @@ class MoruiAdapter(BaseAdapter):
         )
         return ComicDetail(comic=comic, chapters=chapters)
 
-    # ------------------------------------------------------------------
-    # 章节图片链接（纯 requests）
-    # ------------------------------------------------------------------
     def _extract_chapter_image_host(self, html: str) -> str | None:
         match = re.search(r'var\s+chapterImageHost\s*=\s*"([^"]*)"', html)
         if match and match.group(1).strip():

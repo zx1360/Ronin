@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:torrid/core/modals/snack_bar.dart';
 import 'package:torrid/features/essay/providers/essay_data_provider.dart';
 
 class MessageInputWidget extends ConsumerStatefulWidget {
@@ -34,11 +35,7 @@ class _MessageInputWidgetState extends ConsumerState<MessageInputWidget> {
       _messageController.clear();
       _focusNode.unfocus();
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('保存留言失败：$e')));
-      }
+      if (mounted) displaySnackBar(context, '保存留言失败：$e');
     } finally {
       if (mounted) setState(() => _saving = false);
     }

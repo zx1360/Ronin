@@ -4,14 +4,17 @@ import 'package:dio/dio.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:torrid/core/modals/confirm_modal.dart';
+import 'package:torrid/core/modals/snack_bar.dart';
 import 'package:torrid/core/services/debug/logging_service.dart';
 import 'package:torrid/core/services/storage/public_storage_service.dart';
+import 'package:torrid/core/utils/util.dart';
 import 'package:torrid/features/chat/chat_entry.dart';
 import 'package:torrid/features/gallery/models/media_asset.dart';
 import 'package:torrid/features/gallery/providers/gallery_providers.dart';
 import 'package:torrid/features/gallery/services/gallery_storage_service.dart';
-import 'package:torrid/features/gallery/widgets/fullscreen_image_viewer.dart';
 import 'package:torrid/features/gallery/services/media_share_service.dart';
+import 'package:torrid/features/gallery/widgets/media_viewer_page.dart';
 import 'package:torrid/providers/api_client/api_client_provider.dart';
 
 class MediaDetailPage extends ConsumerStatefulWidget {
@@ -33,6 +36,7 @@ class _MediaDetailPageState extends ConsumerState<MediaDetailPage> {
   bool _isGroupUpdating = false;
   final _pages = PageController();
   final Map<String, String> _messageDrafts = {};
+  final Map<String, Future<File?>> _placeholderFutures = {};
 
   List<MediaAsset> _groupMembers = [];
 
@@ -69,11 +73,7 @@ class _MediaDetailPageState extends ConsumerState<MediaDetailPage> {
         if (mounted && _pages.hasClients) _pages.jumpToPage(_currentGroupIndex);
       });
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('分组加载失败: $e')));
-      }
+      if (mounted) displaySnackBar(context, '分组加载失败: $e');
     }
   }
 
@@ -99,7 +99,7 @@ class _MediaDetailPageState extends ConsumerState<MediaDetailPage> {
   @override
   Widget build(BuildContext context) {
     final storage = ref.watch(galleryStorageProvider);
-    final fileName = _getFileName(_currentAsset.filePath);
+    final fileName = fileNameOf(_currentAsset.filePath);
 
     return Scaffold(
       appBar: AppBar(
@@ -159,12 +159,12 @@ class _MediaDetailPageState extends ConsumerState<MediaDetailPage> {
               _buildInfoRow('ID', _currentAsset.id, fontSize: 11),
               _buildInfoRow(
                 '创建',
-                _formatDateTime(_currentAsset.createdAt),
+                formatDateTime(_currentAsset.createdAt, withSeconds: true),
                 fontSize: 11,
               ),
               _buildInfoRow(
                 '更新',
-                _formatDateTime(_currentAsset.updatedAt),
+                formatDateTime(_currentAsset.updatedAt, withSeconds: true),
                 fontSize: 11,
               ),
               _buildInfoRow(
@@ -296,28 +296,14 @@ class _MediaDetailPageState extends ConsumerState<MediaDetailPage> {
     final ids = dissolve
         ? _groupMembers.skip(1).map((a) => a.id).toList()
         : [member.id];
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showConfirmDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(dissolve ? '解散分组' : '移出分组'),
-        content: Text(
-          dissolve
-              ? '将所有成员恢复为独立媒体，不删除文件或标注。'
-              : '将「${_getFileName(member.filePath)}」恢复为独立媒体，不删除文件或标注。',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('取消'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('确定'),
-          ),
-        ],
-      ),
+      title: dissolve ? '解散分组' : '移出分组',
+      content: dissolve
+          ? '将所有成员恢复为独立媒体，不删除文件或标注。'
+          : '将「${fileNameOf(member.filePath)}」恢复为独立媒体，不删除文件或标注。',
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
     setState(() => _isGroupUpdating = true);
     try {
       await ref.read(mediaAssetListProvider.notifier).unbundleMedia(ids);
@@ -331,11 +317,7 @@ class _MediaDetailPageState extends ConsumerState<MediaDetailPage> {
       });
       if (_pages.hasClients) _pages.jumpToPage(0);
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('解除分组失败: $e')));
-      }
+      if (mounted) displaySnackBar(context, '解除分组失败: $e');
     } finally {
       if (mounted) setState(() => _isGroupUpdating = false);
     }
@@ -362,9 +344,9 @@ class _MediaDetailPageState extends ConsumerState<MediaDetailPage> {
                 _buildCompactChip(
                   _currentAsset.mimeType?.split('/').last ?? '未知',
                 ),
-                _buildCompactChip(_formatFileSize(_currentAsset.sizeBytes)),
+                _buildCompactChip(formatFileSize(_currentAsset.sizeBytes)),
                 Text(
-                  _formatDateTime(_currentAsset.capturedAt),
+                  formatDateTime(_currentAsset.capturedAt, withSeconds: true),
                   style: TextStyle(fontSize: 11, color: Colors.grey[600]),
                 ),
               ],
@@ -449,17 +431,16 @@ class _MediaDetailPageState extends ConsumerState<MediaDetailPage> {
     final imageUrl = galleryMediaUrl(baseUrl, asset);
 
     return FutureBuilder<File?>(
-      future: _getLocalPlaceholder(storage, asset),
+      future: _placeholderFutures.putIfAbsent(
+        '${asset.id}:${asset.previewPath}:${asset.thumbPath}',
+        () => _getLocalPlaceholder(storage, asset),
+      ),
       builder: (context, snapshot) {
         final placeholderFile = snapshot.data;
 
         return GestureDetector(
-          onTap: showFullscreen
-              ? () => _openFullscreen(imageUrl, asset, placeholderFile, headers)
-              : null,
-          child: Hero(
-            tag: 'image_${asset.id}',
-            child: ClipRRect(
+          onTap: showFullscreen ? () => _openFullscreen(asset) : null,
+          child: ClipRRect(
               borderRadius: BorderRadius.circular(6),
               child: CachedNetworkImage(
                 imageUrl: imageUrl,
@@ -501,8 +482,7 @@ class _MediaDetailPageState extends ConsumerState<MediaDetailPage> {
                 },
               ),
             ),
-          ),
-        );
+          );
       },
     );
   }
@@ -521,20 +501,15 @@ class _MediaDetailPageState extends ConsumerState<MediaDetailPage> {
     return null;
   }
 
-  void _openFullscreen(
-    String imageUrl,
-    MediaAsset asset,
-    File? placeholderFile,
-    Map<String, String> httpHeaders,
-  ) {
+  void _openFullscreen(MediaAsset asset) {
+    final assets = _groupMembers.isNotEmpty ? _groupMembers : [asset];
+    final initial = _groupMembers.indexWhere((a) => a.id == asset.id);
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (context) => FullscreenImageViewer(
-          imageUrl: imageUrl,
-          asset: asset,
-          placeholderFile: placeholderFile,
-          httpHeaders: httpHeaders,
+        builder: (context) => MediaViewerPage(
+          assets: assets,
+          initialIndex: initial < 0 ? 0 : initial,
         ),
       ),
     );
@@ -645,11 +620,7 @@ class _MediaDetailPageState extends ConsumerState<MediaDetailPage> {
         _messageDrafts[asset.id] = message;
       });
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('保存失败: $e')));
-      }
+      if (mounted) displaySnackBar(context, '保存失败: $e');
     } finally {
       if (mounted) {
         setState(() => _isSaving = false);
@@ -666,7 +637,7 @@ class _MediaDetailPageState extends ConsumerState<MediaDetailPage> {
 
     try {
       final apiClient = ref.read(apiClientManagerProvider);
-      final fileName = _getFileName(asset.filePath);
+      final fileName = fileNameOf(asset.filePath);
       final file = await PublicStorageService.saveDownload(
         subDir: PublicStorageService.dirGallery,
         fileName: fileName,
@@ -687,21 +658,16 @@ class _MediaDetailPageState extends ConsumerState<MediaDetailPage> {
       AppLogger().info('文件已保存: ${file.location}');
 
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('已保存到 ${file.location}'),
-            action: SnackBarAction(label: '确定', onPressed: () {}),
-          ),
+        displaySnackBar(
+          context,
+          '已保存到 ${file.location}',
+          action: SnackBarAction(label: '确定', onPressed: () {}),
         );
       }
     } catch (e) {
       if (e is DioException && CancelToken.isCancel(e)) return;
       AppLogger().error('下载失败: $e');
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('下载失败: $e')));
-      }
+      if (mounted) displaySnackBar(context, '下载失败: $e');
     } finally {
       _downloadCancelToken = null;
       if (mounted) {
@@ -722,36 +688,11 @@ class _MediaDetailPageState extends ConsumerState<MediaDetailPage> {
       );
     } catch (e) {
       if (mounted && !token.isCancelled) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('分享失败: $e')));
+        displaySnackBar(context, '分享失败: $e');
       }
     } finally {
       _shareCancelToken = null;
       if (mounted) setState(() => _isSharing = false);
     }
   }
-
-  String _getFileName(String path) {
-    return path.split('/').last.split('\\').last;
-  }
-
-  String _formatFileSize(int bytes) {
-    if (bytes < 1024) {
-      return '$bytes B';
-    } else if (bytes < 1024 * 1024) {
-      return '${(bytes / 1024).toStringAsFixed(2)} KB';
-    } else if (bytes < 1024 * 1024 * 1024) {
-      return '${(bytes / (1024 * 1024)).toStringAsFixed(2)} MB';
-    } else {
-      return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB';
-    }
-  }
-
-  String _formatDateTime(DateTime dateTime) {
-    return '${dateTime.year}-${_pad(dateTime.month)}-${_pad(dateTime.day)} '
-        '${_pad(dateTime.hour)}:${_pad(dateTime.minute)}:${_pad(dateTime.second)}';
-  }
-
-  String _pad(int value) => value.toString().padLeft(2, '0');
 }

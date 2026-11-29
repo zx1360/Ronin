@@ -24,8 +24,6 @@ import (
 
 const syncTimeout = 90 * time.Second
 
-// ---- 请求体 ----
-
 type DownloadRequest struct {
 	ComicID       int    `json:"comic_id"`
 	Range         string `json:"range,omitempty"`
@@ -45,8 +43,6 @@ type DeleteRequest struct {
 	KeepFiles bool `json:"keep_files,omitempty"`
 }
 
-// ---- 同步命令 ----
-
 // GetConfig 返回 comix 集成配置（只读展示用）。
 func GetConfig(c *gin.Context) {
 	available, message := comix.Available()
@@ -62,9 +58,6 @@ func GetConfig(c *gin.Context) {
 	})
 }
 
-// ---- 同步查询（直查库，毫秒级） ----
-
-// Init 建表并注册站点（幂等，Python 端）。
 func Init(c *gin.Context) {
 	runSync(c, "init")
 }
@@ -130,13 +123,7 @@ func Delete(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"ok": true, "data": result})
 }
 
-// ---- 异步任务（Python 端爬虫操作） ----
-
-// DownloadURL 按详情页 URL 批量启动下载任务。
-//
-// 每个 URL 自动识别站点（comix.site.base_url host 匹配），识别成功后
-// 启动独立异步任务（多个 URL 依次下载）；不支持的站点在对应条目中
-// 返回明确错误，不影响其他 URL。
+// DownloadURL 按详情页 URL 批量启动下载任务（不支持的站点单条报错，不影响其余 URL）。
 func DownloadURL(c *gin.Context) {
 	var req struct {
 		URLs   []string `json:"urls"`
@@ -255,8 +242,6 @@ func Clean(c *gin.Context) {
 	startTask(c, "孤儿回收 clean", "clean")
 }
 
-// ---- 任务生命周期 ----
-
 // ListTasks 返回不含日志的摘要，结果用于提交页更新状态。
 func ListTasks(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"ok": true, "data": gin.H{"tasks": comix.Manager.List()}})
@@ -282,9 +267,6 @@ func StopTask(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"ok": true, "data": gin.H{"task_id": taskID, "status": taskengine.StatusKilled}})
 }
 
-// ---- 内部辅助 ----
-
-// respondError 按 comix 协议输出错误响应（业务错误 200 + ok=false，故障 5xx）。
 func respondError(c *gin.Context, status int, err error) {
 	c.JSON(status, gin.H{"ok": false, "error": err.Error()})
 }
@@ -301,21 +283,11 @@ func runSync(c *gin.Context, cmd string, rest ...string) {
 	c.JSON(http.StatusOK, result)
 }
 
-// startTask 创建异步任务并返回任务摘要。
 func startTask(c *gin.Context, name, cmd string, rest ...string) {
 	task, err := comix.Manager.Start(name, cmd, rest...)
 	if err != nil {
 		respondError(c, http.StatusInternalServerError, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{
-		"ok": true,
-		"data": gin.H{
-			"task_id":    task.ID,
-			"name":       task.Name,
-			"status":     task.Status,
-			"command":    task.Command,
-			"started_at": task.StartedAt,
-		},
-	})
+	c.JSON(http.StatusOK, gin.H{"ok": true, "data": task.Summary()})
 }

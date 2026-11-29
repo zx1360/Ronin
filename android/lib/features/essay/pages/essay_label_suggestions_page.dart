@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+import 'package:torrid/core/modals/snack_bar.dart';
 import 'package:torrid/core/services/network/api_client.dart';
 import 'package:torrid/features/chat/pages/chat_settings_page.dart';
 import 'package:torrid/features/chat/providers/chat_providers.dart';
@@ -206,9 +207,7 @@ class _EssayLabelSuggestionsPageState
     } finally {
       if (mounted) {
         setState(() => _saving = false);
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(message)));
+        displaySnackBar(context, message);
       }
     }
   }
@@ -463,6 +462,7 @@ class _SuggestionCard extends StatefulWidget {
 
 class _SuggestionCardState extends State<_SuggestionCard>
     with AutomaticKeepAliveClientMixin {
+  static final _dateFmt = DateFormat('yyyy年M月d日');
   late bool _useTitle = widget.source.title.isEmpty;
   late final _chosen = widget.suggestions.labels.toSet();
   final _removed = <String>{};
@@ -510,7 +510,7 @@ class _SuggestionCardState extends State<_SuggestionCard>
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              DateFormat('yyyy年M月d日').format(essay.date),
+              _dateFmt.format(essay.date),
               style: theme.textTheme.labelMedium,
             ),
             const SizedBox(height: 4),

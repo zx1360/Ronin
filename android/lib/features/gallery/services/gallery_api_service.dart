@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:torrid/core/services/network/api_client.dart';
 import 'package:torrid/core/utils/serialization.dart';
+import 'package:torrid/core/utils/util.dart';
 import 'package:torrid/features/gallery/models/batch_data.dart';
 import 'package:torrid/features/gallery/models/media_asset.dart';
 import 'package:torrid/features/gallery/models/media_patch_intent.dart';
@@ -62,7 +63,7 @@ class GalleryApiService {
       ? route
       : '$route?library_id=${Uri.encodeQueryComponent(libraryId!)}';
 
-  Future<String> fetchLibraryId() => _guard(() async {
+  Future<String> fetchLibraryId() => ApiClient.guard(() async {
     final Response response;
     try {
       response = await _client.get('/API/gallery/library');
@@ -80,7 +81,7 @@ class GalleryApiService {
     return id;
   });
 
-  Future<void> sendOperation(GalleryOperation operation) => _guard(() async {
+  Future<void> sendOperation(GalleryOperation operation) => ApiClient.guard(() async {
     final body = Map<String, dynamic>.from(operation.body);
     final id = body.remove('id');
     body.remove('deleted_ids');
@@ -141,19 +142,11 @@ class GalleryApiService {
     }
   });
 
-  Future<T> _guard<T>(Future<T> Function() action) async {
-    try {
-      return await action();
-    } catch (e) {
-      throw ApiClient.mapError(e);
-    }
-  }
-
   // 标签
 
   /// 获取完整标签树（含收藏标记与媒体数）
   Future<List<Tag>> fetchTags() {
-    return _guard(() async {
+    return ApiClient.guard(() async {
       final resp = await _client.get(path('/API/gallery/tags'));
       final data = resp.data as Map<String, dynamic>;
       return _parseList(data['tags'], Tag.fromJson);
@@ -162,7 +155,7 @@ class GalleryApiService {
 
   /// 新建标签
   Future<Tag> createTag({required String name, String? parentId}) {
-    return _guard(() async {
+    return ApiClient.guard(() async {
       final resp = await _client.postJson(
         path('/API/gallery/tags'),
         data: {'name': name, if (parentId != null) 'parent_id': parentId},
@@ -179,7 +172,7 @@ class GalleryApiService {
     bool moveToRoot = false,
     bool? isFavorite,
   }) {
-    return _guard(() async {
+    return ApiClient.guard(() async {
       final body = <String, dynamic>{};
       if (name != null) body['name'] = name;
       if (moveToRoot) {
@@ -199,7 +192,7 @@ class GalleryApiService {
 
   /// 删除标签, 返回被级联删除的全部标签 ID（含子孙）
   Future<List<String>> deleteTag(String id) {
-    return _guard(() async {
+    return ApiClient.guard(() async {
       final resp = await _client.delete(path('/API/gallery/tags/$id'));
       final data = resp.data as Map<String, dynamic>;
       return [
@@ -217,7 +210,7 @@ class GalleryApiService {
     required Set<String> cachedIds,
     required Map<String, dynamic> filters,
     CancelToken? cancelToken,
-  }) async {
+  }) => ApiClient.guard(() async {
     final count = limit.clamp(1, 10000);
     final pageSize = count.clamp(200, 1000);
     final assets = <String, MediaAsset>{};
@@ -245,7 +238,7 @@ class GalleryApiService {
       if (page.medias.length < pageSize) break;
     }
     return BatchData(medias: assets.values.toList(), tags: tags, links: links);
-  }
+  });
 
   /// 按标签/类型/删除状态查询媒体及其标签关联
   ///
@@ -266,7 +259,7 @@ class GalleryApiService {
     String? sortOrder,
     CancelToken? cancelToken,
   }) {
-    return _guard(() async {
+    return ApiClient.guard(() async {
       final params = <String, dynamic>{
         'limit': limit,
         'offset': offset,
@@ -304,13 +297,11 @@ class GalleryApiService {
     CancelToken? cancelToken,
   }) async {
     final tags = <String>{};
-    const batchSize = 100;
-    for (var start = 0; start < mediaIds.length; start += batchSize) {
-      final end = (start + batchSize).clamp(start, mediaIds.length);
+    for (final batch in chunks(mediaIds, 100)) {
       final page = await queryMedia(
-        ids: mediaIds.sublist(start, end),
+        ids: batch,
         includeDeleted: true,
-        limit: end - start,
+        limit: batch.length,
         cancelToken: cancelToken,
       );
       tags.addAll(page.mediaTagLinks.map((link) => link.tagId));
@@ -320,7 +311,7 @@ class GalleryApiService {
 
   /// 全量替换单个媒体的标签集合（幂等, 返回服务端确认的标签集合）
   Future<List<String>> setMediaTags(String mediaId, List<String> tagIds) {
-    return _guard(() async {
+    return ApiClient.guard(() async {
       final resp = await _client.putJson(
         path('/API/gallery/media/$mediaId/tags'),
         data: {'tag_ids': tagIds},
@@ -338,7 +329,7 @@ class GalleryApiService {
     List<String> addTagIds = const [],
     List<String> removeTagIds = const [],
   }) {
-    return _guard(() async {
+    return ApiClient.guard(() async {
       final resp = await _client.postJson(
         path('/API/gallery/media/tags'),
         data: {
@@ -358,7 +349,7 @@ class GalleryApiService {
     required MediaPatchIntent intent,
     bool onlySelected = false,
   }) {
-    return _guard(() async {
+    return ApiClient.guard(() async {
       final resp = await _client.patchJson(
         path(onlySelected ? '/API/gallery/media/selected' : '/API/gallery/media'),
         data: intent.toBody(mediaIds),

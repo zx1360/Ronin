@@ -15,6 +15,11 @@ enum _Period { today, week, month, all, custom }
 
 const _emptyFilters = (scene: null, item: null, tag: null);
 
+final _fmtDotDate = DateFormat('yyyy.MM.dd');
+final _fmtMonthDay = DateFormat('M月d日');
+final _fmtFullCnDate = DateFormat('yyyy年M月d日');
+final _fmtMonthDayTime = DateFormat('M.d HH:mm');
+
 class TraceHistory extends StatefulWidget {
   const TraceHistory({super.key, required this.data});
 
@@ -30,6 +35,31 @@ class _TraceHistoryState extends State<TraceHistory>
   DateTimeRange? _custom;
   TraceFilters _filters = _emptyFilters;
   bool _expanded = false;
+
+  TraceReport? _cachedReport;
+  TraceData? _reportData;
+  DateTimeRange? _reportRange;
+  TraceFilters? _reportFilters;
+  DateTime? _reportToday;
+
+  TraceReport _getReport(
+    TraceData data,
+    DateTimeRange? range,
+    DateTime today,
+  ) {
+    if (_cachedReport != null &&
+        identical(_reportData, data) &&
+        _reportRange == range &&
+        _reportFilters == _filters &&
+        _reportToday == today) {
+      return _cachedReport!;
+    }
+    _reportData = data;
+    _reportRange = range;
+    _reportFilters = _filters;
+    _reportToday = today;
+    return _cachedReport = TraceReport.build(data, range, _filters, today);
+  }
 
   @override
   bool get wantKeepAlive => true;
@@ -123,8 +153,7 @@ class _TraceHistoryState extends State<TraceHistory>
       _Period.all => null,
       _Period.custom => _custom,
     };
-    final report = TraceReport.build(data, range, _filters, today);
-    final labelDate = DateFormat('yyyy.MM.dd');
+    final report = _getReport(data, range, today);
     final scene = data.historySceneById(_filters.scene);
     final item = data.itemById[_filters.item];
     final tag = data.tagById[_filters.tag];
@@ -176,7 +205,7 @@ class _TraceHistoryState extends State<TraceHistory>
                 Padding(
                   padding: const EdgeInsets.only(bottom: 8),
                   child: Text(
-                    '${labelDate.format(range.start)} – ${labelDate.format(range.end)}',
+                    '${_fmtDotDate.format(range.start)} – ${_fmtDotDate.format(range.end)}',
                   ),
                 ),
               Row(
@@ -339,11 +368,10 @@ class _TraceHistoryState extends State<TraceHistory>
                       child: Text(
                         row.day == today
                             ? '今天'
-                            : DateFormat(
-                                row.day.year == today.year
-                                    ? 'M月d日'
-                                    : 'yyyy年M月d日',
-                              ).format(row.day),
+                            : (row.day.year == today.year
+                                      ? _fmtMonthDay
+                                      : _fmtFullCnDate)
+                                  .format(row.day),
                         style: theme.textTheme.bodySmall,
                       ),
                     ),
@@ -636,7 +664,7 @@ class _HistoryEntry extends StatelessWidget {
                 Text(
                   sameDay
                       ? '$start–$end'
-                      : '${DateFormat('M.d HH:mm').format(traceDate(session.startedMs))} – ${DateFormat('M.d HH:mm').format(traceDate(session.endedMs!))}',
+                      : '${_fmtMonthDayTime.format(traceDate(session.startedMs))} – ${_fmtMonthDayTime.format(traceDate(session.endedMs!))}',
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
                 if (session.note.isNotEmpty)

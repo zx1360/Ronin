@@ -1,18 +1,14 @@
-import 'package:torrid/core/modals/snack_bar.dart';
-import 'package:torrid/core/modals/text_input_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:torrid/core/widgets/async_value_widget/async_value_widget.dart';
+import 'package:torrid/features/album/providers/album_providers.dart';
 import 'package:torrid/features/gallery/models/tag.dart';
 import 'package:torrid/features/gallery/models/tag_tree.dart';
 import 'package:torrid/features/gallery/providers/gallery_providers.dart';
 import 'package:torrid/features/gallery/widgets/tag_icon_tap.dart';
-import 'package:torrid/features/album/providers/album_providers.dart';
-import 'package:torrid/features/album/widgets/album_dialogs.dart';
+import 'package:torrid/features/gallery/widgets/tag_tree_actions.dart';
 
-/// 标签树管理面板 (相册页 Drawer)
-///
-/// - 点击行: 切换该标签的筛选选中 (多选累积)
-/// - 行尾 ★: 切换快捷标签; 菜单: 添加子标签 / 重命名 / 移至根级 / 删除
+/// 标签树管理面板（相册页 Drawer）：点击筛选、星标快捷标签、菜单维护层级。
 class AlbumTagTreePanel extends ConsumerStatefulWidget {
   const AlbumTagTreePanel({super.key});
 
@@ -89,7 +85,7 @@ class _AlbumTagTreePanelState extends ConsumerState<AlbumTagTreePanel> {
                 children: [
                   Expanded(
                     child: OutlinedButton.icon(
-                      onPressed: () => _showAddDialog(null),
+                      onPressed: () => _createTag(null),
                       icon: const Icon(Icons.add, size: 18),
                       label: const Text(
                         '新建根标签',
@@ -114,25 +110,9 @@ class _AlbumTagTreePanelState extends ConsumerState<AlbumTagTreePanel> {
             Expanded(
               child: tagsAsync.when(
                 loading: () => const Center(child: CircularProgressIndicator()),
-                error: (error, stack) => Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          '标签加载失败: $error',
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(fontSize: 12),
-                        ),
-                        const SizedBox(height: 8),
-                        TextButton(
-                          onPressed: () => ref.invalidate(tagTreeProvider),
-                          child: const Text('重试'),
-                        ),
-                      ],
-                    ),
-                  ),
+                error: (error, _) => ErrorView(
+                  message: '标签加载失败: $error',
+                  onRetry: () => ref.invalidate(tagTreeProvider),
                 ),
                 data: (tags) {
                   if (tags.isEmpty) {
@@ -176,7 +156,6 @@ class _AlbumTagTreePanelState extends ConsumerState<AlbumTagTreePanel> {
     );
   }
 
-  /// 快捷标签可折叠区
   Widget _buildFavoriteSection(List<Tag> favorites, AlbumFilter filter) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -291,7 +270,13 @@ class _AlbumTagTreePanelState extends ConsumerState<AlbumTagTreePanel> {
                 color: tag.isFavorite ? Colors.amber : Colors.grey,
                 tooltip: tag.isFavorite ? '取消快捷标签' : '设为快捷标签',
                 padding: 4,
-                onTap: () => _toggleFavorite(tag, !tag.isFavorite),
+                onTap: () => toggleFavoriteTag(
+                  context,
+                  ref,
+                  tag,
+                  !tag.isFavorite,
+                  localFirst: false,
+                ),
               ),
               PopupMenuButton<String>(
                 icon: const Icon(Icons.more_vert, size: 18),
@@ -332,120 +317,48 @@ class _AlbumTagTreePanelState extends ConsumerState<AlbumTagTreePanel> {
     );
   }
 
-  // 状态与操作
-
-  /// 默认展开根节点与已选标签所在路径
   void _initExpanded(List<Tag> tags, List<String> selectedIds) {
     if (_expandInitialized) return;
     _expandInitialized = true;
-    final byId = {for (final tag in tags) tag.id: tag};
+    final byId = tagIndex(tags);
     final childrenMap = groupTagsByParent(tags);
-    for (final root in childrenMap[''] ?? const <Tag>[]) {
+    for (final root in rootTags(childrenMap)) {
       if ((childrenMap[root.id] ?? const <Tag>[]).isNotEmpty) {
         _expanded.add(root.id);
       }
     }
     for (final id in selectedIds) {
-      var parentId = byId[id]?.parentId;
-      while (parentId != null) {
-        _expanded.add(parentId);
-        parentId = byId[parentId]?.parentId;
-      }
+      _expanded.addAll(ancestorIds(byId, id));
     }
   }
 
-  void _handleMenu(String action, Tag tag) {
+  Future<void> _handleMenu(String action, Tag tag) async {
     switch (action) {
       case 'add_child':
-        _showAddDialog(tag.id);
-        break;
+        await _createTag(tag.id);
       case 'rename':
-        _showRenameDialog(tag);
-        break;
+        await promptRenameTag(context, ref, tag, localFirst: false);
       case 'move_to_root':
-        _moveToRoot(tag);
-        break;
+        if (tag.parentId != null) {
+          await moveTagWithToast(context, ref, tag.id, null, localFirst: false);
+        }
       case 'delete':
-        _deleteTag(tag);
-        break;
+        if (await confirmDeleteTag(context, ref, tag, localFirst: false) &&
+            mounted) {
+          setState(() => _expanded.remove(tag.id));
+        }
     }
   }
 
-  Future<void> _showAddDialog(String? parentId) async {
-    final name = await showTextInputDialog(
+  Future<void> _createTag(String? parentId) async {
+    final created = await promptCreateTag(
       context,
-      title: parentId == null ? '新建根标签' : '新建子标签',
-      label: '标签名称',
-      confirmText: '创建',
+      ref,
+      parentId: parentId,
+      localFirst: false,
     );
-    if (name == null || name.isEmpty) return;
-    try {
-      await ref
-          .read(tagTreeProvider.notifier)
-          .createTag(name: name, parentId: parentId);
-      if (parentId != null && mounted) {
-        setState(() => _expanded.add(parentId));
-      }
-    } catch (e) {
-      _snack('创建失败: $e');
+    if (created && parentId != null && mounted) {
+      setState(() => _expanded.add(parentId));
     }
-  }
-
-  Future<void> _showRenameDialog(Tag tag) async {
-    final name = await showTextInputDialog(
-      context,
-      title: '重命名标签',
-      initial: tag.name,
-      label: '标签名称',
-    );
-    if (name == null || name.isEmpty || name == tag.name) return;
-    try {
-      await ref.read(tagTreeProvider.notifier).renameTag(tag, name);
-    } catch (e) {
-      _snack('重命名失败: $e');
-    }
-  }
-
-  Future<void> _moveToRoot(Tag tag) async {
-    if (tag.parentId == null) {
-      // _snack('该标签已在根级');
-      return;
-    }
-    try {
-      await ref.read(tagTreeProvider.notifier).moveTag(tag.id, null);
-      // _snack('已移至根级');
-    } catch (e) {
-      _snack('移动失败: $e');
-    }
-  }
-
-  Future<void> _deleteTag(Tag tag) async {
-    final confirmed = await showAlbumConfirmDialog(
-      context,
-      title: '删除标签',
-      message: '确定删除标签 "${tag.name}" 吗?\n其子标签与媒体关联将一并删除。',
-      confirmText: '删除',
-      danger: true,
-    );
-    if (!confirmed) return;
-    try {
-      await ref.read(tagTreeProvider.notifier).deleteTag(tag.id);
-      if (mounted) setState(() => _expanded.remove(tag.id));
-    } catch (e) {
-      _snack('删除失败: $e');
-    }
-  }
-
-  Future<void> _toggleFavorite(Tag tag, bool value) async {
-    try {
-      await ref.read(tagTreeProvider.notifier).setFavorite(tag.id, value);
-    } catch (e) {
-      _snack('快捷标签更新失败: $e');
-    }
-  }
-
-  void _snack(String message) {
-    if (!mounted) return;
-    displaySnackBar(context, message);
   }
 }

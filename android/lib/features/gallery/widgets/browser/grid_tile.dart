@@ -205,11 +205,7 @@ class _GridTileState extends ConsumerState<_GridTile> {
           .read(mediaAssetListProvider.notifier)
           .markDeleted(widget.asset.id, deleted: false);
     } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('恢复失败：$error')));
-      }
+      if (mounted) displaySnackBar(context, '恢复失败：$error');
     }
   }
 }

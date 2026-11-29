@@ -1,47 +1,58 @@
-<script>
+<script setup>
 import { ref, computed, onMounted } from 'vue';
 import { state, saveSettings, toast, bootstrap } from '../store.js';
 import Card from '../components/Card.vue';
-import Badge from '../components/Badge.vue';
 
-export default {
-  components: { Card, Badge },
-  setup() {
-    const form = ref({
-      auto_refresh_seconds: 10,
-      ai_refresh_seconds: 3,
-      log_line_limit: 800,
-      confirm_destructive: true,
-    });
-    const saving = ref(false);
-    const showKey = ref(false);
+const LIMITS = [
+  ['auto_refresh_seconds', '仪表盘刷新间隔', 5, 3600],
+  ['ai_refresh_seconds', 'AI 页轮询间隔', 2, 60],
+  ['log_line_limit', '日志页保留行数', 100, 5000],
+];
 
-    onMounted(() => Object.assign(form.value, state.settings));
+const form = ref({
+  auto_refresh_seconds: 10,
+  ai_refresh_seconds: 3,
+  log_line_limit: 800,
+  confirm_destructive: true,
+});
+const saving = ref(false);
+const showKey = ref(false);
+const origin = window.location.origin;
 
-    const save = async () => {
-      saving.value = true;
-      try {
-        await saveSettings({ ...form.value });
-        toast('偏好已保存到服务端', 'success');
-      } catch (err) {
-        toast(`保存失败: ${err.message}`, 'error');
-      } finally {
-        saving.value = false;
-      }
-    };
+const syncForm = () => Object.assign(form.value, state.settings);
+onMounted(syncForm);
 
-    const maskedKey = computed(() => {
-      const key = state.apiKey || '';
-      if (!key) return '（服务端未启用鉴权）';
-      if (showKey.value) return key;
-      return `${key.slice(0, 6)}${'*'.repeat(Math.max(4, key.length - 10))}${key.slice(-4)}`;
-    });
-
-    const origin = window.location.origin;
-
-    return { state, form, saving, showKey, maskedKey, origin, save, bootstrap };
-  },
+const save = async () => {
+  for (const [key, label, min, max] of LIMITS) {
+    const val = Number(form.value[key]);
+    if (!Number.isInteger(val) || val < min || val > max) {
+      toast(`${label}须为 ${min}-${max} 的整数`, 'error');
+      return;
+    }
+  }
+  saving.value = true;
+  try {
+    await saveSettings({ ...form.value });
+    syncForm();
+    toast('偏好已保存到服务端', 'success');
+  } catch (err) {
+    toast(`保存失败: ${err.message}`, 'error');
+  } finally {
+    saving.value = false;
+  }
 };
+
+const refreshConnection = async () => {
+  await bootstrap();
+  syncForm();
+};
+
+const maskedKey = computed(() => {
+  const key = state.apiKey || '';
+  if (!key) return '（服务端未启用鉴权）';
+  if (showKey.value) return key;
+  return `${key.slice(0, 6)}${'*'.repeat(Math.max(4, key.length - 10))}${key.slice(-4)}`;
+});
 </script>
 
 <template>
@@ -71,14 +82,16 @@ export default {
           </span>
         </label>
       </div>
-      <div class="small muted" style="margin-top: 10px">
+      <div class="small muted mt-sm">
         偏好由 Monarch 持有：<span class="mono">{{ state.settingsPath }}</span>
       </div>
     </Card>
 
     <Card title="连接">
       <template #actions>
-        <button class="ghost sm" :disabled="state.connecting" @click="bootstrap()">{{ state.connecting ? '刷新中…' : '刷新连接信息' }}</button>
+        <button class="ghost sm" :disabled="state.connecting" @click="refreshConnection()">
+          {{ state.connecting ? '刷新中…' : '刷新连接信息' }}
+        </button>
       </template>
       <div class="grid cols-2">
         <div class="col">
@@ -93,7 +106,7 @@ export default {
         <div class="col">
           <div class="small muted">运行模式</div>
           <div>
-            <Badge kind="primary">X-API-Key 鉴权</Badge>
+            <span class="badge primary">X-API-Key 鉴权</span>
             <span class="muted"> 端口 {{ state.service.port }}</span>
           </div>
           <div class="small muted">本机能力接口仅回环可用：<span class="mono">/API/ops/local/*</span></div>
@@ -119,26 +132,22 @@ export default {
         <tbody>
           <tr>
             <td>gallery CLI</td>
-            <td><Badge :kind="state.cli.gallery.available ? 'success' : 'error'">
-              {{ state.cli.gallery.available ? '就绪' : '不可用' }}</Badge></td>
+            <td><span class="badge" :class="state.cli.gallery.available ? 'success' : 'error'">{{ state.cli.gallery.available ? '就绪' : '不可用' }}</span></td>
             <td class="mono">{{ state.cli.gallery.available ? state.cli.gallery.path : state.cli.gallery.message }}</td>
           </tr>
           <tr>
             <td>comix 爬虫</td>
-            <td><Badge :kind="state.cli.comix.available ? 'success' : 'error'">
-              {{ state.cli.comix.available ? '就绪' : '不可用' }}</Badge></td>
+            <td><span class="badge" :class="state.cli.comix.available ? 'success' : 'error'">{{ state.cli.comix.available ? '就绪' : '不可用' }}</span></td>
             <td class="mono">{{ state.cli.comix.available ? state.cli.comix.root : state.cli.comix.message }}</td>
           </tr>
           <tr>
             <td>ffmpeg</td>
-            <td><Badge :kind="state.deps.ffmpeg ? 'success' : 'warning'">
-              {{ state.deps.ffmpeg ? '就绪' : '缺失' }}</Badge></td>
+            <td><span class="badge" :class="state.deps.ffmpeg ? 'success' : 'warning'">{{ state.deps.ffmpeg ? '就绪' : '缺失' }}</span></td>
             <td class="small muted">视频处理与取帧（视频剪辑功能依赖）</td>
           </tr>
           <tr>
             <td>ffprobe</td>
-            <td><Badge :kind="state.deps.ffprobe ? 'success' : 'warning'">
-              {{ state.deps.ffprobe ? '就绪' : '缺失' }}</Badge></td>
+            <td><span class="badge" :class="state.deps.ffprobe ? 'success' : 'warning'">{{ state.deps.ffprobe ? '就绪' : '缺失' }}</span></td>
             <td class="small muted">视频时长/分辨率探测</td>
           </tr>
         </tbody>

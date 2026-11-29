@@ -6,11 +6,11 @@ import 'dart:math';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as path;
-import 'package:uuid/uuid.dart';
 
 import 'package:torrid/core/services/debug/logging_service.dart';
 import 'package:torrid/core/services/io/io_service.dart';
 import 'package:torrid/core/services/network/api_client.dart';
+import 'package:torrid/core/utils/util.dart';
 import 'package:torrid/features/comic/models/chapter_info.dart';
 import 'package:torrid/features/comic/models/comic_download_task.dart';
 import 'package:torrid/features/comic/models/comic_info.dart';
@@ -32,7 +32,7 @@ class ComicDownloadTaskNotifier extends Notifier<List<ComicDownloadTask>> {
 
   static const int _maxConcurrentComics = 2;
   static const int _maxConcurrentImagesPerComic = 3;
-  static const int _maxTaskRetryCount = 50;
+  static const int _maxTaskRetryCount = 5;
   static const int _maxImageRetryRounds = 2;
 
   ComicStore get _store => ref.read(comicStoreProvider);
@@ -94,7 +94,7 @@ class ComicDownloadTaskNotifier extends Notifier<List<ComicDownloadTask>> {
     state = state.where((task) => task.comicId != comicInfo.id).toList();
 
     final task = ComicDownloadTask.newTask(
-      taskId: const Uuid().v4(),
+      taskId: generateId(),
       comicId: comicInfo.id,
       comicName: comicInfo.comicName,
       coverImage: comicInfo.coverImage,
@@ -110,11 +110,9 @@ class ComicDownloadTaskNotifier extends Notifier<List<ComicDownloadTask>> {
     await initialize();
     final task = _taskById(taskId);
     if (task == null) return;
+    final wasRunning = task.status == ComicDownloadTaskStatus.running;
 
-    if (task.status == ComicDownloadTaskStatus.running) {
-      _cancelTokensForTask(taskId, reason: 'pause');
-    }
-
+    // 先切换状态再触发取消，确保同步回调读到 paused 而非 running。
     _updateTask(
       taskId,
       (old) => old.copyWith(
@@ -122,6 +120,9 @@ class ComicDownloadTaskNotifier extends Notifier<List<ComicDownloadTask>> {
         updatedAtMs: _nowMs,
       ),
     );
+    if (wasRunning) {
+      _cancelTokensForTask(taskId, reason: 'pause');
+    }
   }
 
   Future<void> resumeTask(String taskId) async {
@@ -150,8 +151,6 @@ class ComicDownloadTaskNotifier extends Notifier<List<ComicDownloadTask>> {
     final task = _taskById(taskId);
     if (task == null) return;
 
-    _cancelTokensForTask(taskId, reason: 'cancel');
-
     _updateTask(
       taskId,
       (old) => old.copyWith(
@@ -160,6 +159,7 @@ class ComicDownloadTaskNotifier extends Notifier<List<ComicDownloadTask>> {
         clearNextRetryAtMs: true,
       ),
     );
+    _cancelTokensForTask(taskId, reason: 'cancel');
 
     if (deleteLocalFiles) {
       await deleteLocalComic(
@@ -274,8 +274,10 @@ class ComicDownloadTaskNotifier extends Notifier<List<ComicDownloadTask>> {
         return;
       }
 
+      final apiError = ApiClient.mapError(e);
       final nextRetryCount = task.retryCount + 1;
-      if (nextRetryCount <= _maxTaskRetryCount) {
+      if (ApiClient.isTransientError(e) &&
+          nextRetryCount <= _maxTaskRetryCount) {
         final waitSeconds = min(180, 5 * nextRetryCount);
         final nextRetryAt = DateTime.now()
             .add(Duration(seconds: waitSeconds))
@@ -286,7 +288,7 @@ class ComicDownloadTaskNotifier extends Notifier<List<ComicDownloadTask>> {
             status: ComicDownloadTaskStatus.retryWaiting,
             retryCount: nextRetryCount,
             nextRetryAtMs: nextRetryAt,
-            errorMessage: e.toString(),
+            errorMessage: apiError.message,
             updatedAtMs: _nowMs,
           ),
         );
@@ -296,7 +298,7 @@ class ComicDownloadTaskNotifier extends Notifier<List<ComicDownloadTask>> {
           (old) => old.copyWith(
             status: ComicDownloadTaskStatus.failed,
             retryCount: nextRetryCount,
-            errorMessage: e.toString(),
+            errorMessage: apiError.message,
             clearNextRetryAtMs: true,
             updatedAtMs: _nowMs,
           ),
@@ -458,7 +460,8 @@ class ComicDownloadTaskNotifier extends Notifier<List<ComicDownloadTask>> {
               rethrow;
             } on _TaskCanceledException {
               rethrow;
-            } catch (_) {
+            } catch (e) {
+              if (!ApiClient.isTransientError(e)) rethrow;
               failedThisRound.add(job);
             }
           },
@@ -615,7 +618,7 @@ class ComicDownloadTaskNotifier extends Notifier<List<ComicDownloadTask>> {
     final tokens = _taskCancelTokens[taskId];
     if (tokens == null) return;
 
-    for (final token in tokens) {
+    for (final token in List.of(tokens)) {
       if (!token.isCancelled) {
         token.cancel(reason);
       }

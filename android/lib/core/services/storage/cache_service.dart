@@ -7,6 +7,7 @@ import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:torrid/core/services/debug/logging_service.dart';
 import 'package:torrid/core/services/storage/prefs_service.dart';
+import 'package:torrid/core/utils/util.dart';
 
 /// 缓存配置
 class CacheConfig {
@@ -73,18 +74,9 @@ class CacheInfo {
   int get totalSize => imageCacheSize + tempCacheSize;
 
   /// 获取格式化的大小字符串
-  String get formattedTotal => _formatSize(totalSize);
-  String get formattedImageCache => _formatSize(imageCacheSize);
-  String get formattedTempCache => _formatSize(tempCacheSize);
-
-  static String _formatSize(int bytes) {
-    if (bytes < 1024) return '$bytes B';
-    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
-    if (bytes < 1024 * 1024 * 1024) {
-      return '${(bytes / (1024 * 1024)).toStringAsFixed(2)} MB';
-    }
-    return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB';
-  }
+  String get formattedTotal => formatFileSize(totalSize);
+  String get formattedImageCache => formatFileSize(imageCacheSize);
+  String get formattedTempCache => formatFileSize(tempCacheSize);
 }
 
 class CacheService {

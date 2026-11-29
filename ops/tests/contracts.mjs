@@ -6,6 +6,7 @@ const read = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), '
 const load = (path) => import(`data:text/javascript;base64,${readFileSync(new URL(path, import.meta.url)).toString('base64')}`);
 const { applySyncDelta } = await load('../web/src/user-data/sync.js');
 const { mergeProgress } = await load('../web/src/pages/ai/state.js');
+const { validateRange, validateLatest } = await import(new URL('../web/src/pages/comix/helpers.js', import.meta.url));
 const fixture = read('../../backend/data/contracts/user_data.json');
 
 for (const item of fixture.merge_cases) {
@@ -46,4 +47,15 @@ test('进度更新保留诊断、模型与就绪信息', () => {
   assert.equal(result.ollama.model_ready, true);
   assert.equal(result.ollama.active_model, progress.ollama.active_model);
   assert.deepEqual(mergeProgress(result, progress), result);
+});
+test('漫画区间与最新章数校验拒绝纯分隔符和非法值', () => {
+  assert.equal(validateRange(''), null);
+  assert.equal(validateRange('1-5, 8, 10-12'), null);
+  assert.ok(validateRange(',,,'));
+  assert.ok(validateRange('5-3'));
+  assert.ok(validateRange('0-2'));
+  assert.equal(validateLatest(''), null);
+  assert.equal(validateLatest('20'), null);
+  assert.ok(validateLatest('0'));
+  assert.ok(validateLatest('abc'));
 });

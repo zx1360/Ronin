@@ -5,7 +5,7 @@ import 'dart:math' as math;
 import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:torrid/core/services/storage/app_database.dart';
-import 'package:uuid/uuid.dart';
+import 'package:torrid/core/utils/util.dart';
 
 import 'trace_clock.dart';
 import 'trace_data.dart';
@@ -23,7 +23,6 @@ class TraceStore {
 
   final AppDatabase db;
   final Future<TraceClock> Function() readClock;
-  static const _uuid = Uuid();
 
   Stream<TraceData> watch() => db
       .customSelect(
@@ -90,7 +89,7 @@ class TraceStore {
     final canonicalColor = traceColorHex(color);
     if (canonicalColor == null) throw ArgumentError('请输入有效的六位颜色值');
     final row = TraceScene(
-      id: scene?.id ?? _uuid.v4(),
+      id: scene?.id ?? generateId(),
       name: _name(name),
       color: canonicalColor,
       archived: archived ?? scene?.archived ?? false,
@@ -174,7 +173,7 @@ class TraceStore {
   }) {
     final table = db.traceItems;
     final row = TraceItem(
-      id: item?.id ?? _uuid.v4(),
+      id: item?.id ?? generateId(),
       sceneId: item?.sceneId ?? sceneId,
       name: _name(name),
       archived: archived ?? item?.archived ?? false,
@@ -223,7 +222,7 @@ class TraceStore {
   Future<TraceTag> saveTag(String name, {TraceTag? tag, bool? archived}) {
     final table = db.traceTags;
     final row = TraceTag(
-      id: tag?.id ?? _uuid.v4(),
+      id: tag?.id ?? generateId(),
       name: _name(name),
       archived: archived ?? tag?.archived ?? false,
       version: _nextVersion(tag?.version),
@@ -286,7 +285,7 @@ class TraceStore {
           .into(db.traceSessions)
           .insertReturning(
             TraceSessionsCompanion.insert(
-              id: _uuid.v4(),
+              id: generateId(),
               sceneId: sceneId,
               startedMs: start,
               version: _nextVersion(null),

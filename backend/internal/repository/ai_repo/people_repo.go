@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"monarch/internal/dbutil"
 	"monarch/internal/model"
 	"monarch/internal/service/db"
 )
@@ -149,27 +150,33 @@ func ListFacesByMedia(mediaIDs []uuid.UUID) (map[uuid.UUID][]model.AiFace, error
 	ctx, cancel := db.GetDefaultCtx()
 	defer cancel()
 
-	rows, err := db.Read().QueryContext(ctx, `
-		SELECT id, media_id, person_id, bbox, det_score, quality, created_at
-		FROM faces WHERE media_id IN (`+placeholders(len(mediaIDs))+`) ORDER BY det_score DESC`,
-		uuidArgs(mediaIDs)...)
-	if err != nil {
-		return nil, fmt.Errorf("查询人脸失败: %w", err)
-	}
-	defer rows.Close()
-
 	result := map[uuid.UUID][]model.AiFace{}
-	for rows.Next() {
-		face, err := scanFaceRow(rows)
+	for start := 0; start < len(mediaIDs); start += insertChunk {
+		chunk := mediaIDs[start:min(start+insertChunk, len(mediaIDs))]
+		rows, err := db.Read().QueryContext(ctx, `
+			SELECT id, media_id, person_id, bbox, det_score, quality, created_at
+			FROM faces WHERE media_id IN (`+dbutil.Placeholders(len(chunk))+`) ORDER BY det_score DESC`,
+			dbutil.Args(chunk)...)
 		if err != nil {
+			return nil, fmt.Errorf("查询人脸失败: %w", err)
+		}
+		for rows.Next() {
+			face, err := scanFaceRow(rows)
+			if err != nil {
+				rows.Close()
+				return nil, err
+			}
+			result[face.MediaID] = append(result[face.MediaID], face)
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
 			return nil, err
 		}
-		result[face.MediaID] = append(result[face.MediaID], face)
+		rows.Close()
 	}
-	return result, rows.Err()
+	return result, nil
 }
 
-// scanFaceRow 读取一行人脸记录（bbox 为 JSON 文本）。
 func scanFaceRow(rows *sql.Rows) (model.AiFace, error) {
 	var face model.AiFace
 	var box string
@@ -181,7 +188,6 @@ func scanFaceRow(rows *sql.Rows) (model.AiFace, error) {
 	return face, nil
 }
 
-// uuidArgs 把 UUID 列表转为 SQL 参数。
 // FaceEmbedding 聚类所需的单张人脸特征。
 type FaceEmbedding struct {
 	ID       uuid.UUID
@@ -220,6 +226,17 @@ func LoadFaceEmbeddings(ctx context.Context, assigned *bool) ([]FaceEmbedding, e
 		result = append(result, item)
 	}
 	return result, rows.Err()
+}
+
+// CountPersons 返回人物分组总数。
+func CountPersons() (int, error) {
+	ctx, cancel := db.GetDefaultCtx()
+	defer cancel()
+	var n int
+	if err := db.Read().QueryRowContext(ctx, `SELECT COUNT(*) FROM persons`).Scan(&n); err != nil {
+		return 0, fmt.Errorf("统计人物分组失败: %w", err)
+	}
+	return n, nil
 }
 
 // ListPersons 列出人物分组（含封面媒体，供客户端直接取缩略图）。
@@ -291,14 +308,13 @@ func ListPersonFaces(personID uuid.UUID, limit, offset int) ([]model.AiFace, int
 }
 
 func assignFaceRows(ctx context.Context, q querier, faceIDs []uuid.UUID, personID *uuid.UUID) error {
-	if len(faceIDs) == 0 {
-		return nil
-	}
-	_, err := q.ExecContext(ctx,
-		`UPDATE faces SET person_id = ? WHERE id IN (`+placeholders(len(faceIDs))+`)`,
-		append([]any{personID}, uuidArgs(faceIDs)...)...)
-	if err != nil {
-		return fmt.Errorf("分配人脸失败: %w", err)
+	for start := 0; start < len(faceIDs); start += insertChunk {
+		chunk := faceIDs[start:min(start+insertChunk, len(faceIDs))]
+		if _, err := q.ExecContext(ctx,
+			`UPDATE faces SET person_id = ? WHERE id IN (`+dbutil.Placeholders(len(chunk))+`)`,
+			append([]any{personID}, dbutil.Args(chunk)...)...); err != nil {
+			return fmt.Errorf("分配人脸失败: %w", err)
+		}
 	}
 	return nil
 }
@@ -340,17 +356,21 @@ func MergePersons(srcIDs []uuid.UUID, dstID uuid.UUID) (int64, error) {
 
 	var moved int64
 	err := db.Tx(ctx, func(tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx,
-			`UPDATE faces SET person_id = ? WHERE person_id IN (`+placeholders(len(srcIDs))+`)`,
-			append([]any{dstID}, uuidArgs(srcIDs)...)...)
-		if err != nil {
-			return fmt.Errorf("合并人脸失败: %w", err)
-		}
-		moved, _ = res.RowsAffected()
-		if _, err := tx.ExecContext(ctx,
-			`DELETE FROM persons WHERE id IN (`+placeholders(len(srcIDs))+`)`,
-			uuidArgs(srcIDs)...); err != nil {
-			return fmt.Errorf("清理被合并分组失败: %w", err)
+		for start := 0; start < len(srcIDs); start += insertChunk {
+			chunk := srcIDs[start:min(start+insertChunk, len(srcIDs))]
+			res, err := tx.ExecContext(ctx,
+				`UPDATE faces SET person_id = ? WHERE person_id IN (`+dbutil.Placeholders(len(chunk))+`)`,
+				append([]any{dstID}, dbutil.Args(chunk)...)...)
+			if err != nil {
+				return fmt.Errorf("合并人脸失败: %w", err)
+			}
+			n, _ := res.RowsAffected()
+			moved += n
+			if _, err := tx.ExecContext(ctx,
+				`DELETE FROM persons WHERE id IN (`+dbutil.Placeholders(len(chunk))+`)`,
+				dbutil.Args(chunk)...); err != nil {
+				return fmt.Errorf("清理被合并分组失败: %w", err)
+			}
 		}
 		return refreshPersonStats(ctx, tx, []uuid.UUID{dstID})
 	})
@@ -378,14 +398,13 @@ const refreshPersonStatsSQL = `
 		                 ORDER BY f.quality DESC, f.det_score DESC LIMIT 1)`
 
 func refreshPersonStats(ctx context.Context, q querier, personIDs []uuid.UUID) error {
-	if len(personIDs) == 0 {
-		return nil
-	}
-	_, err := q.ExecContext(ctx,
-		refreshPersonStatsSQL+` WHERE id IN (`+placeholders(len(personIDs))+`)`,
-		uuidArgs(personIDs)...)
-	if err != nil {
-		return fmt.Errorf("重算人物统计失败: %w", err)
+	for start := 0; start < len(personIDs); start += insertChunk {
+		chunk := personIDs[start:min(start+insertChunk, len(personIDs))]
+		if _, err := q.ExecContext(ctx,
+			refreshPersonStatsSQL+` WHERE id IN (`+dbutil.Placeholders(len(chunk))+`)`,
+			dbutil.Args(chunk)...); err != nil {
+			return fmt.Errorf("重算人物统计失败: %w", err)
+		}
 	}
 	return nil
 }

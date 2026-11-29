@@ -3,6 +3,7 @@ library;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:torrid/core/modals/confirm_modal.dart';
 import 'package:torrid/features/profile/second_page/data/models/transfer_progress.dart';
 import 'package:torrid/features/profile/second_page/data/services/transfer_controller.dart';
 
@@ -90,11 +91,14 @@ class TransferActionButton extends ConsumerWidget {
   }
 
   Future<void> _onPressed(BuildContext context, WidgetRef ref) async {
-    final confirmed = await _showConfirmDialog(context);
+    final confirmed = await showConfirmDialog(
+      context: context,
+      title: '确认操作',
+      content: '确定${action.label}吗？',
+    );
     if (!confirmed) return;
 
     final controller = ref.read(transferControllerProvider.notifier);
-
     if (isAll) {
       if (action.type == TransferType.sync) {
         await controller.syncAll();
@@ -104,27 +108,5 @@ class TransferActionButton extends ConsumerWidget {
     } else {
       await controller.execute(type: action.type, target: action.target);
     }
-  }
-
-  Future<bool> _showConfirmDialog(BuildContext context) async {
-    final result = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('确认操作'),
-        content: Text('确定${action.label}吗？'),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('取消'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('确定'),
-          ),
-        ],
-      ),
-    );
-    return result == true;
   }
 }

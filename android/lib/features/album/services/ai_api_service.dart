@@ -49,14 +49,6 @@ class AiApiService {
   /// capabilityLabels 的短期缓存（能力清单几乎不变，每次错误提示都请求不划算）。
   ({Map<String, String> labels, DateTime at})? _capabilityLabels;
 
-  Future<T> _guard<T>(Future<T> Function() action) async {
-    try {
-      return await action();
-    } catch (e) {
-      throw ApiClient.mapError(e);
-    }
-  }
-
   /// 组合检索：q 为自然语言、关键词或文件名片段。
   ///
   /// 文件名模式匹配文件名及扩展名。
@@ -79,7 +71,7 @@ class AiApiService {
     final text = query.trim();
     final semantic = mediaId != null || mode == AiSearchMode.auto;
     const semanticLimit = 200;
-    return _guard(() async {
+    return ApiClient.guard(() async {
       final resp = await _client.get(
         '/API/ai/search',
         cancelToken: cancelToken,
@@ -110,9 +102,12 @@ class AiApiService {
   }
 
   /// 人物分组列表。
-  Future<List<AiPerson>> fetchPersons() {
-    return _guard(() async {
-      final resp = await _client.get('/API/ai/persons');
+  Future<List<AiPerson>> fetchPersons({CancelToken? cancelToken}) {
+    return ApiClient.guard(() async {
+      final resp = await _client.get(
+        '/API/ai/persons',
+        cancelToken: cancelToken,
+      );
       final data = resp.data as Map<String, dynamic>;
       return [
         for (final item in (data['persons'] as List? ?? const []))
@@ -122,11 +117,15 @@ class AiApiService {
   }
 
   /// AI 标签清单（含出现次数）。AI 层未初始化时由服务端返回 503，调用方据此隐藏入口。
-  Future<List<AiTagCount>> fetchTags({int limit = 500}) {
-    return _guard(() async {
+  Future<List<AiTagCount>> fetchTags({
+    int limit = 500,
+    CancelToken? cancelToken,
+  }) {
+    return ApiClient.guard(() async {
       final resp = await _client.get(
         '/API/ai/tags',
         queryParams: {'limit': limit},
+        cancelToken: cancelToken,
       );
       final data = resp.data as Map<String, dynamic>;
       return [
@@ -137,15 +136,21 @@ class AiApiService {
   }
 
   /// 单个媒体的 AI 分析结果（描述 / 关键词 / OCR）。
-  Future<AiMediaDetail> fetchMediaDetail(String mediaId) {
-    return _guard(() async {
-      final resp = await _client.get('/API/ai/media/$mediaId');
+  Future<AiMediaDetail> fetchMediaDetail(
+    String mediaId, {
+    CancelToken? cancelToken,
+  }) {
+    return ApiClient.guard(() async {
+      final resp = await _client.get(
+        '/API/ai/media/$mediaId',
+        cancelToken: cancelToken,
+      );
       return AiMediaDetail.fromJson(resp.data as Map<String, dynamic>);
     });
   }
 
   Future<List<AlbumDuplicateGroup>> duplicates(CancelToken token) =>
-      _guard(() async {
+      ApiClient.guard(() async {
         final response = await _client.getBinary(
           '/API/ai/duplicates',
           cancelToken: token,
@@ -155,19 +160,20 @@ class AiApiService {
         return compute(_decodeDuplicates, response.data!);
       });
 
-  Future<List<MediaAsset>> keptMedia(CancelToken token) => _guard(() async {
-    final response = await _client.get(
-      '/API/ai/duplicates/ignored',
-      cancelToken: token,
-    );
-    return [
-      for (final row in (response.data['media_assets'] as List? ?? const []))
-        MediaAsset.fromJson(row as Map<String, dynamic>),
-    ];
-  });
+  Future<List<MediaAsset>> keptMedia(CancelToken token) =>
+      ApiClient.guard(() async {
+        final response = await _client.get(
+          '/API/ai/duplicates/ignored',
+          cancelToken: token,
+        );
+        return [
+          for (final row in (response.data['media_assets'] as List? ?? const []))
+            MediaAsset.fromJson(row as Map<String, dynamic>),
+        ];
+      });
 
   Future<void> keepMedia(List<String> ids, {required bool keep}) =>
-      _guard(() async {
+      ApiClient.guard(() async {
         await _client.postJson(
           '/API/ai/duplicates/${keep ? 'ignore' : 'unignore'}',
           data: {'media_ids': ids},
@@ -178,7 +184,7 @@ class AiApiService {
     CancelToken token, {
     int offset = 0,
     int limit = 30,
-  }) => _guard(() async {
+  }) => ApiClient.guard(() async {
     final response = await _client.get(
       '/API/ai/cleanup',
       queryParams: {'offset': offset, 'limit': limit},
@@ -187,7 +193,7 @@ class AiApiService {
     return AlbumCleanupResults.fromJson(response.data as Map<String, dynamic>);
   });
 
-  Future<int> scanCleanup(int limit) => _guard(() async {
+  Future<int> scanCleanup(int limit) => ApiClient.guard(() async {
     final response = await _client.postJson(
       '/API/ai/cleanup/scan',
       data: {'limit': limit},
@@ -195,16 +201,16 @@ class AiApiService {
     return response.data['enqueued'] as int;
   });
 
-  Future<void> resumeQueue() => _guard(() async {
+  Future<void> resumeQueue() => ApiClient.guard(() async {
     await _client.postJson('/API/ai/resume', data: const {});
   });
 
-  Future<void> retryCleanup() => _guard(() async {
+  Future<void> retryCleanup() => ApiClient.guard(() async {
     await _client.postJson('/API/ai/retry', data: {'capability': 'cleanup'});
   });
 
   Future<AiSearchResult> relatedMedia(String id, CancelToken token) =>
-      _guard(() async {
+      ApiClient.guard(() async {
         final response = await _client.get(
           '/API/ai/related/$id',
           cancelToken: token,

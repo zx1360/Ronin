@@ -1,4 +1,4 @@
-<script>
+<script setup>
 import { computed, onMounted, onUnmounted } from 'vue';
 import { state, bootstrap, navigate, parseRoute, canLeave } from './store.js';
 import Toasts from './components/Toasts.vue';
@@ -12,7 +12,7 @@ import HelpPage from './pages/help.vue';
 import BookletPage from './pages/booklet.vue';
 import EssayPage from './pages/essay/index.vue';
 
-export const routes = [
+const routes = [
   { path: '/dashboard', group: '运行与维护', label: '工作台', component: DashboardPage },
   { path: '/tasks', group: '运行与维护', label: '任务中心', component: TasksPage },
   { path: '/ai', group: '运行与维护', label: 'AI 与检索', component: AiPage },
@@ -23,32 +23,29 @@ export const routes = [
   { path: '/help', group: '平台', label: '使用说明', component: HelpPage },
 ];
 
-export default {
-  components: { Toasts, ConfirmHost },
-  setup() {
-    const current = computed(() => routes.find((item) => item.path === state.route) || routes[0]);
-    const groups = [...new Set(routes.map((item) => item.group))].map((label) => ({ label, items: routes.filter((item) => item.group === label) }));
+const current = computed(() => routes.find((item) => item.path === state.route) || routes[0]);
+const groups = [...new Set(routes.map((item) => item.group))].map((label) => ({
+  label,
+  items: routes.filter((item) => item.group === label),
+}));
 
-    let navigation;
-    const onHashChange = async () => {
-      const hash = window.location.hash, next = parseRoute();
-      if (next === state.route) return;
-      const allowed = await (navigation ??= Promise.resolve(canLeave()).finally(() => { navigation = null; }));
-      if (window.location.hash !== hash) return;
-      if (allowed) state.route = next;
-      else window.history.replaceState(null, '', '#' + state.route);
-    };
-
-    onMounted(() => {
-      window.addEventListener('hashchange', onHashChange);
-      bootstrap();
-      if (!window.location.hash) navigate('/dashboard');
-    });
-    onUnmounted(() => window.removeEventListener('hashchange', onHashChange));
-
-    return { state, groups, current, bootstrap, navigate };
-  },
+let navigation;
+const onHashChange = async () => {
+  const hash = window.location.hash;
+  const next = parseRoute();
+  if (next === state.route) return;
+  const allowed = await (navigation ??= Promise.resolve(canLeave()).finally(() => { navigation = null; }));
+  if (window.location.hash !== hash) return;
+  if (allowed) state.route = next;
+  else window.history.replaceState(null, '', '#' + state.route);
 };
+
+onMounted(() => {
+  window.addEventListener('hashchange', onHashChange);
+  bootstrap();
+  if (!window.location.hash) navigate('/dashboard');
+});
+onUnmounted(() => window.removeEventListener('hashchange', onHashChange));
 </script>
 
 <template>
@@ -69,7 +66,9 @@ export default {
         <h1>{{ current.label }}</h1>
         <span class="grow"></span>
         <span v-if="state.bootError" class="small error">连接信息获取失败</span>
-        <button v-if="state.bootError" class="ghost sm" :disabled="state.connecting" @click="bootstrap()">{{ state.connecting ? '连接中…' : '重新连接' }}</button>
+        <button v-if="state.bootError" class="ghost sm" :disabled="state.connecting" @click="bootstrap()">
+          {{ state.connecting ? '连接中…' : '重新连接' }}
+        </button>
       </header>
       <main class="content">
         <component :is="current.component" :key="current.path" />
@@ -84,6 +83,10 @@ export default {
       请确认 Monarch 正在运行, 并通过本机地址访问本页面: http://127.0.0.1:7275
     </div>
     <div class="boot" v-else>正在连接 Monarch…</div>
-    <div class="content"><button class="primary" @click="bootstrap()">重试</button></div>
+    <div v-if="state.bootError" class="content">
+      <button class="primary" :disabled="state.connecting" @click="bootstrap()">
+        {{ state.connecting ? '连接中…' : '重试' }}
+      </button>
+    </div>
   </div>
 </template>

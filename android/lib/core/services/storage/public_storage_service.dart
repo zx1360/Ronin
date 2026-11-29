@@ -1,11 +1,11 @@
 import 'dart:io';
+import 'dart:math';
 
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as path;
 import 'package:permission_handler/permission_handler.dart';
 import 'package:torrid/core/services/debug/logging_service.dart';
 import 'package:torrid/core/services/io/io_service.dart';
-import 'package:torrid/core/utils/file_relates.dart';
 import 'package:torrid/core/utils/util.dart';
 
 class SavedMedia {
@@ -74,7 +74,10 @@ class PublicStorageService {
     String? mimeType,
   }) async {
     final name = fileName == null || fileName.isEmpty
-        ? generateUniqueFileName('img', getFileExtension(sourceFilePath))
+        ? generateUniqueFileName(
+            'img',
+            path.extension(sourceFilePath).replaceFirst('.', '').toLowerCase(),
+          )
         : fileName;
     final arguments = {
       'path': sourceFilePath,
@@ -102,13 +105,17 @@ class PublicStorageService {
     );
   }
 
+  static final _invalidDirChars = RegExp(r'[<>:"/\\|?*]');
+
+  static String _sanitize(String input) =>
+      input.replaceAll(' ', '_').replaceAll(_invalidDirChars, '');
+
   static String generateUniqueFileName(String baseName, String extension) {
-    final safeBase = sanitizeDirectoryName(baseName.replaceAll(' ', '_'));
-    return '${safeBase}_${getTodayDateString()}_${generateFileName()}.$extension';
+    final ts = DateTime.now().millisecondsSinceEpoch.toRadixString(16);
+    final rnd = Random().nextInt(0x10000).toRadixString(16).padLeft(4, '0');
+    return '${_sanitize(baseName)}_${getTodayDateString()}_$ts$rnd.$extension';
   }
 
-  static String generateDateFileName(String baseName, String extension) {
-    final safeBase = sanitizeDirectoryName(baseName.replaceAll(' ', '_'));
-    return '${safeBase}_${getTodayDateString()}.$extension';
-  }
+  static String generateDateFileName(String baseName, String extension) =>
+      '${_sanitize(baseName)}_${getTodayDateString()}.$extension';
 }

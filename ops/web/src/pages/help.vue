@@ -1,11 +1,6 @@
-<script>
+<script setup>
 import { state } from '../store.js';
 import Card from '../components/Card.vue';
-
-export default {
-  components: { Card },
-  setup: () => ({ state }),
-};
 </script>
 
 <template>

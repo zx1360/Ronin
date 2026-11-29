@@ -11,6 +11,7 @@ import 'package:torrid/features/booklet/widgets/routine/widget/task_widget.dart'
 import 'package:torrid/features/booklet/models/style.dart';
 import 'package:torrid/features/booklet/models/record.dart';
 import 'package:torrid/features/booklet/models/task.dart';
+import 'package:torrid/core/modals/snack_bar.dart';
 import 'package:torrid/core/widgets/mood_selector/mood_selector.dart';
 import 'package:torrid/core/utils/util.dart';
 
@@ -57,11 +58,7 @@ class _BookletPageState extends ConsumerState<BookletPage> {
           .read(bookletStoreProvider)
           .putRecord(styleId: record.styleId, record: record);
     } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('保存失败：$error')));
-      }
+      if (mounted) displaySnackBar(context, '保存失败：$error');
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -104,10 +101,9 @@ class _BookletPageState extends ConsumerState<BookletPage> {
         : today;
     final record = style == null ? null : _recordFor(style, targetDate);
     _syncMessage(record);
-    final stats = style?.toJson() ?? <String, dynamic>{};
-    if (style != null) {
-      stats['latest_streak'] = ref.watch(currentStreakProvider(style.id));
-    }
+    final latestStreak = style == null
+        ? 0
+        : ref.watch(currentStreakProvider(style.id));
     final tasks = style?.tasks ?? const <Task>[];
 
     return Scaffold(
@@ -157,7 +153,7 @@ class _BookletPageState extends ConsumerState<BookletPage> {
                   ),
                 );
               },
-              child: Topbar(stats: stats),
+              child: Topbar(style: style, latestStreak: latestStreak),
             ),
 
             Expanded(
@@ -213,11 +209,7 @@ class _BookletPageState extends ConsumerState<BookletPage> {
                       controller: _messageController,
                       focusNode: _focusNode,
                       maxLines: 3,
-                      style: TextStyle(
-                        color: Colors.brown[800],
-                        fontSize: 14,
-                        fontFamily: 'NotoSerif',
-                      ),
+                      style: TextStyle(color: Colors.brown[800], fontSize: 14),
                       decoration: InputDecoration(
                         hintText: "给今天的自己留段话吧...",
                         hintStyle: TextStyle(

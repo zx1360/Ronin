@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
+import 'package:torrid/core/services/network/api_client.dart';
 import 'package:torrid/features/chat/services/chat_store.dart';
 import 'package:torrid/features/chat/models/review_models.dart';
 import 'package:torrid/features/chat/providers/chat_providers.dart';
@@ -177,14 +178,8 @@ class ReviewDraftController extends _$ReviewDraftController {
               'role': preset.role,
               'tone': preset.tone,
               if (focus.trim().isNotEmpty) 'focus': focus.trim(),
-              if (options.model.isNotEmpty) 'model': options.model,
-              if (options.numCtx > 0) 'num_ctx': options.numCtx,
               // 回顾是一次性写作任务：思考链只是拖慢首字，端上也不展示
-              'think': false,
-              'temperature': options.temperature,
-              'keep_alive_seconds': options.customKeepAlive
-                  ? options.keepAliveSeconds
-                  : null,
+              ...options.toRequestFields(thinkOverride: false),
             },
             cancelToken: cancelToken,
           );
@@ -232,7 +227,7 @@ class ReviewDraftController extends _$ReviewDraftController {
           );
     } catch (e) {
       if (!identical(_cancelToken, cancelToken)) return;
-      final cancelled = e is DioException && e.type == DioExceptionType.cancel;
+      final cancelled = ApiClient.isCancelError(e);
       state = state.copyWith(
         streaming: false,
         error: cancelled ? null : e.toString(),

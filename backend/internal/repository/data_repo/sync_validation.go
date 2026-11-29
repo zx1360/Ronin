@@ -4,15 +4,29 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"fmt"
 	"strings"
 	"time"
 	"unicode/utf16"
 
 	"github.com/google/uuid"
 
+	"monarch/internal/dbutil"
 	"monarch/internal/model"
 )
+
+func parseFlexDate(raw any) (time.Time, bool) {
+	text, ok := raw.(string)
+	if !ok || strings.TrimSpace(text) == "" {
+		return time.Time{}, false
+	}
+	if len(text) == 10 {
+		if t, err := time.ParseInLocation("2006-01-02", text, time.UTC); err == nil {
+			return t, true
+		}
+	}
+	t, err := dbutil.ParseTS(text)
+	return t, err == nil && !t.IsZero()
+}
 
 func validateRow(name string, row map[string]any) error {
 	date := "date"
@@ -20,58 +34,55 @@ func validateRow(name string, row map[string]any) error {
 		date = "start_date"
 	}
 	if name != "labels" {
-		raw, _ := row[date].(string)
-		var parsed model.FlexTime
-		encoded, _ := json.Marshal(raw)
-		if err := json.Unmarshal(encoded, &parsed); err != nil || parsed.Time().IsZero() {
-			return fmt.Errorf("缺少有效的 %s", date)
+		if _, ok := parseFlexDate(row[date]); !ok {
+			return invalidData("缺少有效的 %s", date)
 		}
 	}
 	if name == "labels" {
-		label := model.EssayLabel{ID: uuid.MustParse(row["id"].(string)), Name: row["name"].(string)}
+		idStr, _ := row["id"].(string)
+		nameStr, _ := row["name"].(string)
+		label := model.EssayLabel{ID: uuid.MustParse(idStr), Name: nameStr}
 		if parent, ok := row["parent_id"].(string); ok {
 			id, err := uuid.Parse(parent)
 			if err != nil {
-				return fmt.Errorf("无效的上级标签")
+				return invalidData("无效的上级标签")
 			}
 			label.ParentID = &id
 		}
 		if strings.TrimSpace(label.Name) == "" {
-			return fmt.Errorf("标签名称不能为空")
+			return invalidData("标签名称不能为空")
 		}
 		if label.ID.String() == model.HiddenEssayLabelID && (label.Name != "隐藏" || label.ParentID != nil) {
-			return fmt.Errorf("隐藏标签必须保留在根级")
+			return invalidData("隐藏标签必须保留在根级")
 		}
 	}
 	if name == "essays" {
-		content := row["content"].(string)
+		content, _ := row["content"].(string)
 		labels, _ := row["labels"].([]any)
 		images, _ := row["imgs"].([]any)
 		if (strings.TrimSpace(content) == "" && len(images) == 0) || len(labels) < 1 || len(labels) > 4 {
-			return fmt.Errorf("随笔需有正文或图片，且需选择 1 至 4 个标签")
+			return invalidData("随笔需有正文或图片，且需选择 1 至 4 个标签")
 		}
 		row["word_count"] = len(utf16.Encode([]rune(strings.TrimSpace(content))))
 		if row["messages"] != nil {
 			messages, ok := row["messages"].([]any)
 			if !ok {
-				return fmt.Errorf("随笔留言必须为数组")
+				return invalidData("随笔留言必须为数组")
 			}
 			for _, raw := range messages {
 				message, ok := raw.(map[string]any)
 				if !ok {
-					return fmt.Errorf("无效的随笔留言")
+					return invalidData("无效的随笔留言")
 				}
 				if _, ok := message["content"].(string); !ok {
-					return fmt.Errorf("留言内容必须为文本")
+					return invalidData("留言内容必须为文本")
 				}
 				for _, field := range []string{"timestamp", "updated_at"} {
 					if field == "updated_at" && message[field] == nil {
 						continue
 					}
-					var stamp model.FlexTime
-					encoded, _ := json.Marshal(message[field])
-					if err := json.Unmarshal(encoded, &stamp); err != nil || stamp.Time().IsZero() {
-						return fmt.Errorf("留言缺少有效的 %s", field)
+					if _, ok := parseFlexDate(message[field]); !ok {
+						return invalidData("留言缺少有效的 %s", field)
 					}
 				}
 			}
@@ -80,25 +91,25 @@ func validateRow(name string, row map[string]any) error {
 	if name == "styles" {
 		tasks, ok := row["tasks"].([]any)
 		if !ok || len(tasks) == 0 || len(tasks) > 5 {
-			return fmt.Errorf("打卡任务数量应为 1 至 5")
+			return invalidData("打卡任务数量应为 1 至 5")
 		}
 		seen := map[string]bool{}
 		for _, raw := range tasks {
 			task, ok := raw.(map[string]any)
 			if !ok {
-				return fmt.Errorf("无效的打卡任务")
+				return invalidData("无效的打卡任务")
 			}
 			id, _ := task["id"].(string)
 			title, _ := task["title"].(string)
 			if _, err := uuid.Parse(id); err != nil || seen[id] || strings.TrimSpace(title) == "" {
-				return fmt.Errorf("打卡任务 ID 重复或缺少 ID/标题")
+				return invalidData("打卡任务 ID 重复或缺少 ID/标题")
 			}
 			seen[id] = true
 			if _, ok := task["description"].(string); !ok {
-				return fmt.Errorf("任务说明必须为文本")
+				return invalidData("任务说明必须为文本")
 			}
 			if _, ok := task["image"].(string); !ok {
-				return fmt.Errorf("任务图片路径必须为文本")
+				return invalidData("任务图片路径必须为文本")
 			}
 		}
 	}
@@ -106,20 +117,21 @@ func validateRow(name string, row map[string]any) error {
 		switch mood {
 		case "happy", "calm", "sad", "angry", "tired":
 		default:
-			return fmt.Errorf("无效的心情")
+			return invalidData("无效的心情")
 		}
 	}
 	if name == "records" {
-		if _, err := uuid.Parse(row["style_id"].(string)); err != nil {
-			return fmt.Errorf("无效的打卡样式 ID")
+		styleID, _ := row["style_id"].(string)
+		if _, err := uuid.Parse(styleID); err != nil {
+			return invalidData("无效的打卡样式 ID")
 		}
 		completion, ok := row["task_completion"].(map[string]any)
 		if !ok {
-			return fmt.Errorf("task_completion 必须为对象")
+			return invalidData("task_completion 必须为对象")
 		}
 		for _, flag := range completion {
 			if _, ok := flag.(bool); !ok {
-				return fmt.Errorf("打卡完成状态必须为布尔值")
+				return invalidData("打卡完成状态必须为布尔值")
 			}
 		}
 	}
@@ -149,14 +161,14 @@ func validateRelations(ctx context.Context, tx *sql.Tx, module string) error {
 		return err
 	}
 	if err := model.ValidateEssayLabels(labels); err != nil {
-		return err
+		return invalidData("%s", err.Error())
 	}
 	var invalid int
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM essay_articles a,json_each(a.labels) l WHERE NOT EXISTS (SELECT 1 FROM essay_labels WHERE id=l.value)`).Scan(&invalid); err != nil {
 		return err
 	}
 	if invalid > 0 {
-		return fmt.Errorf("随笔引用了不存在的标签，请刷新后重试")
+		return invalidData("随笔引用了不存在的标签，请刷新后重试")
 	}
 	return nil
 }

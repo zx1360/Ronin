@@ -17,7 +17,6 @@ type RuntimeConfig struct {
 	JobTimeoutSeconds  *int      `json:"job_timeout_seconds,omitempty"`
 	BatchSize          *int      `json:"batch_size,omitempty"`
 	MaxAttempts        *int      `json:"max_attempts,omitempty"`
-	Workers            *int      `json:"workers,omitempty"`
 	Device             *string   `json:"device,omitempty"`            // auto / cpu
 	AutoCapabilities   *[]string `json:"auto_capabilities,omitempty"` // 入库后自动执行的能力
 	VLMModel           *string   `json:"vlm_model,omitempty"`         // 标注/对话选定的模型；空 = 尚未选定
@@ -30,7 +29,6 @@ type ConfigStore struct {
 	runtime  RuntimeConfig
 }
 
-// 运行时项的合法范围（与界面下发的候选一致，非法值直接拒绝而不是静默夹取）。
 const (
 	minIdleSeconds = 5
 	maxIdleSeconds = 86400
@@ -40,8 +38,6 @@ const (
 	maxBatchSize   = 512
 	minMaxAttempts = 1
 	maxMaxAttempts = 20
-	minWorkers     = 1
-	maxWorkers     = 4
 )
 
 // NewConfigStore 构造存储；defaults 用于填充配置文件中缺失的项。
@@ -155,68 +151,73 @@ func defaultRuntime(cfg AiConfig) RuntimeConfig {
 		JobTimeoutSeconds:  &job,
 		BatchSize:          intPtr(cfg.BatchSize),
 		MaxAttempts:        intPtr(cfg.MaxAttempts),
-		Workers:            intPtr(cfg.Workers),
 		Device:             &device,
 		AutoCapabilities:   &autoCaps,
 		VLMModel:           &model,
 	}
 }
 
-// applyRuntime 用 update 覆盖 dst（nil 字段保持 dst 原值）。
 func applyRuntime(dst *RuntimeConfig, update RuntimeConfig) error {
 	if err := validateRuntime(update); err != nil {
 		return err
 	}
-	if update.IdleTimeoutSeconds != nil {
-		dst.IdleTimeoutSeconds = intPtr(*update.IdleTimeoutSeconds)
-	}
-	if update.JobTimeoutSeconds != nil {
-		dst.JobTimeoutSeconds = intPtr(*update.JobTimeoutSeconds)
-	}
-	if update.BatchSize != nil {
-		dst.BatchSize = intPtr(*update.BatchSize)
-	}
-	if update.MaxAttempts != nil {
-		dst.MaxAttempts = intPtr(*update.MaxAttempts)
-	}
-	if update.Workers != nil {
-		dst.Workers = intPtr(*update.Workers)
-	}
-	if update.Device != nil {
-		device := strings.ToLower(strings.TrimSpace(*update.Device))
-		dst.Device = &device
-	}
-	if update.AutoCapabilities != nil {
-		caps := append([]string{}, (*update.AutoCapabilities)...)
-		dst.AutoCapabilities = &caps
-	}
-	if update.VLMModel != nil {
-		model := strings.TrimSpace(*update.VLMModel)
-		dst.VLMModel = &model
-	}
+	copyRuntimeFields(dst, update)
 	return nil
 }
 
-// validateRuntime 校验局部更新的取值范围；未提供的项跳过。
-func validateRuntime(update RuntimeConfig) error {
-	values := []struct {
-		key      string
-		value    *int
-		min, max int
-	}{
-		{"idle_timeout_seconds", update.IdleTimeoutSeconds, minIdleSeconds, maxIdleSeconds},
-		{"job_timeout_seconds", update.JobTimeoutSeconds, minJobSeconds, maxJobSeconds},
-		{"batch_size", update.BatchSize, minBatchSize, maxBatchSize},
-		{"max_attempts", update.MaxAttempts, minMaxAttempts, maxMaxAttempts},
-		{"workers", update.Workers, minWorkers, maxWorkers},
+func copyRuntimeFields(dst *RuntimeConfig, src RuntimeConfig) {
+	if src.IdleTimeoutSeconds != nil {
+		dst.IdleTimeoutSeconds = intPtr(*src.IdleTimeoutSeconds)
 	}
-	for _, item := range values {
+	if src.JobTimeoutSeconds != nil {
+		dst.JobTimeoutSeconds = intPtr(*src.JobTimeoutSeconds)
+	}
+	if src.BatchSize != nil {
+		dst.BatchSize = intPtr(*src.BatchSize)
+	}
+	if src.MaxAttempts != nil {
+		dst.MaxAttempts = intPtr(*src.MaxAttempts)
+	}
+	if src.Device != nil {
+		device := strings.ToLower(strings.TrimSpace(*src.Device))
+		dst.Device = &device
+	}
+	if src.AutoCapabilities != nil {
+		caps := append([]string{}, (*src.AutoCapabilities)...)
+		dst.AutoCapabilities = &caps
+	}
+	if src.VLMModel != nil {
+		model := strings.TrimSpace(*src.VLMModel)
+		dst.VLMModel = &model
+	}
+}
+
+type intRange struct {
+	key      string
+	value    *int
+	min, max int
+}
+
+func validateIntRanges(items []intRange) error {
+	for _, item := range items {
 		if item.value == nil {
 			continue
 		}
 		if *item.value < item.min || *item.value > item.max {
 			return fmt.Errorf("%s 超出范围 %d-%d", item.key, item.min, item.max)
 		}
+	}
+	return nil
+}
+
+func validateRuntime(update RuntimeConfig) error {
+	if err := validateIntRanges([]intRange{
+		{"idle_timeout_seconds", update.IdleTimeoutSeconds, minIdleSeconds, maxIdleSeconds},
+		{"job_timeout_seconds", update.JobTimeoutSeconds, minJobSeconds, maxJobSeconds},
+		{"batch_size", update.BatchSize, minBatchSize, maxBatchSize},
+		{"max_attempts", update.MaxAttempts, minMaxAttempts, maxMaxAttempts},
+	}); err != nil {
+		return err
 	}
 	if update.Device != nil {
 		switch strings.ToLower(strings.TrimSpace(*update.Device)) {
@@ -241,48 +242,17 @@ func applySnapshotTo(cfg *AiConfig, runtime RuntimeConfig) {
 	if runtime.MaxAttempts != nil {
 		cfg.MaxAttempts = *runtime.MaxAttempts
 	}
-	if runtime.Workers != nil {
-		cfg.Workers = *runtime.Workers
-	}
 	if runtime.Device != nil {
 		cfg.Device = *runtime.Device
 	}
 	if runtime.AutoCapabilities != nil {
 		cfg.AutoCaps = append([]string{}, (*runtime.AutoCapabilities)...)
 	}
-	// VLMModel 选择在引擎侧维护（标注/对话用哪个模型），此处不覆盖。
 }
 
-// cloneRuntime 深拷贝运行时配置（切片字段不能共享底层数组）。
 func cloneRuntime(src RuntimeConfig) RuntimeConfig {
-	dst := src
-	if src.BatchSize != nil {
-		dst.BatchSize = intPtr(*src.BatchSize)
-	}
-	if src.IdleTimeoutSeconds != nil {
-		dst.IdleTimeoutSeconds = intPtr(*src.IdleTimeoutSeconds)
-	}
-	if src.JobTimeoutSeconds != nil {
-		dst.JobTimeoutSeconds = intPtr(*src.JobTimeoutSeconds)
-	}
-	if src.MaxAttempts != nil {
-		dst.MaxAttempts = intPtr(*src.MaxAttempts)
-	}
-	if src.Workers != nil {
-		dst.Workers = intPtr(*src.Workers)
-	}
-	if src.Device != nil {
-		device := *src.Device
-		dst.Device = &device
-	}
-	if src.AutoCapabilities != nil {
-		caps := append([]string{}, (*src.AutoCapabilities)...)
-		dst.AutoCapabilities = &caps
-	}
-	if src.VLMModel != nil {
-		model := *src.VLMModel
-		dst.VLMModel = &model
-	}
+	var dst RuntimeConfig
+	copyRuntimeFields(&dst, src)
 	return dst
 }
 

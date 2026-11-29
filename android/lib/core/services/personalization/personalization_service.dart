@@ -2,10 +2,10 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:path/path.dart' as path;
-import 'package:uuid/uuid.dart';
 import 'package:torrid/core/services/debug/logging_service.dart';
 import 'package:torrid/core/services/io/io_service.dart';
 import 'package:torrid/core/services/storage/prefs_service.dart';
+import 'package:torrid/core/utils/util.dart';
 
 enum PersonalizationImageType { background, sidebar, avatar }
 
@@ -79,7 +79,7 @@ class PersonalizationService {
       if (bytes.isEmpty) throw const FormatException('图片文件为空');
       final extension = path.extension(fileName).toLowerCase();
       key =
-          'preferences/${type.name}/${const Uuid().v4()}${extension.isEmpty ? '.jpg' : extension}';
+          'preferences/${type.name}/${generateId()}${extension.isEmpty ? '.jpg' : extension}';
       await IoService.writeAtomically(await IoService.userFile(key), bytes);
       final settings = getSettings();
       final updated = switch (type) {

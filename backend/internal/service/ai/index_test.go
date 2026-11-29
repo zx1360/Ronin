@@ -206,3 +206,19 @@ func writeTestEncoded(t *testing.T, path string, width, height int, at func(x, y
 		t.Fatal(err)
 	}
 }
+
+func normalize(vec []float32) []float32 {
+	var sum float64
+	for _, v := range vec {
+		sum += float64(v) * float64(v)
+	}
+	norm := math.Sqrt(sum)
+	if norm == 0 {
+		return append([]float32(nil), vec...)
+	}
+	out := make([]float32, len(vec))
+	for i, v := range vec {
+		out[i] = float32(float64(v) / norm)
+	}
+	return out
+}

@@ -35,6 +35,15 @@ class ChatOptions {
   /// 可选上下文档位（与服务端 2048~262144 的取值区间一致）。
   static const List<int> ctxChoices = [0, 16384, 24576, 32768, 65536];
 
+  /// 序列化为服务端 `/API/ai/chat` 与 `/API/ai/review` 共用的推理参数字段。
+  Map<String, dynamic> toRequestFields({bool? thinkOverride}) => {
+    if (model.isNotEmpty) 'model': model,
+    if (numCtx > 0) 'num_ctx': numCtx,
+    'think': thinkOverride ?? think,
+    'temperature': temperature,
+    'keep_alive_seconds': customKeepAlive ? keepAliveSeconds : null,
+  };
+
   ChatOptions copyWith({
     int? numCtx,
     bool? think,

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:torrid/app/theme/theme_book.dart';
+import 'package:torrid/core/modals/confirm_modal.dart';
+import 'package:torrid/core/modals/snack_bar.dart';
 import 'package:torrid/features/chat/models/review_models.dart';
 import 'package:torrid/features/chat/providers/review_providers.dart';
 
@@ -43,7 +45,10 @@ class _ReviewPresetsPageState extends ConsumerState<ReviewPresetsPage> {
     for (final preset in presets) {
       final problem = preset.problem;
       if (problem != null) {
-        _toast('「${preset.name.isEmpty ? '未命名' : preset.name}」$problem');
+        displaySnackBar(
+          context,
+          '「${preset.name.isEmpty ? '未命名' : preset.name}」$problem',
+        );
         return;
       }
     }
@@ -52,17 +57,11 @@ class _ReviewPresetsPageState extends ConsumerState<ReviewPresetsPage> {
     if (!mounted) return;
     if (!ok) {
       final error = ref.read(reviewPresetsControllerProvider).error;
-      _toast('保存失败：$error');
+      displaySnackBar(context, '保存失败：$error');
       return;
     }
     setState(() => _draft = null);
-    _toast('已保存到服务端');
-  }
-
-  void _toast(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message), duration: const Duration(seconds: 2)),
-    );
+    displaySnackBar(context, '已保存到服务端');
   }
 
   Future<void> _edit(int index, List<ReviewPreset> presets) async {
@@ -91,23 +90,17 @@ class _ReviewPresetsPageState extends ConsumerState<ReviewPresetsPage> {
   }
 
   Future<void> _confirmDiscard() async {
-    final discard = await showDialog<bool>(
+    final discard = await showConfirmDialog(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('放弃未保存的修改？'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('继续编辑'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('放弃'),
-          ),
-        ],
-      ),
+      title: '放弃未保存的修改？',
+      confirmText: '放弃',
+      cancelText: '继续编辑',
+      danger: true,
     );
-    if (discard == true && mounted) setState(() => _draft = null);
+    if (discard && mounted) {
+      setState(() => _draft = null);
+      Navigator.of(context).pop();
+    }
   }
 
   @override
@@ -328,12 +321,7 @@ class _PresetEditorState extends State<_PresetEditor> {
                     );
                     final problem = draft.problem;
                     if (problem != null) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(problem),
-                          duration: const Duration(seconds: 2),
-                        ),
-                      );
+                      displaySnackBar(context, problem);
                       return;
                     }
                     Navigator.of(context).pop(draft);

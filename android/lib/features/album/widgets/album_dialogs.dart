@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:torrid/core/modals/confirm_modal.dart';
 
 Future<DateTime?> showAlbumMonthPicker(
   BuildContext context,
@@ -82,44 +83,13 @@ Future<bool> confirmAlbumDeletion(
   BuildContext context,
   int count, {
   bool onlySelected = false,
-}) => showAlbumConfirmDialog(
-  context,
+}) => showConfirmDialog(
+  context: context,
   title: '标记待删除',
-  message:
+  content:
       '将选中的 $count 项标记为待删除。'
       '${onlySelected ? '' : '捆绑成员会随主文件一同标记。'}'
       '在桌面端执行处理前，可开启「含待删除」恢复。',
   confirmText: '标记待删除',
   danger: true,
 );
-
-/// 确认对话框; 返回是否确认
-Future<bool> showAlbumConfirmDialog(
-  BuildContext context, {
-  required String title,
-  required String message,
-  String confirmText = '确定',
-  bool danger = false,
-}) async {
-  final result = await showDialog<bool>(
-    context: context,
-    builder: (ctx) => AlertDialog(
-      title: Text(title),
-      content: Text(message),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(ctx, false),
-          child: const Text('取消'),
-        ),
-        FilledButton(
-          style: danger
-              ? FilledButton.styleFrom(backgroundColor: Colors.red)
-              : null,
-          onPressed: () => Navigator.pop(ctx, true),
-          child: Text(confirmText),
-        ),
-      ],
-    ),
-  );
-  return result == true;
-}

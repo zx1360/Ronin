@@ -304,7 +304,8 @@ func (p *ingestion) writeBatches(ctx context.Context, results <-chan stagedMedia
 		for _, item := range batch {
 			assets = append(assets, item.asset)
 		}
-		writeCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+		// 中断退出时仍允许已暂存批次完成落库，避免原件孤儿化。
+		writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Minute)
 		err := p.repository.BatchInsertMediaAssets(writeCtx, assets)
 		cancel()
 		if err != nil {

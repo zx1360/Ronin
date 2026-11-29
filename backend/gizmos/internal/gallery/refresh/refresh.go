@@ -160,21 +160,8 @@ func derivedMissing(baseDir string, relPath *string) bool {
 
 func (r *Refresher) regenerateAsset(ctx context.Context, asset *model.MediaAsset, relSource, sourcePath string, req regenerateRequest) error {
 	ext := strings.ToLower(filepath.Ext(relSource))
-	baseName := strings.TrimSuffix(filepath.Base(relSource), filepath.Ext(relSource))
-	yearMonth := filepath.Dir(relSource)
-	if yearMonth == "." {
-		yearMonth = ""
-	}
-
-	// GIF 保持动态格式，其余统一 jpg
-	derivedExt := ".jpg"
 	isGIF := ext == ".gif"
-	if isGIF {
-		derivedExt = ".gif"
-	}
-
-	thumbRel := joinRelative(yearMonth, baseName+"_thumb"+derivedExt)
-	previewRel := joinRelative(yearMonth, baseName+"_preview"+derivedExt)
+	thumbRel, previewRel := processor.DerivedRelPaths(filepath.Dir(relSource), relSource, isGIF)
 	thumbFullPath := filepath.Join(r.config.ThumbsDir, thumbRel)
 	previewFullPath := filepath.Join(r.config.PreviewDir, previewRel)
 
@@ -237,13 +224,6 @@ func buildSizePlan(resize, resizePreview, resizeThumb int) (sizePlan, error) {
 	}
 
 	return plan, nil
-}
-
-func joinRelative(dirPart, fileName string) string {
-	if dirPart == "" || dirPart == "." {
-		return fileName
-	}
-	return filepath.Join(dirPart, fileName)
 }
 
 func strPtr(s string) *string {

@@ -11,9 +11,12 @@ import 'package:torrid/features/essay/providers/status_provider.dart';
 import 'package:torrid/features/essay/services/essay_draft_store.dart';
 import 'package:torrid/features/essay/widgets/detail/check_image_sheet.dart';
 import 'package:torrid/core/modals/confirm_modal.dart';
+import 'package:torrid/core/modals/snack_bar.dart';
 import 'package:torrid/core/utils/util.dart';
 import 'package:torrid/core/widgets/file_img_builder/file_img_builder.dart';
 import 'package:torrid/core/widgets/mood_selector/mood_selector.dart';
+
+final _fmtEssayDateTime = DateFormat('yyyy年MM月dd日 HH:mm');
 
 class EssayContentWidget extends ConsumerWidget {
   final Essay essay;
@@ -80,7 +83,7 @@ class EssayContentWidget extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
-    final dateFormat = DateFormat('yyyy年MM月dd日 HH:mm');
+    final dateFormat = _fmtEssayDateTime;
 
     final idMap = ref.watch(idMapProvider);
     // 标签可能已被删除：查不到名称时保留 id，避免整页崩溃
@@ -211,9 +214,7 @@ class EssayContentWidget extends ConsumerWidget {
                   );
                 } catch (error) {
                   if (context.mounted) {
-                    ScaffoldMessenger.of(
-                      context,
-                    ).showSnackBar(SnackBar(content: Text('打开草稿失败：$error')));
+                    displaySnackBar(context, '打开草稿失败：$error');
                   }
                 }
               },

@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"monarch/internal/dbutil"
 	"monarch/internal/model"
 )
 
@@ -20,35 +21,67 @@ type EssayReceipt struct {
 }
 
 func essayReceipts(ctx context.Context, tx *sql.Tx, essays []model.EssayArticle) ([]EssayReceipt, error) {
+	if len(essays) == 0 {
+		return []EssayReceipt{}, nil
+	}
+	ids := make([]uuid.UUID, len(essays))
+	for i, essay := range essays {
+		ids[i] = essay.ID
+	}
+	type savedRow struct {
+		title, content string
+		mood           *string
+		images         []string
+		labels         []string
+		messages       []any
+	}
+	saved := make(map[uuid.UUID]savedRow, len(essays))
+	rows, err := tx.QueryContext(ctx,
+		`SELECT id, title, content, mood, imgs, labels, messages FROM essay_articles WHERE id IN (`+dbutil.Placeholders(len(ids))+`)`,
+		dbutil.Args(ids)...)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var id uuid.UUID
+		var row savedRow
+		var images, labels, messages []byte
+		if err := rows.Scan(&id, &row.title, &row.content, &row.mood, &images, &labels, &messages); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		if err := errors.Join(
+			json.Unmarshal(images, &row.images),
+			json.Unmarshal(labels, &row.labels),
+			json.Unmarshal(messages, &row.messages),
+		); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		saved[id] = row
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	rows.Close()
+
 	receipts := make([]EssayReceipt, 0, len(essays))
 	for _, essay := range essays {
 		receipt := EssayReceipt{ID: essay.ID}
-		var title, content string
-		var mood *string
-		var images, labels, messages []byte
-		err := tx.QueryRowContext(ctx, `SELECT title, content, mood, imgs, labels, messages
-			FROM essay_articles WHERE id = ?`, essay.ID).Scan(&title, &content, &mood, &images, &labels, &messages)
-		if errors.Is(err, sql.ErrNoRows) {
+		row, ok := saved[essay.ID]
+		if !ok {
 			receipts = append(receipts, receipt)
 			continue
 		}
-		if err != nil {
+		var submittedMessages []any
+		if err := json.Unmarshal(essayMessages(essay.Messages), &submittedMessages); err != nil {
 			return nil, err
 		}
-		var savedImages, savedLabels []string
-		var savedMessages, submittedMessages []any
-		if err := errors.Join(
-			json.Unmarshal(images, &savedImages),
-			json.Unmarshal(labels, &savedLabels),
-			json.Unmarshal(messages, &savedMessages),
-			json.Unmarshal(essayMessages(essay.Messages), &submittedMessages),
-		); err != nil {
-			return nil, err
-		}
-		receipt.ContentSaved = title == essay.Title && content == essay.Content &&
-			reflect.DeepEqual(mood, essay.Mood) && slices.Equal(savedImages, essay.Imgs) &&
-			slices.EqualFunc(savedMessages, submittedMessages, reflect.DeepEqual)
-		receipt.LabelsSaved = slices.Equal(savedLabels, essay.Labels)
+		receipt.ContentSaved = row.title == essay.Title && row.content == essay.Content &&
+			reflect.DeepEqual(row.mood, essay.Mood) && slices.Equal(row.images, essay.Imgs) &&
+			slices.EqualFunc(row.messages, submittedMessages, reflect.DeepEqual)
+		receipt.LabelsSaved = slices.Equal(row.labels, essay.Labels)
 		receipts = append(receipts, receipt)
 	}
 	return receipts, nil

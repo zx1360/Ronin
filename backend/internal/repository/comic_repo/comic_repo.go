@@ -19,16 +19,9 @@ import (
 
 var ErrInvalidID = errors.New("漫画或章节 ID 必须为正整数")
 
-// withDB 以默认超时的上下文执行查询。
-func withDB[T any](fn func(ctx context.Context, conn *sql.DB) (T, error)) (T, error) {
-	ctx, cancel := db.GetDefaultCtx()
-	defer cancel()
-	return fn(ctx, db.Read())
-}
-
 // GetAllComicInfos 获取所有漫画的总览信息（章节数/图片数实时聚合）。
 func GetAllComicInfos() ([]model.ComicInfo, error) {
-	return withDB(func(ctx context.Context, conn *sql.DB) ([]model.ComicInfo, error) {
+	return db.WithRead(func(ctx context.Context, conn *sql.DB) ([]model.ComicInfo, error) {
 		rows, err := conn.QueryContext(ctx, `
 			SELECT
 				CAST(b.id AS TEXT), b.title, b.cover_image, b.is_public, b.readed,
@@ -68,7 +61,7 @@ func GetChaptersWithComicId(comicId string) ([]model.ChapterInfo, error) {
 	if err != nil {
 		return nil, err
 	}
-	return withDB(func(ctx context.Context, conn *sql.DB) ([]model.ChapterInfo, error) {
+	return db.WithRead(func(ctx context.Context, conn *sql.DB) ([]model.ChapterInfo, error) {
 		rows, err := conn.QueryContext(ctx, `
 			SELECT CAST(ch.id AS TEXT), CAST(ch.comic_id AS TEXT),
 			       printf('%03d', ch.chapter_no) || '_' || ch.title AS dir_name,
@@ -106,7 +99,7 @@ func GetImagesWithChapterId(chapterId string) ([]model.ImageInfo, error) {
 	if err != nil {
 		return nil, err
 	}
-	return withDB(func(ctx context.Context, conn *sql.DB) ([]model.ImageInfo, error) {
+	return db.WithRead(func(ctx context.Context, conn *sql.DB) ([]model.ImageInfo, error) {
 		rows, err := conn.QueryContext(ctx,
 			`SELECT ch.rel_dir || '/' || img.file_name, img.width, img.height
 			 FROM comic_images img
@@ -138,7 +131,7 @@ func GetComicAllChaptersAndImages(comicId string) ([]model.ChapterInfo, error) {
 	if err != nil {
 		return nil, err
 	}
-	return withDB(func(ctx context.Context, conn *sql.DB) ([]model.ChapterInfo, error) {
+	return db.WithRead(func(ctx context.Context, conn *sql.DB) ([]model.ChapterInfo, error) {
 		rows, err := conn.QueryContext(ctx, `
 			SELECT CAST(c.id AS TEXT), CAST(c.comic_id AS TEXT), c.chapter_no, c.title,
 			       i.file_name, i.width, i.height, c.rel_dir

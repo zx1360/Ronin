@@ -5,6 +5,7 @@ void displaySnackBar(
   BuildContext context,
   String message, {
   SnackBarAction? action,
+  Duration duration = const Duration(seconds: 2),
 }) {
   if (context.mounted) {
     final messenger = ScaffoldMessenger.of(context);
@@ -12,7 +13,7 @@ void displaySnackBar(
     messenger.showSnackBar(
       SnackBar(
         content: Text(message),
-        duration: const Duration(seconds: 2),
+        duration: duration,
         action: action,
       ),
     );

@@ -1,14 +1,13 @@
 """SigLIP 图像/文本向量编码（ONNX Runtime）。
 
 产出与 Go 侧约定一致：L2 归一化后按 per-vector 最大绝对值量化为 int8，
-返回 {"dim", "scale", "vec"(base64)}。Go 侧存入 ai.embeddings.vec。
+返回 {"dim", "scale", "vec"(base64)}。Go 侧存入 embeddings.vec。
 """
 
 from __future__ import annotations
 
 import base64
 import json
-import os
 from pathlib import Path
 from typing import Any, Dict, List
 

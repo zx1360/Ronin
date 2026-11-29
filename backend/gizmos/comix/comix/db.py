@@ -161,7 +161,13 @@ def find_comics_by_title(title: str) -> list[dict]:
     """按归一化标题查找漫画（跨站同名关联用）。"""
     with connect() as conn:
         return conn.execute(
-            "SELECT * FROM comics WHERE title_normalized = ? ORDER BY id",
+            """
+            SELECT c.*, s.name AS site_name, s.code AS site_code
+            FROM comics c
+            JOIN comic_sites s ON s.id = c.site_id
+            WHERE c.title_normalized = ?
+            ORDER BY c.id
+            """,
             (normalize_title(title),),
         ).fetchall()
 
@@ -186,6 +192,26 @@ def list_comics() -> list[dict]:
             SELECT c.*, s.name AS site_name, s.code AS site_code
             FROM comics c
             JOIN comic_sites s ON s.id = c.site_id
+            ORDER BY c.id
+            """
+        ).fetchall()
+
+
+def list_comics_with_stats() -> list[dict]:
+    """单条 SQL 列出全部漫画及实时章节统计（避免 N+1 查询）。"""
+    with connect() as conn:
+        return conn.execute(
+            """
+            SELECT c.id AS comic_id, c.title, s.code AS site, s.name AS site_name,
+                   c.detail_url, c.rel_dir,
+                   COUNT(ch.id) AS total_chapters,
+                   COALESCE(SUM(CASE WHEN ch.status = 'done' THEN 1 ELSE 0 END), 0) AS downloaded,
+                   COALESCE(SUM(CASE WHEN ch.status = 'failed' THEN 1 ELSE 0 END), 0) AS failed,
+                   COALESCE(MAX(ch.chapter_no), 0) AS max_chapter_no
+            FROM comics c
+            JOIN comic_sites s ON s.id = c.site_id
+            LEFT JOIN comic_chapters ch ON ch.comic_id = c.id
+            GROUP BY c.id
             ORDER BY c.id
             """
         ).fetchall()
@@ -254,35 +280,26 @@ def delete_comic(comic_id: int) -> bool:
 # 章节
 
 
-def insert_chapters(comic_id: int, site_id: int, chapters: Iterable[dict]) -> list[dict]:
-    """批量插入章节，返回 [{chapter_no, chapter_id, title, url, inserted, renumbered}]。
+def insert_chapters(
+    comic_id: int, site_id: int, chapters: Iterable[dict], *, register: bool = True
+) -> list[dict]:
+    """批量登记/重排章节，返回 [{chapter_no, chapter_id, title, url, inserted, renumbered}]。
 
-    幂等语义（逐条判定，绝不静默丢章）：
-    1. URL 已在**本漫画**下 → 视为已登记，复用该行，并把该行校正到站点序号
-       （站点改版后章节顺序会变化，此处 renumber 保证 chapter_no 与站点一致）。
-    2. URL 被其他来源占用：本漫画下无该 URL，则作为新行登记，
-       序号从站点序号起顺延找空位（不丢章）。
-    3. 同 comic_id 下 chapter_no 被别的 URL 占用 → 先把占位行顺延到后面的空位
-       （collision bump 接力），再把站点序号让给本章节。
-    4. URL 与序号都无冲突 → 直接插入。
-
-    实现要点：按站点序号升序处理，并用本地占用表记录本次分配结果。
+    幂等语义（按站点序号升序处理，绝不静默丢章）：
+    1. URL 已在本漫画下 → 复用该行并将 chapter_no 校正到站点序号；
+    2. register=False 时跳过未登记 URL（仅重排已有章节）；
+    3. chapter_no 被其他行占用 → 先将占位行顺延到后续空位（collision bump）；
+    4. URL 已被其他漫画全局占用（IntegrityError）→ 跳过并上报 skipped_reason。
     """
     result: list[dict] = []
     ordered = sorted(chapters, key=lambda c: int(c["chapter_no"]))
     with transaction() as conn:
-        occupied: dict[int, int] = {
-            r["chapter_no"]: r["id"]
-            for r in conn.execute(
-                "SELECT id, chapter_no FROM comic_chapters WHERE comic_id = ?", (comic_id,)
-            ).fetchall()
-        }
-        by_url: dict[str, tuple[int, int]] = {
-            r["url"]: (r["id"], r["chapter_no"])
-            for r in conn.execute(
-                "SELECT id, chapter_no, url FROM comic_chapters WHERE comic_id = ?", (comic_id,)
-            ).fetchall()
-        }
+        existing_rows = conn.execute(
+            "SELECT id, chapter_no, url FROM comic_chapters WHERE comic_id = ?", (comic_id,)
+        ).fetchall()
+        occupied: dict[int, int] = {r["chapter_no"]: r["id"] for r in existing_rows}
+        by_url: dict[str, tuple[int, int]] = {r["url"]: (r["id"], r["chapter_no"]) for r in existing_rows}
+        url_of_id: dict[int, str] = {r["id"]: r["url"] for r in existing_rows}
 
         def _reassign(chapter_id: int, new_no: int) -> None:
             for no, cid in list(occupied.items()):
@@ -294,6 +311,8 @@ def insert_chapters(comic_id: int, site_id: int, chapters: Iterable[dict]) -> li
                 (new_no, chapter_id),
             )
             occupied[new_no] = chapter_id
+            if chapter_id in url_of_id:
+                by_url[url_of_id[chapter_id]] = (chapter_id, new_no)
 
         for ch in ordered:
             url = ch["url"]
@@ -320,6 +339,9 @@ def insert_chapters(comic_id: int, site_id: int, chapters: Iterable[dict]) -> li
                 })
                 continue
 
+            if not register:
+                continue
+
             final_no = want_no
             if final_no in occupied:
                 nxt = final_no + 1
@@ -343,8 +365,6 @@ def insert_chapters(comic_id: int, site_id: int, chapters: Iterable[dict]) -> li
             except sqlite3.IntegrityError:
                 conn.execute("ROLLBACK TO insert_chapter")
                 conn.execute("RELEASE insert_chapter")
-                # 该 URL 已被其他漫画/来源登记（comic_chapters.url 全局唯一）。
-                # 不能强行占用序号，否则会让本漫画后续章节全部错位；跳过并如实上报。
                 skipped_reason = "url 已被其他漫画登记"
             if row is None:
                 result.append({
@@ -361,44 +381,13 @@ def insert_chapters(comic_id: int, site_id: int, chapters: Iterable[dict]) -> li
             )
             occupied[final_no] = chapter_id
             by_url[url] = (chapter_id, final_no)
+            url_of_id[chapter_id] = url
             result.append({
                 "chapter_no": final_no, "chapter_id": chapter_id,
                 "title": title, "url": url,
                 "inserted": True, "renumbered": final_no != want_no,
             })
     return result
-
-
-def _place_chapter_at(conn, comic_id: int, chapter_id: int, want_no: int) -> int:
-    """把指定章节放到 want_no：
-
-    - want_no 空闲 → 直接改号；
-    - want_no 被别的行占用 → 递归把占位行顺延到下一个空位（接力），再改号。
-
-    返回最终序号。用于修正"站点顺序变化"导致的 chapter_no 错位。
-    """
-    if want_no < 1:
-        want_no = 1
-    cur = conn.execute(
-        "SELECT chapter_no FROM comic_chapters WHERE id = ?", (chapter_id,)
-    ).fetchone()
-    if cur and cur["chapter_no"] == want_no:
-        return want_no
-
-    occupant = conn.execute(
-        "SELECT id FROM comic_chapters "
-        "WHERE comic_id = ? AND chapter_no = ? AND id <> ?",
-        (comic_id, want_no, chapter_id),
-    ).fetchone()
-
-    if occupant:
-        _place_chapter_at(conn, comic_id, occupant["id"], want_no + 1)
-
-    conn.execute(
-        f"UPDATE comic_chapters SET chapter_no = ?, updated_at = {_NOW} WHERE id = ?",
-        (want_no, chapter_id),
-    )
-    return want_no
 
 
 def list_chapters(comic_id: int) -> list[dict]:
@@ -513,12 +502,8 @@ def get_cover_image(comic_id: int) -> str:
 
 
 def repair_cover_image(comic_id: int, cover_path: str) -> tuple[str, str]:
-    """强制校正封面路径（用于补空或修复指向已失效文件的值）。
-
-    返回 (旧值, 新值)；cover_path 为空表示无法计算（如无已下载章节），
-    此时仅在旧值指向失效路径的情况下清空。
-    """
-    with connect() as conn:
+    """强制校正封面路径，返回 (旧值, 新值)。"""
+    with transaction() as conn:
         row = conn.execute(
             "SELECT cover_image FROM comics WHERE id = ?", (comic_id,)
         ).fetchone()
@@ -532,18 +517,30 @@ def repair_cover_image(comic_id: int, cover_path: str) -> tuple[str, str]:
     return old, cover_path
 
 
+def first_images_by_comic(comic_id: Optional[int] = None) -> dict[int, str]:
+    """批量返回各漫画首章首图的相对路径（单条 SQL，避免逐部查询）。"""
+    where = "WHERE ch.status = 'done'"
+    args: tuple = ()
+    if comic_id is not None:
+        where += " AND ch.comic_id = ?"
+        args = (comic_id,)
+    with connect() as conn:
+        rows = conn.execute(
+            f"""
+            SELECT comic_id, cover FROM (
+                SELECT ch.comic_id,
+                       ch.rel_dir || '/' || img.file_name AS cover,
+                       ROW_NUMBER() OVER (PARTITION BY ch.comic_id ORDER BY ch.chapter_no, img.sort_num) AS rn
+                FROM comic_chapters ch
+                JOIN comic_images img ON img.chapter_id = ch.id
+                {where}
+            ) WHERE rn = 1
+            """,
+            args,
+        ).fetchall()
+    return {r["comic_id"]: r["cover"] for r in rows if r["cover"]}
+
+
 def first_image_of_comic(comic_id: int) -> str:
     """返回已下载章节（最小 chapter_no）的第一张图片相对路径；无则空串。"""
-    with connect() as conn:
-        row = conn.execute(
-            """
-            SELECT ch.rel_dir || '/' || img.file_name AS cover
-            FROM comic_chapters ch
-            JOIN comic_images img ON img.chapter_id = ch.id
-            WHERE ch.comic_id = ? AND ch.status = 'done'
-            ORDER BY ch.chapter_no, img.sort_num
-            LIMIT 1
-            """,
-            (comic_id,),
-        ).fetchone()
-    return row["cover"] if row and row["cover"] else ""
+    return first_images_by_comic(comic_id).get(comic_id, "")

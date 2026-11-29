@@ -35,10 +35,16 @@ func backup(c *gin.Context, guarded bool) {
 	}
 	preferences := module == "preferences"
 	imageDir := moduleImageDir(module)
-	var payload map[string]json.RawMessage
+	var rawBody []byte
 	if c.ContentType() == "application/json" {
-		if preferences || c.ShouldBindJSON(&payload) != nil || payload == nil {
+		if preferences {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "需要用户数据对象"})
+			return
+		}
+		var err error
+		rawBody, err = io.ReadAll(c.Request.Body)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "读取请求体失败: " + err.Error()})
 			return
 		}
 	} else {
@@ -47,23 +53,18 @@ func backup(c *gin.Context, guarded bool) {
 			return
 		}
 		defer c.Request.MultipartForm.RemoveAll()
-		if err := json.Unmarshal([]byte(c.PostForm("jsonData")), &payload); err != nil || payload == nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "jsonData 必须为数据对象"})
-			return
-		}
+		rawBody = []byte(c.PostForm("jsonData"))
 	}
-	if guarded {
-		var cursor *int64
-		if preferences || json.Unmarshal(payload["base_cursor"], &cursor) != nil || cursor == nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "在线编辑必须提供读取快照的 base_cursor"})
-			return
-		}
+	trimmed := bytes.TrimSpace(rawBody)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "需要用户数据对象"})
+		return
 	}
 	var receipt *[]data_repo.EssayReceipt
 	if module == "essay" && c.Query("receipt") == "1" {
 		receipt = new([]data_repo.EssayReceipt)
 	}
-	writeData, refs, err := prepareBackup(module, payload, receipt)
+	writeData, refs, prefsBytes, err := prepareBackup(module, trimmed, guarded, receipt)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
@@ -125,7 +126,7 @@ func backup(c *gin.Context, guarded bool) {
 	}
 	if preferences {
 		if err := files.add(preferencesPath(), func(staged string) error {
-			return os.WriteFile(staged, payload["preferences"], 0o644)
+			return os.WriteFile(staged, prefsBytes, 0o644)
 		}); err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 			return
@@ -137,10 +138,15 @@ func backup(c *gin.Context, guarded bool) {
 	}
 	if err := files.commit(writeData); err != nil {
 		response := gin.H{"error": "数据未写入: " + err.Error()}
-		if errors.Is(err, data_repo.ErrSyncConflict) {
+		status := http.StatusInternalServerError
+		switch {
+		case errors.Is(err, data_repo.ErrSyncConflict):
+			status = http.StatusConflict
 			response["code"] = "sync_conflict"
+		case errors.Is(err, data_repo.ErrInvalidData):
+			status = http.StatusConflict
 		}
-		c.JSON(http.StatusConflict, response)
+		c.JSON(status, response)
 		return
 	}
 	response := gin.H{"status": "success", "sync_version": data_repo.SyncVersion, "message": "数据合并完成"}
@@ -150,40 +156,46 @@ func backup(c *gin.Context, guarded bool) {
 	c.JSON(http.StatusOK, response)
 }
 
-func prepareBackup(module string, payload map[string]json.RawMessage, receipt *[]data_repo.EssayReceipt) (func() error, map[string]bool, error) {
+func prepareBackup(module string, raw []byte, guarded bool, receipt *[]data_repo.EssayReceipt) (func() error, map[string]bool, []byte, error) {
 	switch module {
 	case "booklet", "essay":
-		raw, err := json.Marshal(payload)
-		if err != nil {
-			return nil, nil, err
-		}
 		var data data_repo.SyncData
 		if err := json.Unmarshal(raw, &data); err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
+		}
+		if guarded && data.BaseCursor == nil {
+			return nil, nil, nil, fmt.Errorf("在线编辑必须提供读取快照的 base_cursor")
 		}
 		if data.SyncVersion != data_repo.SyncVersion {
-			return nil, nil, fmt.Errorf("请更新客户端后使用增量合并同步（sync_version=2）")
+			return nil, nil, nil, fmt.Errorf("请更新客户端后使用增量合并同步（sync_version=2）")
 		}
 		refs, err := data.Images(module)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
-		return func() error { return data_repo.MergeSyncWithReceipt(module, data, receipt) }, refs, nil
+		return func() error { return data_repo.MergeSyncWithReceipt(module, data, receipt) }, refs, nil, nil
 	case "preferences":
+		if guarded {
+			return nil, nil, nil, fmt.Errorf("在线编辑必须提供读取快照的 base_cursor")
+		}
+		var payload map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &payload); err != nil || payload == nil {
+			return nil, nil, nil, fmt.Errorf("jsonData 必须为数据对象")
+		}
 		prefs, err := readPreferences(payload["preferences"])
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		refs, err := preferenceImages(prefs)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
-		payload["preferences"], err = json.Marshal(prefs)
+		encoded, err := json.Marshal(prefs)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
-		return nil, refs, nil
+		return nil, refs, encoded, nil
 	default:
-		return nil, nil, fmt.Errorf("不支持的模块: %s", module)
+		return nil, nil, nil, fmt.Errorf("不支持的模块: %s", module)
 	}
 }

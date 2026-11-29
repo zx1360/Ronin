@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:torrid/core/modals/snack_bar.dart';
 import 'package:torrid/features/essay/pages/essay_label_suggestions_page.dart';
 import 'package:torrid/features/essay/pages/drafts_page.dart';
 import 'package:torrid/features/essay/models/essay_reread.dart';
@@ -37,9 +38,7 @@ class _EssayBrowsePageState extends ConsumerState<EssayBrowsePage> {
           : await ref.read(essayStoreProvider).essay(selected.id);
       if (!mounted) return;
       if (essay == null) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('当前筛选范围内还没有可重读的往日随笔')));
+        displaySnackBar(context, '当前筛选范围内还没有可重读的往日随笔');
         return;
       }
       await Navigator.push(
@@ -47,11 +46,7 @@ class _EssayBrowsePageState extends ConsumerState<EssayBrowsePage> {
         MaterialPageRoute(builder: (_) => EssayDetailPage(essayId: essay.id)),
       );
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('读取失败：$e')));
-      }
+      if (mounted) displaySnackBar(context, '读取失败：$e');
     } finally {
       if (mounted) setState(() => _opening = false);
     }

@@ -1,11 +1,8 @@
-// 用户信息部分
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import 'package:torrid/core/services/io/io_service.dart';
+import 'package:torrid/core/widgets/file_img_builder/file_img_builder.dart';
 import 'package:torrid/providers/personalization/personalization_providers.dart';
 
 class UserTile extends ConsumerWidget {
@@ -40,28 +37,21 @@ class UserTile extends ConsumerWidget {
     );
   }
 
-  /// 构建头像
   Widget _buildAvatar(String? avatarPath) {
     if (avatarPath != null && avatarPath.isNotEmpty) {
-      return FutureBuilder<File?>(
-        future: IoService.getImageFile(avatarPath),
-        builder: (context, snapshot) {
-          if (snapshot.hasData && snapshot.data != null) {
-            return CircleAvatar(
-              radius: 30,
-              backgroundImage: FileImage(snapshot.data!),
-              onBackgroundImageError: (_, __) {},
-              child: null,
-            );
-          }
-          return _defaultAvatar();
-        },
+      return ClipOval(
+        child: FileImageBuilder(
+          relativeImagePath: avatarPath,
+          width: 60,
+          height: 60,
+          placeholder: _defaultAvatar(),
+          errorWidget: _defaultAvatar(),
+        ),
       );
     }
     return _defaultAvatar();
   }
 
-  /// 默认头像
   Widget _defaultAvatar() {
     return const CircleAvatar(
       radius: 30,

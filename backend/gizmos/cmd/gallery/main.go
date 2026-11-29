@@ -18,6 +18,7 @@ import (
 )
 
 type galleryPaths struct {
+	aiDir      string
 	deletedDir string
 	mediaDir   string
 	previewDir string
@@ -27,6 +28,7 @@ type galleryPaths struct {
 
 func buildGalleryPaths(root string) galleryPaths {
 	return galleryPaths{
+		aiDir:      filepath.Join(root, galleryfs.AI),
 		deletedDir: filepath.Join(root, galleryfs.Deleted),
 		mediaDir:   filepath.Join(root, galleryfs.Media),
 		previewDir: filepath.Join(root, galleryfs.Preview),
@@ -109,6 +111,7 @@ func main() {
 		MediaDir:    paths.mediaDir,
 		ThumbsDir:   paths.thumbsDir,
 		PreviewDir:  paths.previewDir,
+		AIDir:       paths.aiDir,
 		DeletedDir:  paths.deletedDir,
 		Concurrency: *concurrency,
 		BatchSize:   *batchSize,
@@ -170,6 +173,7 @@ func printStats(mode string, stats *pipeline.Stats) {
 	fmt.Printf("重复文件: %d\n", stats.DuplicateFiles)
 	fmt.Printf("处理失败: %d\n", stats.FailedFiles)
 	fmt.Printf("删除文件: %d\n", stats.DeletedFiles)
+	fmt.Printf("编辑文件: %d\n", stats.EditedFiles)
 	fmt.Println("================================")
 }
 

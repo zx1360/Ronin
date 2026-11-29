@@ -1,0 +1,504 @@
+{
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/",
+      "handler": "monarch/internal/router.SetupRouter.func3"
+    },
+    {
+      "method": "POST",
+      "path": "/API/ai/cancel",
+      "handler": "monarch/internal/handler/ai_handler.Cancel"
+    },
+    {
+      "method": "GET",
+      "path": "/API/ai/capabilities",
+      "handler": "monarch/internal/handler/ai_handler.ListCapabilities"
+    },
+    {
+      "method": "POST",
+      "path": "/API/ai/chat",
+      "handler": "monarch/internal/handler/ai_handler.Chat"
+    },
+    {
+      "method": "GET",
+      "path": "/API/ai/chat/info",
+      "handler": "monarch/internal/handler/ai_handler.ChatInfo"
+    },
+    {
+      "method": "POST",
+      "path": "/API/ai/chat/start",
+      "handler": "monarch/internal/handler/ai_handler.StartChatModel"
+    },
+    {
+      "method": "GET",
+      "path": "/API/ai/cleanup",
+      "handler": "monarch/internal/handler/ai_handler.Cleanup"
+    },
+    {
+      "method": "POST",
+      "path": "/API/ai/cleanup/scan",
+      "handler": "monarch/internal/handler/ai_handler.ScanCleanup"
+    },
+    {
+      "method": "GET",
+      "path": "/API/ai/duplicates",
+      "handler": "monarch/internal/handler/ai_handler.Duplicates"
+    },
+    {
+      "method": "POST",
+      "path": "/API/ai/duplicates/ignore",
+      "handler": "monarch/internal/handler/ai_handler.IgnoreDuplicates"
+    },
+    {
+      "method": "GET",
+      "path": "/API/ai/duplicates/ignored",
+      "handler": "monarch/internal/handler/ai_handler.ListIgnoredDuplicates"
+    },
+    {
+      "method": "POST",
+      "path": "/API/ai/duplicates/unignore",
+      "handler": "monarch/internal/handler/ai_handler.UnignoreDuplicates"
+    },
+    {
+      "method": "POST",
+      "path": "/API/ai/enqueue",
+      "handler": "monarch/internal/handler/ai_handler.Enqueue"
+    },
+    {
+      "method": "POST",
+      "path": "/API/ai/essay/suggestions",
+      "handler": "monarch/internal/handler/ai_handler.EssaySuggestions"
+    },
+    {
+      "method": "POST",
+      "path": "/API/ai/faces/assign",
+      "handler": "monarch/internal/handler/ai_handler.AssignFaces"
+    },
+    {
+      "method": "GET",
+      "path": "/API/ai/failures",
+      "handler": "monarch/internal/handler/ai_handler.ListFailures"
+    },
+    {
+      "method": "POST",
+      "path": "/API/ai/index/rebuild",
+      "handler": "monarch/internal/handler/ai_handler.RebuildIndex"
+    },
+    {
+      "method": "GET",
+      "path": "/API/ai/jobs",
+      "handler": "monarch/internal/handler/ai_handler.ListJobs"
+    },
+    {
+      "method": "GET",
+      "path": "/API/ai/media/:id",
+      "handler": "monarch/internal/handler/ai_handler.MediaDetail"
+    },
+    {
+      "method": "GET",
+      "path": "/API/ai/persons",
+      "handler": "monarch/internal/handler/ai_handler.ListPersons"
+    },
+    {
+      "method": "DELETE",
+      "path": "/API/ai/persons/:id",
+      "handler": "monarch/internal/handler/ai_handler.DeletePerson"
+    },
+    {
+      "method": "PATCH",
+      "path": "/API/ai/persons/:id",
+      "handler": "monarch/internal/handler/ai_handler.UpdatePerson"
+    },
+    {
+      "method": "GET",
+      "path": "/API/ai/persons/:id/faces",
+      "handler": "monarch/internal/handler/ai_handler.ListPersonFaces"
+    },
+    {
+      "method": "POST",
+      "path": "/API/ai/persons/merge",
+      "handler": "monarch/internal/handler/ai_handler.MergePersons"
+    },
+    {
+      "method": "POST",
+      "path": "/API/ai/process/:capability/start",
+      "handler": "monarch/internal/handler/ai_handler.StartModel"
+    },
+    {
+      "method": "POST",
+      "path": "/API/ai/process/:capability/stop",
+      "handler": "monarch/internal/handler/ai_handler.StopModel"
+    },
+    {
+      "method": "GET",
+      "path": "/API/ai/progress",
+      "handler": "monarch/internal/handler/ai_handler.Progress"
+    },
+    {
+      "method": "POST",
+      "path": "/API/ai/recluster",
+      "handler": "monarch/internal/handler/ai_handler.Recluster"
+    },
+    {
+      "method": "POST",
+      "path": "/API/ai/regenerate",
+      "handler": "monarch/internal/handler/ai_handler.Regenerate"
+    },
+    {
+      "method": "GET",
+      "path": "/API/ai/related/:id",
+      "handler": "monarch/internal/handler/ai_handler.RelatedMedia"
+    },
+    {
+      "method": "POST",
+      "path": "/API/ai/resume",
+      "handler": "monarch/internal/handler/ai_handler.Resume"
+    },
+    {
+      "method": "POST",
+      "path": "/API/ai/retry",
+      "handler": "monarch/internal/handler/ai_handler.Retry"
+    },
+    {
+      "method": "POST",
+      "path": "/API/ai/review",
+      "handler": "monarch/internal/handler/ai_handler.Review"
+    },
+    {
+      "method": "GET",
+      "path": "/API/ai/review/presets",
+      "handler": "monarch/internal/handler/ai_handler.GetReviewPresets"
+    },
+    {
+      "method": "PUT",
+      "path": "/API/ai/review/presets",
+      "handler": "monarch/internal/handler/ai_handler.UpdateReviewPresets"
+    },
+    {
+      "method": "GET",
+      "path": "/API/ai/search",
+      "handler": "monarch/internal/handler/ai_handler.Search"
+    },
+    {
+      "method": "POST",
+      "path": "/API/ai/search/image",
+      "handler": "monarch/internal/handler/ai_handler.SearchByImage"
+    },
+    {
+      "method": "GET",
+      "path": "/API/ai/settings",
+      "handler": "monarch/internal/handler/ai_handler.GetSettings"
+    },
+    {
+      "method": "PUT",
+      "path": "/API/ai/settings",
+      "handler": "monarch/internal/handler/ai_handler.UpdateSettings"
+    },
+    {
+      "method": "GET",
+      "path": "/API/ai/similar/:id",
+      "handler": "monarch/internal/handler/ai_handler.Similar"
+    },
+    {
+      "method": "GET",
+      "path": "/API/ai/status",
+      "handler": "monarch/internal/handler/ai_handler.Status"
+    },
+    {
+      "method": "GET",
+      "path": "/API/ai/tags",
+      "handler": "monarch/internal/handler/ai_handler.ListVLMTags"
+    },
+    {
+      "method": "GET",
+      "path": "/API/comic/chapter-info/:chapter-id",
+      "handler": "monarch/internal/handler/comic_handler.FetchImagesWithChapterId"
+    },
+    {
+      "method": "GET",
+      "path": "/API/comic/comic-info",
+      "handler": "monarch/internal/handler/comic_handler.FetchAllComicInfos"
+    },
+    {
+      "method": "GET",
+      "path": "/API/comic/comic-info/:comic-id",
+      "handler": "monarch/internal/handler/comic_handler.FetchChaptersWithComicId"
+    },
+    {
+      "method": "PUT",
+      "path": "/API/comic/comic-info/:comic-id",
+      "handler": "monarch/internal/handler/comic_handler.UpdateComic"
+    },
+    {
+      "method": "GET",
+      "path": "/API/comic/download/:comic-id",
+      "handler": "monarch/internal/handler/comic_handler.DownloadComic"
+    },
+    {
+      "method": "GET",
+      "path": "/API/comix/chapters/:comic-id",
+      "handler": "monarch/internal/handler/comix_handler.Chapters"
+    },
+    {
+      "method": "POST",
+      "path": "/API/comix/clean",
+      "handler": "monarch/internal/handler/comix_handler.Clean"
+    },
+    {
+      "method": "GET",
+      "path": "/API/comix/config",
+      "handler": "monarch/internal/handler/comix_handler.GetConfig"
+    },
+    {
+      "method": "POST",
+      "path": "/API/comix/delete",
+      "handler": "monarch/internal/handler/comix_handler.Delete"
+    },
+    {
+      "method": "POST",
+      "path": "/API/comix/download",
+      "handler": "monarch/internal/handler/comix_handler.Download"
+    },
+    {
+      "method": "POST",
+      "path": "/API/comix/download-url",
+      "handler": "monarch/internal/handler/comix_handler.DownloadURL"
+    },
+    {
+      "method": "POST",
+      "path": "/API/comix/init",
+      "handler": "monarch/internal/handler/comix_handler.Init"
+    },
+    {
+      "method": "GET",
+      "path": "/API/comix/list",
+      "handler": "monarch/internal/handler/comix_handler.List"
+    },
+    {
+      "method": "GET",
+      "path": "/API/comix/sites",
+      "handler": "monarch/internal/handler/comix_handler.Sites"
+    },
+    {
+      "method": "GET",
+      "path": "/API/comix/tasks",
+      "handler": "monarch/internal/handler/comix_handler.ListTasks"
+    },
+    {
+      "method": "GET",
+      "path": "/API/comix/tasks/:task-id",
+      "handler": "monarch/internal/handler/comix_handler.GetTask"
+    },
+    {
+      "method": "POST",
+      "path": "/API/comix/tasks/:task-id/stop",
+      "handler": "monarch/internal/handler/comix_handler.StopTask"
+    },
+    {
+      "method": "POST",
+      "path": "/API/comix/update-check",
+      "handler": "monarch/internal/handler/comix_handler.UpdateCheck"
+    },
+    {
+      "method": "GET",
+      "path": "/API/gallery/:id/:type",
+      "handler": "monarch/internal/handler/gallery_handler.FetchMediaAsset"
+    },
+    {
+      "method": "GET",
+      "path": "/API/gallery/batch",
+      "handler": "monarch/internal/handler/gallery_handler.FetchBatch"
+    },
+    {
+      "method": "GET",
+      "path": "/API/gallery/library",
+      "handler": "monarch/internal/handler/gallery_handler.FetchLibrary"
+    },
+    {
+      "method": "GET",
+      "path": "/API/gallery/media",
+      "handler": "monarch/internal/handler/gallery_handler.QueryMedia"
+    },
+    {
+      "method": "PATCH",
+      "path": "/API/gallery/media",
+      "handler": "monarch/internal/handler/gallery_handler.PatchMedia"
+    },
+    {
+      "method": "PUT",
+      "path": "/API/gallery/media/:id/tags",
+      "handler": "monarch/internal/handler/gallery_handler.SetMediaTags"
+    },
+    {
+      "method": "PATCH",
+      "path": "/API/gallery/media/selected",
+      "handler": "monarch/internal/handler/gallery_handler.PatchSelectedMedia"
+    },
+    {
+      "method": "POST",
+      "path": "/API/gallery/media/tags",
+      "handler": "monarch/internal/handler/gallery_handler.BatchMediaTags"
+    },
+    {
+      "method": "GET",
+      "path": "/API/gallery/overview",
+      "handler": "monarch/internal/handler/gallery_handler.FetchOverview"
+    },
+    {
+      "method": "GET",
+      "path": "/API/gallery/tags",
+      "handler": "monarch/internal/handler/gallery_handler.FetchAllTags"
+    },
+    {
+      "method": "POST",
+      "path": "/API/gallery/tags",
+      "handler": "monarch/internal/handler/gallery_handler.CreateTag"
+    },
+    {
+      "method": "DELETE",
+      "path": "/API/gallery/tags/:id",
+      "handler": "monarch/internal/handler/gallery_handler.DeleteTag"
+    },
+    {
+      "method": "PUT",
+      "path": "/API/gallery/tags/:id",
+      "handler": "monarch/internal/handler/gallery_handler.UpdateTag"
+    },
+    {
+      "method": "GET",
+      "path": "/API/ops/local/bootstrap",
+      "handler": "monarch/internal/handler/ops_handler.Bootstrap"
+    },
+    {
+      "method": "POST",
+      "path": "/API/ops/local/reveal",
+      "handler": "monarch/internal/handler/ops_handler.Reveal"
+    },
+    {
+      "method": "PUT",
+      "path": "/API/ops/local/settings",
+      "handler": "monarch/internal/handler/ops_handler.UpdateSettings"
+    },
+    {
+      "method": "GET",
+      "path": "/API/ops/local/tasks",
+      "handler": "monarch/internal/handler/ops_handler.ListTasks"
+    },
+    {
+      "method": "POST",
+      "path": "/API/ops/local/tasks",
+      "handler": "monarch/internal/handler/ops_handler.StartTask"
+    },
+    {
+      "method": "GET",
+      "path": "/API/ops/local/tasks/:task-id",
+      "handler": "monarch/internal/handler/ops_handler.GetTask"
+    },
+    {
+      "method": "POST",
+      "path": "/API/ops/local/tasks/:task-id/stop",
+      "handler": "monarch/internal/handler/ops_handler.StopTask"
+    },
+    {
+      "method": "GET",
+      "path": "/API/ops/overview",
+      "handler": "monarch/internal/handler/util_handler.SystemOverview"
+    },
+    {
+      "method": "GET",
+      "path": "/API/test",
+      "handler": "monarch/internal/handler/util_handler.Test"
+    },
+    {
+      "method": "POST",
+      "path": "/API/user-data/backup/:module",
+      "handler": "monarch/internal/handler/data_handler.BackupHandler"
+    },
+    {
+      "method": "POST",
+      "path": "/API/user-data/check-images/:module",
+      "handler": "monarch/internal/handler/data_handler.CheckImagesHandler"
+    },
+    {
+      "method": "POST",
+      "path": "/API/user-data/edit/:module",
+      "handler": "monarch/internal/handler/data_handler.EditHandler"
+    },
+    {
+      "method": "GET",
+      "path": "/API/user-data/sync/:module",
+      "handler": "monarch/internal/handler/data_handler.SyncHandler"
+    },
+    {
+      "method": "POST",
+      "path": "/API/user-data/sync/:module",
+      "handler": "monarch/internal/handler/data_handler.BackupHandler"
+    },
+    {
+      "method": "GET",
+      "path": "/API/user-data/trace/backup",
+      "handler": "monarch/internal/handler/data_handler.GetTraceBackup"
+    },
+    {
+      "method": "PUT",
+      "path": "/API/user-data/trace/backup",
+      "handler": "monarch/internal/handler/data_handler.PutTraceBackup"
+    },
+    {
+      "method": "GET",
+      "path": "/ops",
+      "handler": "monarch/internal/router.setupOpsWeb.func1"
+    },
+    {
+      "method": "GET",
+      "path": "/ops/*filepath",
+      "handler": "github.com/gin-gonic/gin.(*RouterGroup).createStaticHandler.func1"
+    },
+    {
+      "method": "HEAD",
+      "path": "/ops/*filepath",
+      "handler": "github.com/gin-gonic/gin.(*RouterGroup).createStaticHandler.func1"
+    },
+    {
+      "method": "GET",
+      "path": "/static/comics/*filepath",
+      "handler": "github.com/gin-gonic/gin.(*RouterGroup).createStaticHandler.func1"
+    },
+    {
+      "method": "HEAD",
+      "path": "/static/comics/*filepath",
+      "handler": "github.com/gin-gonic/gin.(*RouterGroup).createStaticHandler.func1"
+    },
+    {
+      "method": "GET",
+      "path": "/static/img_storage/booklet/*filepath",
+      "handler": "github.com/gin-gonic/gin.(*RouterGroup).createStaticHandler.func1"
+    },
+    {
+      "method": "HEAD",
+      "path": "/static/img_storage/booklet/*filepath",
+      "handler": "github.com/gin-gonic/gin.(*RouterGroup).createStaticHandler.func1"
+    },
+    {
+      "method": "GET",
+      "path": "/static/img_storage/essay/*filepath",
+      "handler": "github.com/gin-gonic/gin.(*RouterGroup).createStaticHandler.func1"
+    },
+    {
+      "method": "HEAD",
+      "path": "/static/img_storage/essay/*filepath",
+      "handler": "github.com/gin-gonic/gin.(*RouterGroup).createStaticHandler.func1"
+    },
+    {
+      "method": "GET",
+      "path": "/static/img_storage/preferences/*filepath",
+      "handler": "github.com/gin-gonic/gin.(*RouterGroup).createStaticHandler.func1"
+    },
+    {
+      "method": "HEAD",
+      "path": "/static/img_storage/preferences/*filepath",
+      "handler": "github.com/gin-gonic/gin.(*RouterGroup).createStaticHandler.func1"
+    }
+  ]
+}

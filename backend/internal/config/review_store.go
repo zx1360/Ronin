@@ -22,8 +22,8 @@ type ReviewPreset struct {
 const (
 	maxReviewPresets   = 20
 	maxReviewNameRunes = 40
-	maxReviewRoleRunes = 1000
-	maxReviewToneRunes = 500
+	ReviewMaxRoleRunes = 1000
+	ReviewMaxToneRunes = 500
 )
 
 type ReviewPresetStore struct {
@@ -128,13 +128,13 @@ func validateReviewPresets(presets []ReviewPreset) ([]ReviewPreset, error) {
 		if role == "" {
 			return nil, fmt.Errorf("预设「%s」缺少角色设定", name)
 		}
-		if err := checkRunes("预设名称", name, maxReviewNameRunes); err != nil {
+		if err := CheckRunes("预设名称", name, maxReviewNameRunes); err != nil {
 			return nil, err
 		}
-		if err := checkRunes("角色设定", role, maxReviewRoleRunes); err != nil {
+		if err := CheckRunes("角色设定", role, ReviewMaxRoleRunes); err != nil {
 			return nil, err
 		}
-		if err := checkRunes("语气要求", tone, maxReviewToneRunes); err != nil {
+		if err := CheckRunes("语气要求", tone, ReviewMaxToneRunes); err != nil {
 			return nil, err
 		}
 		result = append(result, ReviewPreset{ID: id, Name: name, Role: role, Tone: tone})
@@ -142,7 +142,7 @@ func validateReviewPresets(presets []ReviewPreset) ([]ReviewPreset, error) {
 	return result, nil
 }
 
-func checkRunes(label, value string, limit int) error {
+func CheckRunes(label, value string, limit int) error {
 	if utf8.RuneCountInString(value) > limit {
 		return fmt.Errorf("%s最多 %d 字", label, limit)
 	}

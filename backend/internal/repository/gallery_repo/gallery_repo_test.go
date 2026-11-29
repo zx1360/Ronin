@@ -58,21 +58,20 @@ func TestBuildBatchWhereClause(t *testing.T) {
 		{
 			name:       "按年",
 			params:     model.BatchQueryParams{Year: 2024},
-			wantCond:   []string{"CAST(strftime('%Y', captured_at) AS INTEGER) = ?"},
-			wantArgLen: 1,
+			wantCond:   []string{"captured_at >= ? AND captured_at < ?"},
+			wantArgLen: 2,
 		},
 		{
-			name:   "按年月",
-			params: model.BatchQueryParams{Year: 2024, Month: 6},
-			wantCond: []string{"CAST(strftime('%Y', captured_at) AS INTEGER) = ? AND " +
-				"CAST(strftime('%m', captured_at) AS INTEGER) = ?"},
+			name:       "按年月",
+			params:     model.BatchQueryParams{Year: 2024, Month: 6},
+			wantCond:   []string{"captured_at >= ? AND captured_at < ?"},
 			wantArgLen: 2,
 		},
 		{
 			name:       "按年月日",
 			params:     model.BatchQueryParams{Year: 2024, Month: 6, Day: 3},
-			wantCond:   []string{"date(captured_at) = ?"},
-			wantArgLen: 1,
+			wantCond:   []string{"captured_at >= ? AND captured_at < ?"},
+			wantArgLen: 2,
 		},
 		{
 			name:       "有月无年时不加年份条件",
@@ -81,11 +80,9 @@ func TestBuildBatchWhereClause(t *testing.T) {
 			wantArgLen: 0,
 		},
 		{
-			name:   "MIME + 年月组合的条件同时生效",
-			params: model.BatchQueryParams{MimeType: "video", Year: 2023, Month: 12},
-			wantCond: []string{"mime_type LIKE ?",
-				"CAST(strftime('%Y', captured_at) AS INTEGER) = ? AND " +
-					"CAST(strftime('%m', captured_at) AS INTEGER) = ?"},
+			name:       "MIME + 年月组合的条件同时生效",
+			params:     model.BatchQueryParams{MimeType: "video", Year: 2023, Month: 12},
+			wantCond:   []string{"mime_type LIKE ?", "captured_at >= ? AND captured_at < ?"},
 			wantArgLen: 3,
 		},
 	}

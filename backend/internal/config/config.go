@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/joho/godotenv"
+
+	"monarch/internal/dbutil"
 )
 
 type AppConfig struct {
@@ -51,7 +53,6 @@ type AiConfig struct {
 	BatchSize       int           // 单批媒体数（一次进程调用摊薄模型加载成本）
 	JobTimeout      time.Duration // 单批处理超时
 	MaxAttempts     int           // 单条任务最大尝试次数
-	Workers         int           // 并发批次上限
 	EmbedModel      string        // SigLIP 模型标识
 	OllamaURL       string
 	OllamaVLMCTX    int           // VLM 请求的上下文长度（token）
@@ -59,7 +60,7 @@ type AiConfig struct {
 	OllamaIdle      time.Duration // 自拉的 ollama serve 空闲多久后回收（应大于模型 keep_alive）
 	OllamaExe       string        // 留空则从 PATH 探测；用于按需拉起 ollama serve
 	Device          string        // 侧车推理设备：auto=Windows 上启用 DirectML，cpu=全部回退 CPU
-	AutoCaps        []string      // 入库后自动入队的能力（数据库 ai.settings 可覆盖）
+	AutoCaps        []string      // 入库后自动入队的能力（ai_config.json 可覆盖）
 }
 
 var (
@@ -86,10 +87,7 @@ func Load() error {
 	DbConf.File = envString("DB_FILE", filepath.Join("data", "monarch.db"))
 	DbConf.SchemaFile = envString("DB_SCHEMA_FILE", filepath.Join("references", "db", "sqlite.sql"))
 
-	ComixConf.Python = os.Getenv("COMIX_PYTHON")
-	if strings.TrimSpace(ComixConf.Python) == "" {
-		ComixConf.Python = "python"
-	}
+	ComixConf.Python = envString("COMIX_PYTHON", "python")
 	ComixConf.Root = os.Getenv("COMIX_ROOT")
 	ComixConf.StorageRoot = envAbsOr("COMIC_STORAGE_ROOT", "")
 
@@ -121,7 +119,6 @@ func loadAiConfig() {
 	AiConf.JobTimeout = envSeconds("AI_JOB_TIMEOUT", 900)
 	AiConf.BatchSize = envInt("AI_BATCH_SIZE", 32, 1, 512)
 	AiConf.MaxAttempts = envInt("AI_MAX_ATTEMPTS", 3, 1, 20)
-	AiConf.Workers = envInt("AI_WORKERS", 2, 1, 4)
 	AiConf.EmbedModel = envString("AI_EMBED_MODEL", "siglip2-base-patch16-224")
 	AiConf.OllamaURL = strings.TrimRight(envString("OLLAMA_URL", "http://127.0.0.1:11434"), "/")
 	AiConf.OllamaVLMCTX = envInt("OLLAMA_VLM_CTX", 65536, 2048, 262144)
@@ -145,7 +142,7 @@ func parseAutoCaps(raw string) []string {
 	case "none", "off":
 		return nil
 	default:
-		return splitCSV(raw)
+		return dbutil.SplitCSV(raw)
 	}
 }
 
@@ -166,16 +163,6 @@ func envInt(key string, def, min, max int) int {
 
 func envSeconds(key string, def int) time.Duration {
 	return time.Duration(envInt(key, def, 1, 86400)) * time.Second
-}
-
-func splitCSV(raw string) []string {
-	var out []string
-	for _, part := range strings.Split(raw, ",") {
-		if part = strings.TrimSpace(part); part != "" {
-			out = append(out, part)
-		}
-	}
-	return out
 }
 
 func Validate() error {

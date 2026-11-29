@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:torrid/core/modals/confirm_modal.dart';
+import 'package:torrid/core/modals/snack_bar.dart';
 import 'package:torrid/features/essay/providers/essay_data_provider.dart';
 import 'package:torrid/features/essay/providers/status_provider.dart';
 import 'package:torrid/features/essay/widgets/label_editor.dart';
@@ -76,11 +77,7 @@ class EssayLabelsPage extends ConsumerWidget {
                                   .read(essayStoreProvider)
                                   .deleteLabel(label);
                             } catch (e) {
-                              if (context.mounted) {
-                                ScaffoldMessenger.of(
-                                  context,
-                                ).showSnackBar(SnackBar(content: Text('$e')));
-                              }
+                              if (context.mounted) displaySnackBar(context, '$e');
                             }
                           },
                         );

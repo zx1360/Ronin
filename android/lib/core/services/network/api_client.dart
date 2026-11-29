@@ -13,9 +13,15 @@ import 'package:torrid/core/services/network/cert_trust.dart';
 class ApiException implements Exception {
   final String message;
   final int? statusCode;
+  final bool isCanceled;
   final Object? cause;
 
-  const ApiException(this.message, {this.statusCode, this.cause});
+  const ApiException(
+    this.message, {
+    this.statusCode,
+    this.isCanceled = false,
+    this.cause,
+  });
 
   @override
   String toString() => message;
@@ -70,12 +76,38 @@ class ApiClient {
             cause: error,
           );
         case DioExceptionType.cancel:
-          return const ApiException('请求已取消');
+          return ApiException('请求已取消', isCanceled: true, cause: error);
         case DioExceptionType.unknown:
           return ApiException(error.message ?? '网络请求失败', cause: error);
       }
     }
     return ApiException(error.toString(), cause: error);
+  }
+
+  /// 是否为主动取消引起的异常（兼容原始 [DioException] 与已映射的 [ApiException]）。
+  static bool isCancelError(Object error) =>
+      (error is ApiException && error.isCanceled) ||
+      (error is DioException && error.type == DioExceptionType.cancel);
+
+  /// 是否属于可重试的瞬时故障（连接/超时/5xx）；取消与 4xx 客户端错误绝不重试。
+  static bool isTransientError(Object error) {
+    if (isCancelError(error)) return false;
+    final status = switch (error) {
+      ApiException(:final statusCode) => statusCode,
+      DioException(:final response) => response?.statusCode,
+      _ => null,
+    };
+    if (status != null && status >= 400 && status < 500) return false;
+    return true;
+  }
+
+  /// 执行网络调用并统一将异常归一化为 [ApiException]。
+  static Future<T> guard<T>(Future<T> Function() action) async {
+    try {
+      return await action();
+    } catch (e) {
+      throw mapError(e);
+    }
   }
 
   Future<Response> get(

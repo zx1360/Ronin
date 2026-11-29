@@ -106,13 +106,7 @@ func StartTask(c *gin.Context) {
 		badRequest(c, err.Error())
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{
-		"ok": true,
-		"data": gin.H{
-			"task_id": task.ID, "name": task.Name, "status": task.Status,
-			"command": task.Command, "started_at": task.StartedAt,
-		},
-	})
+	c.JSON(http.StatusOK, gin.H{"ok": true, "data": task.Summary()})
 }
 
 // GetTask 返回任务详情（状态/日志/结果）。
@@ -161,12 +155,13 @@ func Reveal(c *gin.Context) {
 		return
 	}
 
-	// explorer 的 /select 参数必须与路径同处一个参数；explorer 自身会立即返回，
-	// 因此不等待（它的退出码总是非 0），失败只可能发生在启动阶段。
-	if err := exec.Command("explorer.exe", "/select,"+target).Start(); err != nil {
+	// explorer 立即返回且退出码常非 0，仅关心启动失败并异步回收句柄。
+	cmd := exec.Command("explorer.exe", "/select,"+target)
+	if err := cmd.Start(); err != nil {
 		badRequest(c, "打开资源管理器失败: "+err.Error())
 		return
 	}
+	go func() { _ = cmd.Wait() }()
 	c.JSON(http.StatusOK, gin.H{"ok": true, "data": gin.H{"path": target}})
 }
 

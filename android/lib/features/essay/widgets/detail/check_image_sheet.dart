@@ -85,19 +85,13 @@ class _FullScreenImageViewerState extends State<_FullScreenImageViewer> {
             PhotoView(
               imageProvider: FileImage(_imageFile!),
               backgroundDecoration: const BoxDecoration(color: Colors.black),
-              // 最小缩放：适应屏幕
               minScale: PhotoViewComputedScale.contained,
-              // 最大缩放：原图的3倍
               maxScale: PhotoViewComputedScale.covered * 3,
-              // 初始缩放：适应屏幕宽度，这样长图可以上下滚动
               initialScale: PhotoViewComputedScale.contained,
-              // 启用旋转手势
               enableRotation: false,
-              // 加载中显示
               loadingBuilder: (context, event) => const Center(
                 child: CircularProgressIndicator(color: Colors.white),
               ),
-              // 错误处理
               errorBuilder: (context, error, stackTrace) => const Center(
                 child: Icon(
                   Icons.error_outline,

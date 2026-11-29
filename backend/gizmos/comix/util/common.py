@@ -23,12 +23,14 @@ MAX_IMAGE_BYTES = 64 * 1024 * 1024
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".jpe", ".jfif", ".png", ".webp", ".gif", ".bmp"}
 
 
-def run_with_timeout(fn: Callable[[], object], timeout_sec: float) -> object:
-    """在守护线程中执行 fn 并等待结果；超时抛 RuntimeError。
+class OperationTimeoutError(RuntimeError):
+    """阻塞操作超出上限时间（如驱动/浏览器启动挂死），调用方应立即中止而非重试。"""
 
-    用于防止 playwright 等第三方库在驱动/浏览器启动失败时挂死整个下载进程
-    （实测 sync_playwright() 启动失败时进程可能永不退出）。超时后守护线程随
-    进程退出回收；仅在异常环境触发，正常路径无额外开销。
+
+def run_with_timeout(fn: Callable[[], object], timeout_sec: float) -> object:
+    """在守护线程中执行 fn 并等待结果；超时抛 OperationTimeoutError。
+
+    用于防止 playwright 等第三方库在驱动/浏览器启动失败时挂死整个下载进程。
     """
     box: dict = {}
 
@@ -42,7 +44,7 @@ def run_with_timeout(fn: Callable[[], object], timeout_sec: float) -> object:
     thread.start()
     thread.join(timeout_sec)
     if thread.is_alive():
-        raise RuntimeError(f"操作超过 {timeout_sec:.0f}s 未完成(疑似卡死，已放弃等待)")
+        raise OperationTimeoutError(f"操作超过 {timeout_sec:.0f}s 未完成(疑似卡死，已放弃等待)")
     if "error" in box:
         raise box["error"]  # type: ignore[misc]
     return box.get("value")

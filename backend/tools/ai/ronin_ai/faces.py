@@ -4,15 +4,13 @@
 两个 ONNX 文件，配合 numpy/opencv 完成检测后处理与五点对齐。
 
 坐标系约定：检测框按原图宽高归一化为 [x1,y1,x2,y2]；特征为 512 维 L2 归一化
-float32，base64 编码后交给 Go 侧落库 ai.faces。
+float32，base64 编码后交给 Go 侧落库 faces。
 """
 
 from __future__ import annotations
 
 import base64
 import math
-import os
-from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np

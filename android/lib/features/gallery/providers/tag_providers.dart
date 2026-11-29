@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
-import 'package:uuid/uuid.dart';
+import 'package:torrid/core/utils/util.dart';
 import 'package:torrid/features/gallery/models/tag.dart';
 import 'package:torrid/features/gallery/models/tag_tree.dart';
 import 'package:torrid/features/gallery/providers/media_providers.dart';
@@ -37,7 +37,7 @@ class TagTree extends _$TagTree {
     bool localFirst = false,
   }) async {
     if (localFirst) {
-      final id = const Uuid().v4();
+      final id = generateId();
       await ref.read(galleryWriteBufferProvider).queue('tagCreate', {
         'id': id,
         'name': name.trim(),

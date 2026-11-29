@@ -30,12 +30,11 @@ extension TransferTargetName on TransferTarget {
 
 /// 传输状态
 enum TransferStatus {
-  idle, // 空闲
-  preparing, // 准备中
-  inProgress, // 传输中
-  retrying, // 重试中
-  success, // 成功
-  failed, // 失败
+  idle,
+  preparing,
+  inProgress,
+  success,
+  failed,
 }
 
 /// 传输进度
@@ -74,12 +73,9 @@ class TransferProgress {
 
   bool get isIdle => status == TransferStatus.idle;
   bool get isInProgress =>
-      status == TransferStatus.inProgress ||
-      status == TransferStatus.preparing ||
-      status == TransferStatus.retrying;
+      status == TransferStatus.inProgress || status == TransferStatus.preparing;
   bool get isCompleted =>
       status == TransferStatus.success || status == TransferStatus.failed;
-  bool get isSuccess => status == TransferStatus.success;
   bool get hasFailedItems => failedItems.isNotEmpty;
   double get progress => total > 0 ? current / total : 0.0;
   int get progressPercent => (progress * 100).round();
@@ -91,14 +87,6 @@ class TransferProgress {
 
   String get typeName => type == TransferType.sync ? '同步' : '备份';
   String get targetName => target.displayName;
-  String get statusName => switch (status) {
-    TransferStatus.idle => '就绪',
-    TransferStatus.preparing => '准备中',
-    TransferStatus.inProgress => '传输中',
-    TransferStatus.retrying => '重试中',
-    TransferStatus.success => '完成',
-    TransferStatus.failed => '失败',
-  };
 
   TransferProgress copyWith({
     TransferType? type,
@@ -142,20 +130,6 @@ class FailedItem {
     required this.error,
     this.retryCount = 0,
   });
-
-  FailedItem copyWith({
-    String? name,
-    String? path,
-    String? error,
-    int? retryCount,
-  }) {
-    return FailedItem(
-      name: name ?? this.name,
-      path: path ?? this.path,
-      error: error ?? this.error,
-      retryCount: retryCount ?? this.retryCount,
-    );
-  }
 }
 
 /// 传输结果

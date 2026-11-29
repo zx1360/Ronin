@@ -97,36 +97,34 @@ class ChatApiService {
 
   final ApiClient _client;
 
-  Future<ChatServerInfo> info({CancelToken? cancelToken}) async {
-    try {
-      final response = await _client.get(
-        '/API/ai/chat/info',
-        queryParams: {'refresh': 'true'},
-        cancelToken: cancelToken,
-      );
-      return ChatServerInfo.fromJson(response.data as Map<String, dynamic>);
-    } catch (e) {
-      throw ApiClient.mapError(e);
-    }
-  }
+  Future<ChatServerInfo> info({CancelToken? cancelToken}) =>
+      ApiClient.guard(() async {
+        final response = await _client.get(
+          '/API/ai/chat/info',
+          queryParams: {'refresh': 'true'},
+          cancelToken: cancelToken,
+        );
+        return ChatServerInfo.fromJson(response.data as Map<String, dynamic>);
+      });
 
-  Future<ChatServerInfo> startModel(ChatOptions options, String model) async {
-    try {
-      final response = await _client.postJson(
-        '/API/ai/chat/start',
-        data: {
-          'model': model,
-          'num_ctx': options.numCtx,
-          if (options.customKeepAlive)
-            'keep_alive_seconds': options.keepAliveSeconds,
-        },
-        receiveTimeout: const Duration(seconds: 125),
-      );
-      return ChatServerInfo.fromJson(response.data as Map<String, dynamic>);
-    } catch (e) {
-      throw ApiClient.mapError(e);
-    }
-  }
+  Future<ChatServerInfo> startModel(
+    ChatOptions options,
+    String model, {
+    CancelToken? cancelToken,
+  }) => ApiClient.guard(() async {
+    final response = await _client.postJson(
+      '/API/ai/chat/start',
+      data: {
+        'model': model,
+        'num_ctx': options.numCtx,
+        if (options.customKeepAlive)
+          'keep_alive_seconds': options.keepAliveSeconds,
+      },
+      receiveTimeout: const Duration(seconds: 125),
+      cancelToken: cancelToken,
+    );
+    return ChatServerInfo.fromJson(response.data as Map<String, dynamic>);
+  });
 
   /// 发起一次流式对话。
   Stream<ChatStreamEvent> chat({
@@ -141,13 +139,7 @@ class ChatApiService {
       {
         'messages': messages,
         if (json) 'json': true,
-        if (options.model.isNotEmpty) 'model': options.model,
-        if (options.numCtx > 0) 'num_ctx': options.numCtx,
-        'think': options.think,
-        'temperature': options.temperature,
-        'keep_alive_seconds': options.customKeepAlive
-            ? options.keepAliveSeconds
-            : null,
+        ...options.toRequestFields(),
       },
       cancelToken: cancelToken,
       failureLabel: '对话请求',

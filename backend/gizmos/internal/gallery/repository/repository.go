@@ -20,9 +20,12 @@ func NewRepository() *Repository {
 	return &Repository{}
 }
 
-// assetColumns 媒体资产的读取列清单（顺序与 scanAsset 一致）。
-const assetColumns = `id, created_at, updated_at, captured_at, file_path, thumb_path,
+const (
+	// assetColumns 媒体资产的读取列清单（顺序与 scanAsset 一致）。
+	assetColumns = `id, created_at, updated_at, captured_at, file_path, thumb_path,
 	preview_path, hash, size_bytes, mime_type, is_deleted, sync_count, group_id, edit_params`
+	queryChunk = 200
+)
 
 func (r *Repository) HashExists(ctx context.Context, hash []byte) (bool, error) {
 	var exists bool
@@ -109,9 +112,24 @@ func (r *Repository) GetDeletedAssets(ctx context.Context) ([]*model.MediaAsset,
 	return queryAssets(ctx, `SELECT `+assetColumns+` FROM media_assets WHERE is_deleted = 1`)
 }
 
-// GetGroupedAssets 获取被捆绑到指定主文件的所有资产
-func (r *Repository) GetGroupedAssets(ctx context.Context, groupID uuid.UUID) ([]*model.MediaAsset, error) {
-	return queryAssets(ctx, `SELECT `+assetColumns+` FROM media_assets WHERE group_id = ?`, groupID)
+// GetGroupedAssetsByLeads 批量查询被捆绑到给定主文件的资产，按主文件 ID 分组。
+func (r *Repository) GetGroupedAssetsByLeads(ctx context.Context, leadIDs []uuid.UUID) (map[uuid.UUID][]*model.MediaAsset, error) {
+	grouped := make(map[uuid.UUID][]*model.MediaAsset)
+	for start := 0; start < len(leadIDs); start += queryChunk {
+		chunk := leadIDs[start:min(start+queryChunk, len(leadIDs))]
+		rows, err := queryAssets(ctx,
+			`SELECT `+assetColumns+` FROM media_assets WHERE group_id IN (`+dbutil.Placeholders(len(chunk))+`)`,
+			dbutil.Args(chunk)...)
+		if err != nil {
+			return nil, err
+		}
+		for _, a := range rows {
+			if a.GroupID != nil {
+				grouped[*a.GroupID] = append(grouped[*a.GroupID], a)
+			}
+		}
+	}
+	return grouped, nil
 }
 
 func (r *Repository) BatchDeleteAssetRecords(ctx context.Context, assets []*model.MediaAsset) error {
@@ -132,14 +150,40 @@ func (r *Repository) BatchDeleteAssetRecords(ctx context.Context, assets []*mode
 			}
 			ids = append(ids, asset.ID)
 		}
-		_, err := tx.ExecContext(ctx, `DELETE FROM media_assets WHERE id IN (`+dbutil.Placeholders(len(ids))+`)`, uuidArgs(ids)...)
-		return err
+		for start := 0; start < len(ids); start += queryChunk {
+			chunk := ids[start:min(start+queryChunk, len(ids))]
+			if _, err := tx.ExecContext(ctx,
+				`DELETE FROM media_assets WHERE id IN (`+dbutil.Placeholders(len(chunk))+`)`,
+				dbutil.Args(chunk)...); err != nil {
+				return err
+			}
+		}
+		return refreshPersonsAfterFaceDelete(ctx, tx)
 	})
 }
 
-// GetAllAssets 获取所有媒体资产（包含 is_deleted=1 记录）
-func (r *Repository) GetAllAssets(ctx context.Context) ([]*model.MediaAsset, error) {
-	return queryAssets(ctx, `SELECT `+assetColumns+` FROM media_assets ORDER BY file_path, id`)
+// HasMatchingMedia 流式扫描媒体记录校验目录绑定，命中首条后即停止，避免全表载入内存。
+func (r *Repository) HasMatchingMedia(ctx context.Context, match func(filePath string, hash []byte) bool) (empty bool, matched bool, err error) {
+	rows, err := db.Read().QueryContext(ctx,
+		`SELECT file_path, hash FROM media_assets ORDER BY is_deleted ASC, file_path, id`)
+	if err != nil {
+		return false, false, err
+	}
+	defer rows.Close()
+
+	empty = true
+	for rows.Next() {
+		empty = false
+		var filePath string
+		var hash []byte
+		if err := rows.Scan(&filePath, &hash); err != nil {
+			return false, false, err
+		}
+		if match(filePath, hash) {
+			return false, true, nil
+		}
+	}
+	return empty, false, rows.Err()
 }
 
 func (r *Repository) GetActiveAssets(ctx context.Context) ([]*model.MediaAsset, error) {
@@ -162,31 +206,66 @@ func (r *Repository) GetEditedAssets(ctx context.Context) ([]*model.MediaAsset, 
 		` FROM media_assets WHERE edit_params IS NOT NULL AND is_deleted = 0 ORDER BY file_path, id`)
 }
 
-// UpdateAssetAfterEdit 编辑后更新资产：更新 file_path/thumb_path/preview_path/hash/size_bytes/mime_type 并清除 edit_params
+// UpdateAssetAfterEdit 编辑后更新资产并清理过期 AI 产物与任务记录，使后续 AI 扫描基于新图重算。
 func (r *Repository) UpdateAssetAfterEdit(ctx context.Context, asset, original *model.MediaAsset) error {
-	result, err := db.Exec(ctx, `
-		UPDATE media_assets SET
-			updated_at   = ?,
-			file_path    = ?,
-			thumb_path   = ?,
-			preview_path = ?,
-			hash         = ?,
-			size_bytes   = ?,
-			mime_type    = ?,
-			edit_params  = NULL
-		WHERE id = ? AND hash = ? AND edit_params = ? AND file_path = ? AND is_deleted = 0
-	`,
-		dbutil.TS(asset.UpdatedAt),
-		asset.FilePath,
-		asset.ThumbPath,
-		asset.PreviewPath,
-		asset.Hash,
-		asset.SizeBytes,
-		asset.MimeType,
-		asset.ID,
-		original.Hash, original.EditParams, original.FilePath,
-	)
-	return checkAssetUpdate(result, err)
+	return db.Tx(ctx, func(tx *sql.Tx) error {
+		result, err := tx.ExecContext(ctx, `
+			UPDATE media_assets SET
+				updated_at   = ?,
+				file_path    = ?,
+				thumb_path   = ?,
+				preview_path = ?,
+				hash         = ?,
+				size_bytes   = ?,
+				mime_type    = ?,
+				edit_params  = NULL
+			WHERE id = ? AND hash = ? AND edit_params = ? AND file_path = ? AND is_deleted = 0
+		`,
+			dbutil.TS(asset.UpdatedAt),
+			asset.FilePath,
+			asset.ThumbPath,
+			asset.PreviewPath,
+			asset.Hash,
+			asset.SizeBytes,
+			asset.MimeType,
+			asset.ID,
+			original.Hash, original.EditParams, original.FilePath,
+		)
+		if err := checkAssetUpdate(result, err); err != nil {
+			return err
+		}
+		for _, stmt := range []string{
+			`DELETE FROM media_ai_tags WHERE media_id = ?`,
+			`DELETE FROM media_ai WHERE media_id = ?`,
+			`DELETE FROM embeddings WHERE media_id = ?`,
+			`DELETE FROM jobs WHERE media_id = ?`,
+			`DELETE FROM deletion_candidates WHERE media_id = ?`,
+		} {
+			if _, err := tx.ExecContext(ctx, stmt, asset.ID); err != nil {
+				return err
+			}
+		}
+		faceRes, err := tx.ExecContext(ctx, `DELETE FROM faces WHERE media_id = ?`, asset.ID)
+		if err != nil {
+			return err
+		}
+		if n, _ := faceRes.RowsAffected(); n > 0 {
+			return refreshPersonsAfterFaceDelete(ctx, tx)
+		}
+		return nil
+	})
+}
+
+func refreshPersonsAfterFaceDelete(ctx context.Context, tx *sql.Tx) error {
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE persons SET
+			face_count = (SELECT COUNT(*) FROM faces f WHERE f.person_id = persons.id),
+			cover_face_id = (SELECT f.id FROM faces f WHERE f.person_id = persons.id
+			                 ORDER BY f.quality DESC, f.det_score DESC LIMIT 1)`); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `DELETE FROM persons WHERE face_count = 0`)
+	return err
 }
 
 // ClearEditParams 仅清除指定资产的 edit_params（用于"无操作编辑"场景，不触碰任何文件）
@@ -209,12 +288,4 @@ func checkAssetUpdate(result sql.Result, err error) error {
 		return ErrAssetChanged
 	}
 	return err
-}
-
-func uuidArgs(ids []uuid.UUID) []any {
-	args := make([]any, len(ids))
-	for i, id := range ids {
-		args[i] = id
-	}
-	return args
 }

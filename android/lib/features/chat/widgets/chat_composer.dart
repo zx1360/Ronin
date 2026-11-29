@@ -6,8 +6,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:torrid/app/theme/theme_book.dart';
+import 'package:torrid/core/modals/snack_bar.dart';
 import 'package:torrid/core/services/debug/logging_service.dart';
 import 'package:torrid/core/services/io/io_service.dart';
+import 'package:torrid/core/widgets/file_img_builder/file_img_builder.dart';
 import 'package:torrid/features/chat/models/chat_models.dart';
 import 'package:torrid/providers/api_client/api_client_provider.dart';
 
@@ -90,11 +92,7 @@ class _ChatComposerState extends ConsumerState<ChatComposer> {
         );
       });
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('选择图片失败: $e')));
-      }
+      if (mounted) displaySnackBar(context, '选择图片失败: $e');
     } finally {
       if (mounted) setState(() => _picking = false);
     }
@@ -244,15 +242,12 @@ class _ChatComposerState extends ConsumerState<ChatComposer> {
 
   Widget _buildThumb(ChatAttachment item) {
     if (item.isLocal) {
-      return FutureBuilder<File?>(
-        future: IoService.getImageFile(item.imagePath!),
-        builder: (context, snapshot) {
-          final file = snapshot.data;
-          if (file == null) {
-            return const ColoredBox(color: AppTheme.surfaceContainerHighest);
-          }
-          return Image.file(file, fit: BoxFit.cover);
-        },
+      return FileImageBuilder(
+        relativeImagePath: item.imagePath!,
+        width: 56,
+        height: 56,
+        placeholder: const ColoredBox(color: AppTheme.surfaceContainerHighest),
+        errorWidget: const ColoredBox(color: AppTheme.surfaceContainerHighest),
       );
     }
     final api = ref.read(apiClientManagerProvider);

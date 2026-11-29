@@ -1,10 +1,10 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:torrid/core/modals/confirm_modal.dart';
 import 'package:torrid/features/album/models/ai_search_models.dart';
 import 'package:torrid/features/album/providers/album_providers.dart';
 import 'package:torrid/features/album/services/ai_api_service.dart';
-import 'package:torrid/features/album/widgets/album_dialogs.dart';
 import 'package:torrid/features/album/widgets/review_thumbnail.dart';
 import 'package:torrid/features/gallery/models/media_asset.dart';
 import 'package:torrid/features/gallery/widgets/media_viewer_page.dart';
@@ -50,10 +50,10 @@ class _RelatedMediaSheetState extends ConsumerState<_RelatedMediaSheet> {
 
   Future<void> _bundle() async {
     final ids = _selected.toList();
-    final confirmed = await showAlbumConfirmDialog(
-      context,
+    final confirmed = await showConfirmDialog(
+      context: context,
       title: '捆绑相关媒体',
-      message: '将选中的 ${ids.length} 项加入当前文件所在的捆绑组？',
+      content: '将选中的 ${ids.length} 项加入当前文件所在的捆绑组？',
       confirmText: '捆绑',
     );
     if (!confirmed || !mounted) return;

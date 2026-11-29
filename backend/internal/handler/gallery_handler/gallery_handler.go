@@ -33,7 +33,8 @@ import (
 func FetchBatch(c *gin.Context) {
 	var params model.BatchQueryParams
 	if err := c.ShouldBindQuery(&params); err != nil {
-		params = model.BatchQueryParams{}
+		c.JSON(http.StatusBadRequest, gin.H{"error": "查询参数格式错误: " + err.Error()})
+		return
 	}
 	if params.Limit <= 0 {
 		params.Limit = 200
@@ -151,7 +152,7 @@ func FetchMediaAsset(c *gin.Context) {
 			return
 		}
 		srcPath := filepath.Join(config.AppConf.GalleryDir, galleryfs.Media, asset.FilePath)
-		info, err := media_probe.ProbeVideo(id, srcPath)
+		info, err := media_probe.ProbeVideoContext(c.Request.Context(), id, srcPath)
 		if err != nil {
 			log.Printf("gallery 探测视频信息失败 [%s]: %v", asset.FilePath, err)
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "探测视频信息失败: " + err.Error()})
@@ -163,25 +164,20 @@ func FetchMediaAsset(c *gin.Context) {
 	}
 }
 
-// downloadFile 校验文件存在后交给 gin 做流式响应。
 func downloadFile(c *gin.Context, filePath string) {
-	if _, err := os.Stat(filePath); err != nil {
+	info, err := os.Stat(filePath)
+	if err != nil || info.IsDir() {
 		c.JSON(http.StatusNotFound, gin.H{"error": "文件不存在"})
 		return
 	}
 	c.File(filePath)
 }
 
-// isVideoAsset 根据 MIME 或扩展名判断是否为视频资产
 func isVideoAsset(asset *model.MediaAsset) bool {
 	if asset.MimeType != nil && strings.HasPrefix(*asset.MimeType, "video/") {
 		return true
 	}
-	switch strings.ToLower(filepath.Ext(asset.FilePath)) {
-	case ".mp4", ".mov", ".avi", ".mkv", ".wmv", ".flv", ".webm", ".m4v", ".3gp", ".ts":
-		return true
-	}
-	return false
+	return galleryfs.IsVideoExt(filepath.Ext(asset.FilePath))
 }
 
 // ============ 标签与媒体标注操作 ============
@@ -245,7 +241,20 @@ func CreateTag(c *gin.Context) {
 	c.JSON(http.StatusCreated, gin.H{"tag": tag})
 }
 
-// UpdateTag 处理 PUT /API/gallery/tags/:id（字段缺省表示不修改）
+func parseNullableUUID(raw json.RawMessage) (id *uuid.UUID, cleared bool, err error) {
+	if len(raw) == 0 {
+		return nil, false, nil
+	}
+	if strings.TrimSpace(string(raw)) == "null" {
+		return nil, true, nil
+	}
+	var parsed uuid.UUID
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		return nil, false, err
+	}
+	return &parsed, false, nil
+}
+
 func UpdateTag(c *gin.Context) {
 	id, ok := parseUUIDParam(c, "id")
 	if !ok {
@@ -257,18 +266,13 @@ func UpdateTag(c *gin.Context) {
 	}
 
 	patch := gallery_repo.TagPatch{Name: req.Name, IsFavorite: req.IsFavorite}
-	if len(req.ParentID) > 0 {
-		if strings.TrimSpace(string(req.ParentID)) == "null" {
-			patch.MoveToRoot = true
-		} else {
-			var parentID uuid.UUID
-			if err := json.Unmarshal(req.ParentID, &parentID); err != nil {
-				c.JSON(http.StatusBadRequest, gin.H{"error": "parent_id 格式错误"})
-				return
-			}
-			patch.ParentID = &parentID
-		}
+	parentID, clearParent, err := parseNullableUUID(req.ParentID)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "parent_id 格式错误"})
+		return
 	}
+	patch.ParentID = parentID
+	patch.MoveToRoot = clearParent
 
 	tag, err := gallery_repo.UpdateTag(id, patch)
 	if err != nil {
@@ -416,18 +420,13 @@ func patchMedia(c *gin.Context, onlySelected bool) {
 		RequestID:     req.RequestID,
 	}
 
-	if len(req.GroupID) > 0 {
-		if strings.TrimSpace(string(req.GroupID)) == "null" {
-			patch.ClearGroup = true
-		} else {
-			var groupID uuid.UUID
-			if err := json.Unmarshal(req.GroupID, &groupID); err != nil {
-				c.JSON(http.StatusBadRequest, gin.H{"error": "group_id 格式错误"})
-				return
-			}
-			patch.GroupID = &groupID
-		}
+	groupID, clearGroup, err := parseNullableUUID(req.GroupID)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "group_id 格式错误"})
+		return
 	}
+	patch.GroupID = groupID
+	patch.ClearGroup = clearGroup
 
 	if len(req.EditParams) > 0 {
 		switch raw := strings.TrimSpace(string(req.EditParams)); raw {

@@ -111,13 +111,12 @@ func MergePersons(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "target_id 非法"})
 		return
 	}
-	sources := make([]uuid.UUID, 0, len(req.SourceIDs))
-	for _, raw := range req.SourceIDs {
-		id, err := uuid.Parse(strings.TrimSpace(raw))
-		if err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "source_ids 含非法 ID: " + raw})
-			return
-		}
+	parsed, ok := bodyUUIDs(c, "source_ids", req.SourceIDs)
+	if !ok {
+		return
+	}
+	sources := make([]uuid.UUID, 0, len(parsed))
+	for _, id := range parsed {
 		if id != target {
 			sources = append(sources, id)
 		}

@@ -9,6 +9,7 @@ import 'package:torrid/core/services/storage/user_data_sync.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:torrid/core/services/debug/logging_service.dart';
 import 'package:torrid/core/services/io/io_service.dart';
+import 'package:torrid/core/utils/util.dart';
 import 'package:torrid/features/booklet/providers/providers.dart';
 import 'package:torrid/features/essay/providers/essay_data_provider.dart';
 import 'package:torrid/features/essay/services/essay_contract.dart';
@@ -392,10 +393,7 @@ class TransferController extends _$TransferController {
       status: TransferStatus.inProgress,
     );
     final failed = <FailedItem>[];
-    for (final batch in _createBatches(
-      images.entries.toList(),
-      _maxConcurrent,
-    )) {
+    for (final batch in chunks(images.entries.toList(), _maxConcurrent)) {
       final results = await Future.wait(
         batch.map((image) => _downloadImage(client, image, directory)),
       );
@@ -432,7 +430,7 @@ class TransferController extends _$TransferController {
         await file.writeAsBytes(response.data!, flush: true);
         return null;
       } catch (e) {
-        if (attempt >= _maxRetries) {
+        if (!ApiClient.isTransientError(e) || attempt >= _maxRetries) {
           return FailedItem(
             name: image.key,
             path: image.value,
@@ -560,15 +558,6 @@ class TransferController extends _$TransferController {
       data: {'preferences': settings},
       images: preferenceImagePaths(settings),
     );
-  }
-
-  List<List<T>> _createBatches<T>(List<T> items, int batchSize) {
-    final batches = <List<T>>[];
-    for (int i = 0; i < items.length; i += batchSize) {
-      final end = (i + batchSize > items.length) ? items.length : i + batchSize;
-      batches.add(items.sublist(i, end));
-    }
-    return batches;
   }
 
   TransferResult _combineResults(

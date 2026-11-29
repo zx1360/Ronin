@@ -1,7 +1,8 @@
-<script>
-export default {
-  props: { text: { type: String, default: '暂无数据' }, error: { type: String, default: '' } },
-};
+<script setup>
+defineProps({
+  text: { type: String, default: '暂无数据' },
+  error: { type: String, default: '' },
+});
 </script>
 
 <template>

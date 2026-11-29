@@ -10,7 +10,7 @@ from playwright.sync_api import sync_playwright, expect
 
 # 由显式参数或环境变量指定，不默认连接生产服务。
 BASE = ""
-PAGES = ["/dashboard", "/booklet", "/essay", "/ai", "/comix", "/tasks", "/logs", "/settings", "/help"]
+PAGES = ["/dashboard", "/booklet", "/essay", "/ai", "/comix", "/tasks", "/settings", "/help"]
 # 渲染瑕疵：模板未替换/字段缺失会在页面上留下这些痕迹
 ARTIFACTS = re.compile(r"\bundefined\b|\bNaN\b|\[object Object\]|\{\{")
 

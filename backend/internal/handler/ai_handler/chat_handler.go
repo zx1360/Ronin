@@ -179,7 +179,7 @@ func Chat(c *gin.Context) {
 
 		images := make([]string, 0, len(item.MediaIDs)+len(item.Images))
 		for _, id := range item.MediaIDs {
-			data, ok := resolved[strings.TrimSpace(id)]
+			data, ok := resolved[strings.ToLower(strings.TrimSpace(id))]
 			if !ok {
 				c.JSON(http.StatusBadRequest, gin.H{"error": "媒体不可用: " + id})
 				return

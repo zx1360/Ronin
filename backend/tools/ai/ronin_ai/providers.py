@@ -8,7 +8,7 @@ DirectML 在部分算子上走低精度路径，对本项目三个模型的影�
     而提速只有 1.8 倍——既破坏既有向量空间又降低检索质量，不值得。
 
 因此只给人脸与 OCR 开 GPU（实测提速 63 倍 / 约 1.8 倍）。若将来换 CUDA EP，
-这里换掉 provider 名即可，但换 EP 会改变向量数值，需要重算 ai.embeddings。
+这里换掉 provider 名即可，但换 EP 会改变向量数值，需要重算 embeddings。
 """
 
 from __future__ import annotations

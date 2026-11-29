@@ -118,20 +118,6 @@ class _ComicReadPageState extends ConsumerState<ComicReadPage>
     }
   }
 
-  Future<List<int>> _fetchOnlineImageBytes(String imagePath) async {
-    final normalizedPath = imagePath.startsWith('/')
-        ? imagePath.substring(1)
-        : imagePath;
-    final response = await ref
-        .read(apiClientManagerProvider)
-        .getBinary('/static/$normalizedPath');
-    if (response.statusCode != 200 || response.data == null) {
-      throw Exception('在线图片下载失败');
-    }
-    return response.data!;
-  }
-
-  // 保存图片.
   Future<void> _saveThisImage() async {
     if (_isSaving || images.isEmpty) return;
 
@@ -140,15 +126,14 @@ class _ComicReadPageState extends ConsumerState<ComicReadPage>
     });
 
     try {
-      final imagePath = images[_currentImageIndex]['path']?.toString() ?? '';
+      final image = images[_currentImageIndex];
+      final imagePath = image['path']?.toString() ?? '';
       if (imagePath.isEmpty) {
         throw Exception('图片路径为空');
       }
 
       final extName = path.extension(imagePath).replaceFirst('.', '');
       final safeExt = extName.isEmpty ? 'png' : extName;
-
-      // 生成保存的文件名（漫画名_章节号_页码.扩展名）
       final fileName =
           "${widget.comicInfo.comicName}_"
           "第${currentChapter.chapterIndex}章_"
@@ -167,7 +152,11 @@ class _ComicReadPageState extends ConsumerState<ComicReadPage>
           fileName: fileName,
         );
       } else {
-        final bytes = await _fetchOnlineImageBytes(imagePath);
+        final bytes = await loadComicImageBytes(
+          image,
+          isLocal: false,
+          apiClient: ref.read(apiClientManagerProvider),
+        );
         saved = await PublicStorageService.saveBytes(
           subDir: PublicStorageService.dirComic,
           fileName: fileName,

@@ -1,8 +1,12 @@
 package ai_repo
 
 import (
+	"database/sql"
+	"strings"
+
 	"github.com/google/uuid"
 
+	"monarch/internal/dbutil"
 	"monarch/internal/service/db"
 )
 
@@ -52,20 +56,26 @@ func IgnoreDuplicates(ids []uuid.UUID) (int64, error) {
 	ctx, cancel := db.GetDefaultCtx()
 	defer cancel()
 
-	values := make([]string, 0, len(ids))
-	args := make([]any, 0, len(ids))
-	for _, id := range ids {
-		values = append(values, "(?)")
-		args = append(args, id)
-	}
-	res, err := db.Exec(ctx,
-		`INSERT INTO duplicate_ignores (media_id) VALUES `+joinValues(values)+
-			` ON CONFLICT (media_id) DO NOTHING`, args...)
-	if err != nil {
-		return 0, err
-	}
-	n, _ := res.RowsAffected()
-	return n, nil
+	var total int64
+	err := db.Tx(ctx, func(tx *sql.Tx) error {
+		for start := 0; start < len(ids); start += insertChunk {
+			chunk := ids[start:min(start+insertChunk, len(ids))]
+			values := make([]string, len(chunk))
+			for i := range values {
+				values[i] = "(?)"
+			}
+			res, err := tx.ExecContext(ctx,
+				`INSERT INTO duplicate_ignores (media_id) VALUES `+strings.Join(values, ", ")+
+					` ON CONFLICT (media_id) DO NOTHING`, dbutil.Args(chunk)...)
+			if err != nil {
+				return err
+			}
+			n, _ := res.RowsAffected()
+			total += n
+		}
+		return nil
+	})
+	return total, err
 }
 
 // UnignoreDuplicates 取消"非重复"标记，返回恢复条数。
@@ -76,12 +86,20 @@ func UnignoreDuplicates(ids []uuid.UUID) (int64, error) {
 	ctx, cancel := db.GetDefaultCtx()
 	defer cancel()
 
-	res, err := db.Exec(ctx,
-		`DELETE FROM duplicate_ignores WHERE media_id IN (`+placeholders(len(ids))+`)`,
-		uuidArgs(ids)...)
-	if err != nil {
-		return 0, err
-	}
-	n, _ := res.RowsAffected()
-	return n, nil
+	var total int64
+	err := db.Tx(ctx, func(tx *sql.Tx) error {
+		for start := 0; start < len(ids); start += insertChunk {
+			chunk := ids[start:min(start+insertChunk, len(ids))]
+			res, err := tx.ExecContext(ctx,
+				`DELETE FROM duplicate_ignores WHERE media_id IN (`+dbutil.Placeholders(len(chunk))+`)`,
+				dbutil.Args(chunk)...)
+			if err != nil {
+				return err
+			}
+			n, _ := res.RowsAffected()
+			total += n
+		}
+		return nil
+	})
+	return total, err
 }

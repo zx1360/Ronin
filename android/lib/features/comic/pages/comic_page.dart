@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:torrid/core/modals/confirm_modal.dart';
+import 'package:torrid/core/modals/snack_bar.dart';
 import 'package:torrid/core/widgets/async_value_widget/async_value_widget.dart';
+import 'package:torrid/features/comic/models/comic_info.dart';
 import 'package:torrid/features/comic/pages/comic_download_tasks_page.dart';
 import 'package:torrid/features/comic/pages/comic_detail.dart';
 import 'package:torrid/features/comic/providers/download_task_provider.dart';
@@ -8,8 +11,6 @@ import 'package:torrid/features/comic/providers/notifier_provider.dart';
 import 'package:torrid/features/comic/providers/online_status_provider.dart';
 import 'package:torrid/features/comic/providers/status_provider.dart';
 import 'package:torrid/features/comic/widgets/overview_page/comic_item.dart';
-import 'package:torrid/core/modals/choice_modal.dart';
-import 'package:torrid/core/widgets/progress_indicator/progress_indicator.dart';
 
 class ComicPage extends ConsumerStatefulWidget {
   const ComicPage({super.key});
@@ -25,36 +26,18 @@ class _ComicPageState extends ConsumerState<ComicPage> {
 
   Future<void> initInfos() async {
     if (isInProgress) return;
-    final option = await showOptionsDialog(
+    final confirmed = await showConfirmDialog(
       context: context,
-      title: "初始化漫画文件元数据.",
-      content: "初始化方式:",
-      options: [
-        DialogOption(
-          text: "全部重新初始化",
-          textColor: Colors.red[300],
-          onPressed: () async {
-            await ref.read(comicServiceProvider.notifier).refreshInfosAll();
-          },
-        ),
-        DialogOption(
-          text: "仅变动更新",
-          onPressed: () async {
-            await ref.read(comicServiceProvider.notifier).refreshInfosAll();
-          },
-        ),
-      ],
+      title: '重新扫描本地漫画',
+      content: '重新扫描本地漫画目录并刷新元数据？',
+      confirmText: '开始扫描',
     );
-    if (option == null || !mounted || isInProgress) return;
+    if (!confirmed || !mounted || isInProgress) return;
     setState(() => isInProgress = true);
     try {
-      await option.onPressed();
+      await ref.read(comicServiceProvider.notifier).refreshInfosAll();
     } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('扫描本地漫画失败：$error')));
-      }
+      if (mounted) displaySnackBar(context, '扫描本地漫画失败：$error');
     } finally {
       if (mounted) setState(() => isInProgress = false);
     }
@@ -67,17 +50,12 @@ class _ComicPageState extends ConsumerState<ComicPage> {
           .read(comicServiceProvider.notifier)
           .syncWithServer();
       if (!mounted) return;
-
-      final message = result.hasLocalComics ? result.message : '本地没有已下载的漫画';
-      ScaffoldMessenger.of(
+      displaySnackBar(
         context,
-      ).showSnackBar(SnackBar(content: Text(message)));
+        result.hasLocalComics ? result.message : '本地没有已下载的漫画',
+      );
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('同步失败: $e')));
-      }
+      if (mounted) displaySnackBar(context, '同步失败: $e');
     }
   }
 
@@ -199,186 +177,112 @@ class _ComicPageState extends ConsumerState<ComicPage> {
         ],
       ),
       body: isInProgress
-          ? ProgressIndicatorWidget()
+          ? const Center(child: CircularProgressIndicator())
           : SingleChildScrollView(
               child: Column(
                 children: [
                   if (comicInfos.isEmpty)
-                    const Center(
-                      child: Text('未找到任何漫画', style: TextStyle(fontSize: 18)),
-                    ),
-                  if (comicInfos.isNotEmpty) ...[
-                    // 本地漫画标题
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 12,
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 24),
+                      child: Center(
+                        child: Text('未找到任何漫画', style: TextStyle(fontSize: 18)),
                       ),
-                      margin: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 4,
-                      ),
-                      width: double.infinity,
-                      decoration: BoxDecoration(
-                        color: Colors.grey[50],
-                        border: BoxBorder.fromLTRB(
-                          bottom: BorderSide(
-                            color: Colors.grey[200]!,
-                            width: 1,
-                          ),
+                    )
+                  else ...[
+                    _buildSectionHeader('本地漫画'),
+                    _buildComicGrid(comicInfos, isLocal: true),
+                  ],
+                  _buildSectionHeader(
+                    '在线漫画',
+                    trailing: TextButton(
+                      onPressed: () {
+                        setState(() => isOnlineComicsLoaded = true);
+                        ref.invalidate(comicsOnlineProvider);
+                      },
+                      style: TextButton.styleFrom(
+                        minimumSize: const Size(80, 32),
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        backgroundColor: Colors.blue[50],
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(4),
                         ),
                       ),
                       child: const Text(
-                        "本地漫画",
+                        '加载',
                         style: TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w500,
-                          color: Color(0xFF333333),
+                          color: Color(0xFF0066CC),
+                          fontSize: 14,
                         ),
                       ),
-                    ),
-                    // 本地漫画网格：按 isPublic 过滤，与在线漫画一致
-                    Builder(
-                      builder: (context) {
-                        final filteredLocal = _showAllComics
-                            ? comicInfos
-                            : comicInfos
-                                  .where((c) => c.isPublic ?? true)
-                                  .toList();
-                        return GridView.builder(
-                          shrinkWrap: true,
-                          physics: const NeverScrollableScrollPhysics(),
-                          padding: const EdgeInsets.all(10),
-                          gridDelegate:
-                              const SliverGridDelegateWithFixedCrossAxisCount(
-                                crossAxisCount: 3,
-                                childAspectRatio: 1,
-                                crossAxisSpacing: 6,
-                                mainAxisSpacing: 6,
-                              ),
-                          itemCount: filteredLocal.length,
-                          itemBuilder: (context, index) {
-                            final comic = filteredLocal[index];
-                            return GestureDetector(
-                              onTap: () {
-                                Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                    builder: (context) => ComicDetailPage(
-                                      comicInfo: comic,
-                                      isLocal: true,
-                                    ),
-                                  ),
-                                );
-                              },
-                              child: ComicItem(comicInfo: comic, isLocal: true),
-                            );
-                          },
-                        );
-                      },
-                    ),
-                  ],
-                  // 在线漫画相关
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 12,
-                    ),
-                    margin: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
-                    ),
-                    width: double.infinity,
-                    decoration: BoxDecoration(
-                      color: Colors.grey[50],
-                      border: BoxBorder.fromLTRB(
-                        bottom: BorderSide(color: Colors.grey[200]!, width: 1),
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        const Text(
-                          "在线漫画",
-                          style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w500,
-                            color: Color(0xFF333333),
-                          ),
-                        ),
-                        // 加载在线漫画按钮
-                        TextButton(
-                          onPressed: () {
-                            setState(() {
-                              isOnlineComicsLoaded = true;
-                            });
-                            ref.invalidate(comicsOnlineProvider);
-                          },
-                          style: TextButton.styleFrom(
-                            minimumSize: const Size(80, 32),
-                            padding: const EdgeInsets.symmetric(horizontal: 12),
-                            backgroundColor: Colors.blue[50],
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(4),
-                            ),
-                          ),
-                          child: const Text(
-                            "加载",
-                            style: TextStyle(
-                              color: Color(0xFF0066CC),
-                              fontSize: 14,
-                            ),
-                          ),
-                        ),
-                      ],
                     ),
                   ),
-                  // 在线漫画列表
                   if (isOnlineComicsLoaded && onlineComicsAsync != null)
                     AsyncValueWidget(
                       asyncValue: onlineComicsAsync,
-                      dataBuilder: (comics) {
-                        final filtered = _showAllComics
-                            ? comics
-                            : comics.where((c) => c.isPublic ?? true).toList();
-                        return GridView.builder(
-                          shrinkWrap: true,
-                          physics: const NeverScrollableScrollPhysics(),
-                          padding: const EdgeInsets.all(10),
-                          gridDelegate:
-                              const SliverGridDelegateWithFixedCrossAxisCount(
-                                crossAxisCount: 3,
-                                childAspectRatio: 1,
-                                crossAxisSpacing: 6,
-                                mainAxisSpacing: 6,
-                              ),
-                          itemCount: filtered.length,
-                          itemBuilder: (context, index) {
-                            final comic = filtered[index];
-                            return GestureDetector(
-                              onTap: () {
-                                Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                    builder: (context) => ComicDetailPage(
-                                      comicInfo: comic,
-                                      isLocal: false,
-                                    ),
-                                  ),
-                                );
-                              },
-                              child: ComicItem(
-                                comicInfo: comic,
-                                isLocal: false,
-                              ),
-                            );
-                          },
-                        );
-                      },
+                      dataBuilder: (comics) =>
+                          _buildComicGrid(comics, isLocal: false),
                     ),
                 ],
               ),
             ),
+    );
+  }
+
+  Widget _buildSectionHeader(String title, {Widget? trailing}) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: Colors.grey[50],
+        border: BoxBorder.fromLTRB(
+          bottom: BorderSide(color: Colors.grey[200]!, width: 1),
+        ),
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(
+            title,
+            style: const TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w500,
+              color: Color(0xFF333333),
+            ),
+          ),
+          if (trailing != null) trailing,
+        ],
+      ),
+    );
+  }
+
+  Widget _buildComicGrid(List<ComicInfo> comics, {required bool isLocal}) {
+    final filtered = _showAllComics
+        ? comics
+        : comics.where((c) => c.isPublic ?? true).toList();
+    return GridView.builder(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      padding: const EdgeInsets.all(10),
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 3,
+        childAspectRatio: 1,
+        crossAxisSpacing: 6,
+        mainAxisSpacing: 6,
+      ),
+      itemCount: filtered.length,
+      itemBuilder: (context, index) {
+        final comic = filtered[index];
+        return GestureDetector(
+          onTap: () => Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => ComicDetailPage(comicInfo: comic, isLocal: isLocal),
+            ),
+          ),
+          child: ComicItem(comicInfo: comic, isLocal: isLocal),
+        );
+      },
     );
   }
 }

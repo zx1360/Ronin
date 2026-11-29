@@ -1,7 +1,6 @@
-import 'dart:io';
 import 'dart:math';
-import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image/image.dart' as img;
@@ -67,6 +66,8 @@ class _ComicScrollPageState extends ConsumerState<ComicScrollPage>
 
   /// 用于存储每一张图片在列表中的累计高度，方便快速计算滚动位置
   final List<double> _imageOffsets = [];
+  List<Map<String, dynamic>>? _offsetsImages;
+  double? _offsetsMaxWidth;
 
   @override
   void initState() {
@@ -83,9 +84,17 @@ class _ComicScrollPageState extends ConsumerState<ComicScrollPage>
     super.dispose();
   }
 
-  /// 计算所有图片的高度和累计偏移量
-  void _calculateImageOffsets() {
-    final maxWidth = MediaQuery.of(context).size.width;
+  /// 计算所有图片的高度和累计偏移量（仅在图片列表或视口宽度变化时重算）
+  void _calculateImageOffsets({bool force = false}) {
+    final maxWidth = MediaQuery.sizeOf(context).width;
+    if (!force &&
+        identical(_offsetsImages, images) &&
+        _offsetsMaxWidth == maxWidth &&
+        _imageOffsets.length == images.length + 1) {
+      return;
+    }
+    _offsetsImages = images;
+    _offsetsMaxWidth = maxWidth;
     _imageOffsets
       ..clear()
       ..addAll(computeImageOffsets(images, maxWidth));
@@ -274,73 +283,28 @@ class _ComicScrollPageState extends ConsumerState<ComicScrollPage>
     return (startIndex: startIndex, endIndex: endIndex);
   }
 
-  Future<Uint8List> _loadImageBytes(Map<String, dynamic> image) async {
-    final rawPath = image['path']?.toString() ?? '';
-    if (rawPath.isEmpty) {
-      throw Exception('图片路径为空');
-    }
-
-    if (widget.isLocal) {
-      final file = File(rawPath);
-      if (!await file.exists()) {
-        throw Exception('本地图片不存在: $rawPath');
-      }
-      return file.readAsBytes();
-    }
-
-    final normalizedPath = rawPath.startsWith('/')
-        ? rawPath.substring(1)
-        : rawPath;
-    final response = await ref
-        .read(apiClientManagerProvider)
-        .getBinary('/static/$normalizedPath');
-    if (response.statusCode != 200 || response.data == null) {
-      throw Exception('在线图片下载失败: $rawPath');
-    }
-    return response.data!;
-  }
-
-  Uint8List _mergeSegmentsToPng(List<img.Image> segments) {
-    if (segments.isEmpty) {
-      throw Exception('没有可合并的图片内容');
-    }
-
-    final targetWidth = segments.first.width;
-    final normalized = <img.Image>[];
-    int totalHeight = 0;
-
-    for (final segment in segments) {
-      final normalizedSegment = segment.width == targetWidth
-          ? segment
-          : img.copyResize(segment, width: targetWidth);
-      normalized.add(normalizedSegment);
-      totalHeight += normalizedSegment.height;
-    }
-
-    final merged = img.Image(width: targetWidth, height: totalHeight);
-    int currentY = 0;
-    for (final segment in normalized) {
-      img.compositeImage(merged, segment, dstX: 0, dstY: currentY);
-      currentY += segment.height;
-    }
-
-    return Uint8List.fromList(img.encodePng(merged));
-  }
+  Future<Uint8List> _loadImageBytes(Map<String, dynamic> image) =>
+      loadComicImageBytes(
+        image,
+        isLocal: widget.isLocal,
+        apiClient: ref.read(apiClientManagerProvider),
+      );
 
   Future<Uint8List> _buildMergedBytesForWholeImages({
     required int startIndex,
     required int endIndex,
   }) async {
-    final segments = <img.Image>[];
+    final inputs = <_MergeSegmentInput>[];
     for (int i = startIndex; i <= endIndex; i++) {
       final bytes = await _loadImageBytes(images[i]);
-      final decoded = img.decodeImage(bytes);
-      if (decoded == null) {
-        throw Exception('图片解码失败: ${images[i]['path']}');
-      }
-      segments.add(decoded);
+      inputs.add(
+        _MergeSegmentInput(
+          bytes: bytes,
+          label: images[i]['path']?.toString() ?? '#$i',
+        ),
+      );
     }
-    return _mergeSegmentsToPng(segments);
+    return compute(_mergeImagesInIsolate, inputs);
   }
 
   List<_CropSegment> _collectCropSegments({
@@ -377,7 +341,7 @@ class _ComicScrollPageState extends ConsumerState<ComicScrollPage>
     required double startOffset,
     required double endOffset,
   }) async {
-    final maxWidth = MediaQuery.of(context).size.width;
+    final maxWidth = MediaQuery.sizeOf(context).width;
     final segments = _collectCropSegments(
       startOffset: startOffset,
       endOffset: endOffset,
@@ -386,46 +350,26 @@ class _ComicScrollPageState extends ConsumerState<ComicScrollPage>
       throw Exception('选区内没有有效图片内容');
     }
 
-    final croppedImages = <img.Image>[];
+    final inputs = <_MergeSegmentInput>[];
     for (final segment in segments) {
       final imageMeta = images[segment.imageIndex];
-      final bytes = await _loadImageBytes(imageMeta);
-      final decoded = img.decodeImage(bytes);
-      if (decoded == null) {
-        throw Exception('图片解码失败: ${imageMeta['path']}');
-      }
-
       final displayHeight = computeImageHeight(imageMeta, maxWidth);
       if (displayHeight <= 0) continue;
-
-      final ratio = decoded.height / displayHeight;
-      final topPx = (segment.displayTop * ratio)
-          .round()
-          .clamp(0, decoded.height - 1)
-          .toInt();
-      final bottomPx = (segment.displayBottom * ratio)
-          .round()
-          .clamp(topPx + 1, decoded.height)
-          .toInt();
-
-      final cropHeight = bottomPx - topPx;
-      if (cropHeight <= 0) continue;
-
-      final cropped = img.copyCrop(
-        decoded,
-        x: 0,
-        y: topPx,
-        width: decoded.width,
-        height: cropHeight,
+      final bytes = await _loadImageBytes(imageMeta);
+      inputs.add(
+        _MergeSegmentInput(
+          bytes: bytes,
+          label: imageMeta['path']?.toString() ?? '#${segment.imageIndex}',
+          displayHeight: displayHeight,
+          displayTop: segment.displayTop,
+          displayBottom: segment.displayBottom,
+        ),
       );
-      croppedImages.add(cropped);
     }
-
-    if (croppedImages.isEmpty) {
+    if (inputs.isEmpty) {
       throw Exception('选区裁剪后没有有效内容');
     }
-
-    return _mergeSegmentsToPng(croppedImages);
+    return compute(_mergeImagesInIsolate, inputs);
   }
 
   // 图片保存(连带上下的完整保存)
@@ -607,13 +551,13 @@ class _ComicScrollPageState extends ConsumerState<ComicScrollPage>
 
   /// 根据图片索引获取其在列表中的滚动偏移量
   double _getImageOffsetByIndex(int index) {
-    if (index < 0 || index >= images.length) return 0.0;
+    if (index < 0 || index >= images.length || _imageOffsets.length <= index) {
+      return 0.0;
+    }
     final targetOffset = _imageOffsets[index];
-    final screenHeight = MediaQuery.of(context).size.height;
-    final lastImageBottomOffset = _imageOffsets.last;
-    return targetOffset + screenHeight > lastImageBottomOffset
-        ? lastImageBottomOffset - screenHeight
-        : targetOffset;
+    final screenHeight = MediaQuery.sizeOf(context).height;
+    final maxOffset = max(0.0, _imageOffsets.last - screenHeight);
+    return targetOffset.clamp(0.0, maxOffset).toDouble();
   }
 
   /// Slider 拖动事件处理
@@ -650,7 +594,7 @@ class _ComicScrollPageState extends ConsumerState<ComicScrollPage>
       _viewerInteracting = false;
       _activePointerCount = 0;
     });
-    _calculateImageOffsets();
+    _calculateImageOffsets(force: true);
     if (_scrollController.hasClients) _scrollController.jumpTo(0.0);
     _recordChapter();
   }
@@ -791,4 +735,76 @@ class _CropSegment {
     required this.displayTop,
     required this.displayBottom,
   });
+}
+
+class _MergeSegmentInput {
+  final Uint8List bytes;
+  final String label;
+  final double? displayHeight;
+  final double? displayTop;
+  final double? displayBottom;
+
+  const _MergeSegmentInput({
+    required this.bytes,
+    required this.label,
+    this.displayHeight,
+    this.displayTop,
+    this.displayBottom,
+  });
+}
+
+Uint8List _mergeImagesInIsolate(List<_MergeSegmentInput> inputs) {
+  final segments = <img.Image>[];
+  for (final input in inputs) {
+    final decoded = img.decodeImage(input.bytes);
+    if (decoded == null) {
+      throw Exception('图片解码失败: ${input.label}');
+    }
+    if (input.displayHeight != null &&
+        input.displayTop != null &&
+        input.displayBottom != null) {
+      final ratio = decoded.height / input.displayHeight!;
+      final topPx = (input.displayTop! * ratio)
+          .round()
+          .clamp(0, decoded.height - 1)
+          .toInt();
+      final bottomPx = (input.displayBottom! * ratio)
+          .round()
+          .clamp(topPx + 1, decoded.height)
+          .toInt();
+      final cropHeight = bottomPx - topPx;
+      if (cropHeight <= 0) continue;
+      segments.add(
+        img.copyCrop(
+          decoded,
+          x: 0,
+          y: topPx,
+          width: decoded.width,
+          height: cropHeight,
+        ),
+      );
+    } else {
+      segments.add(decoded);
+    }
+  }
+  if (segments.isEmpty) {
+    throw Exception('没有可合并的图片内容');
+  }
+  final targetWidth = segments.first.width;
+  final normalized = <img.Image>[];
+  var totalHeight = 0;
+  for (final segment in segments) {
+    final resized = segment.width == targetWidth
+        ? segment
+        : img.copyResize(segment, width: targetWidth);
+    normalized.add(resized);
+    totalHeight += resized.height;
+  }
+  final merged = img.Image(width: targetWidth, height: totalHeight);
+  var currentY = 0;
+  for (final segment in normalized) {
+    img.compositeImage(merged, segment, dstX: 0, dstY: currentY);
+    currentY += segment.height;
+  }
+  return Uint8List.fromList(img.encodePng(merged));
 }

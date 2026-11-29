@@ -4,9 +4,9 @@ import 'dart:isolate';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
-import 'package:uuid/uuid.dart';
 import 'package:torrid/core/services/debug/logging_service.dart';
 import 'package:torrid/core/services/network/api_client.dart';
+import 'package:torrid/core/utils/util.dart';
 import 'package:torrid/features/gallery/models/media_asset.dart';
 import 'package:torrid/features/gallery/providers/gallery_providers.dart';
 import 'package:torrid/features/gallery/services/gallery_database_service.dart';
@@ -204,16 +204,12 @@ class GallerySyncService extends _$GallerySyncService {
 
       AppLogger().info('Gallery 下载完成: ${assets.length} 个文件');
       return true;
-    } on DioException catch (e) {
-      final errorMsg = e.type == DioExceptionType.cancel
+    } catch (e) {
+      final errorMsg = ApiClient.isCancelError(e)
           ? '下载已取消'
-          : '网络错误: ${e.message}';
+          : ApiClient.mapError(e).message;
       state = SyncProgress(status: SyncStatus.error, error: errorMsg);
       AppLogger().error('Gallery 下载失败: $errorMsg');
-      return false;
-    } catch (e) {
-      state = SyncProgress(status: SyncStatus.error, error: e.toString());
-      AppLogger().error('Gallery 下载失败: $e');
       return false;
     } finally {
       if (confirmedWrites) buffer.unlock();
@@ -264,7 +260,6 @@ class GallerySyncService extends _$GallerySyncService {
     }
 
     final keepAlive = ref.keepAlive();
-    _cancelToken = CancelToken();
     final db = ref.read(galleryDatabaseProvider);
     final storage = ref.read(galleryStorageProvider);
     final buffer = ref.read(galleryWriteBufferProvider);
@@ -284,14 +279,20 @@ class GallerySyncService extends _$GallerySyncService {
       final saved = operations
           .where((op) => op.kind == 'processed')
           .firstOrNull;
-      final processedAssets = saved == null
-          ? await db.getProcessedAssets()
-          : [
-              for (final id in (saved.body['media_ids'] as List).cast<String>())
-                if (await db.getMediaAssetById(id) case final asset?) asset,
-            ];
-      if (saved != null &&
-          processedAssets.length != (saved.body['media_ids'] as List).length) {
+      final savedIds = saved == null
+          ? null
+          : (saved.body['media_ids'] as List).cast<String>();
+      final List<MediaAsset> processedAssets;
+      if (savedIds == null) {
+        processedAssets = await db.getProcessedAssets();
+      } else {
+        final byId = await db.getMediaAssetsByIds(savedIds);
+        processedAssets = [
+          for (final id in savedIds)
+            if (byId[id] case final asset?) asset,
+        ];
+      }
+      if (savedIds != null && processedAssets.length != savedIds.length) {
         throw StateError('本地待回传批次不完整，已保留操作记录');
       }
       if (processedAssets.isEmpty) {
@@ -315,7 +316,7 @@ class GallerySyncService extends _$GallerySyncService {
           await db.recordOperation('processed', {
             'media_ids': mediaIds,
             'mark_processed': true,
-            'request_id': const Uuid().v4(),
+            'request_id': generateId(),
           });
       await api.sendOperation(completion);
 
@@ -335,31 +336,15 @@ class GallerySyncService extends _$GallerySyncService {
 
       AppLogger().info('Gallery 标记已处理: ${mediaIds.length} 条记录');
       return true;
-    } on ApiException catch (e) {
-      state = SyncProgress(status: SyncStatus.error, error: e.message);
-      AppLogger().error('Gallery 标记已处理失败: ${e.message}');
-      return false;
-    } on DioException catch (e) {
-      final errorMsg = e.type == DioExceptionType.cancel
-          ? '操作已取消'
-          : '网络错误: ${e.message}';
+    } catch (e) {
+      final errorMsg = ApiClient.mapError(e).message;
       state = SyncProgress(status: SyncStatus.error, error: errorMsg);
       AppLogger().error('Gallery 标记已处理失败: $errorMsg');
       return false;
-    } catch (e) {
-      state = SyncProgress(status: SyncStatus.error, error: e.toString());
-      AppLogger().error('Gallery 标记已处理失败: $e');
-      return false;
     } finally {
       if (confirmedWrites) buffer.unlock();
-      _cancelToken = null;
       keepAlive.close();
     }
-  }
-
-  /// 重置状态
-  void resetStatus() {
-    state = const SyncProgress();
   }
 
   /// 后台删除已处理媒体的本地缩略图和预览图
@@ -426,12 +411,12 @@ Future<void> _deleteFilesInIsolate(
     } catch (_) {}
   }
 
-  // 清理空目录
-  if (thumbResolvedPaths.isNotEmpty) {
+  // 清理空目录（同时覆盖仅删除预览图的情况）
+  final samplePath =
+      thumbResolvedPaths.firstOrNull ?? previewResolvedPaths.firstOrNull;
+  if (samplePath != null) {
     try {
-      final firstPath = thumbResolvedPaths.first;
-      // 向上找到 gallery 根目录
-      final parts = firstPath.split(Platform.pathSeparator);
+      final parts = samplePath.split(Platform.pathSeparator);
       final galleryIdx = parts.indexWhere((p) => p == 'gallery');
       if (galleryIdx >= 0) {
         final galleryRoot = parts

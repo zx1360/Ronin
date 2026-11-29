@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:torrid/app/theme/theme_book.dart';
 import 'package:torrid/core/constants/spacing.dart';
+import 'package:torrid/core/modals/confirm_modal.dart';
 import 'package:torrid/providers/storage/cache_provider.dart';
 
 class ProfileStorage extends ConsumerWidget {
@@ -142,29 +143,15 @@ class ProfileStorage extends ConsumerWidget {
   }
 
   Future<void> _confirmClearAll(BuildContext context, WidgetRef ref) async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showConfirmDialog(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('清理所有缓存'),
-        content: const Text(
+      title: '清理所有缓存',
+      content:
           '仅清理网络图片和过期临时文件，保留近 24 小时的分享文件。随笔、打卡、草稿、个性化图片及离线下载均不会删除。',
-        ),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('取消'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(context, true),
-            style: ElevatedButton.styleFrom(backgroundColor: AppTheme.error),
-            child: const Text('清理'),
-          ),
-        ],
-      ),
+      confirmText: '清理',
+      danger: true,
     );
-
-    if (confirmed == true) {
+    if (confirmed) {
       await ref.read(cacheManagerProvider.notifier).clearAllCache();
     }
   }
@@ -175,28 +162,13 @@ class ProfileStorage extends ConsumerWidget {
     String cacheName,
     Future<void> Function() onClear,
   ) async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showConfirmDialog(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text('清理$cacheName'),
-        content: Text('确定要清理$cacheName吗？'),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('取消'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('清理'),
-          ),
-        ],
-      ),
+      title: '清理$cacheName',
+      content: '确定要清理$cacheName吗？',
+      confirmText: '清理',
     );
-
-    if (confirmed == true) {
-      await onClear();
-    }
+    if (confirmed) await onClear();
   }
 }
 
@@ -318,10 +290,10 @@ class _CacheOverviewCard extends StatelessWidget {
             minHeight: 8,
             backgroundColor: AppTheme.surfaceContainerHighest,
             valueColor: AlwaysStoppedAnimation<Color>(
-              percentage > 0.8
-                  ? Colors.orange
-                  : percentage > 0.95
+              percentage > 0.95
                   ? Colors.red
+                  : percentage > 0.8
+                  ? Colors.orange
                   : AppTheme.primary,
             ),
           ),

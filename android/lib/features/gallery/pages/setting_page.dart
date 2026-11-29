@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:torrid/core/constants/spacing.dart';
+import 'package:torrid/core/modals/confirm_modal.dart';
+import 'package:torrid/core/modals/snack_bar.dart';
 import 'package:torrid/features/gallery/models/gallery_overview.dart';
 import 'package:torrid/features/gallery/providers/gallery_providers.dart';
 import 'package:torrid/features/gallery/services/gallery_sync_service.dart';
@@ -531,20 +533,42 @@ class _GallerySettingPageState extends ConsumerState<GallerySettingPage> {
             ),
             const SizedBox(height: 4),
 
-            // 日期筛选行
             Row(
               children: [
                 const Text("日期:", style: TextStyle(fontSize: 12)),
                 const SizedBox(width: 8),
-                _buildYearDropdown(filters.year, minYear, maxYear),
+                _buildDateDropdown(
+                  width: 68,
+                  value: filters.year,
+                  emptyLabel: '全部',
+                  values: [
+                    if (filters.year != 0 &&
+                        (filters.year < minYear || filters.year > maxYear))
+                      filters.year,
+                    for (var y = maxYear; y >= minYear; y--) y,
+                  ],
+                  onChanged: (v) => controller.update(year: v),
+                ),
                 const Text("年", style: TextStyle(fontSize: 12)),
                 const SizedBox(width: 4),
                 if (filters.year > 0) ...[
-                  _buildMonthDropdown(filters.month),
+                  _buildDateDropdown(
+                    width: 56,
+                    value: filters.month,
+                    emptyLabel: '不限',
+                    values: List.generate(12, (i) => i + 1),
+                    onChanged: (v) => controller.update(month: v),
+                  ),
                   const Text("月", style: TextStyle(fontSize: 12)),
                   const SizedBox(width: 4),
                   if (filters.month > 0) ...[
-                    _buildDayDropdown(filters.day),
+                    _buildDateDropdown(
+                      width: 56,
+                      value: filters.day,
+                      emptyLabel: '不限',
+                      values: List.generate(31, (i) => i + 1),
+                      onChanged: (v) => controller.update(day: v),
+                    ),
                     const Text("日", style: TextStyle(fontSize: 12)),
                     const SizedBox(width: 4),
                   ],
@@ -573,94 +597,34 @@ class _GallerySettingPageState extends ConsumerState<GallerySettingPage> {
     );
   }
 
-  Widget _buildYearDropdown(int currentYear, int minYear, int maxYear) {
-    final years = [
-      if (currentYear != 0 && (currentYear < minYear || currentYear > maxYear))
-        currentYear,
-      for (var year = maxYear; year >= minYear; year--) year,
-    ];
-
+  Widget _buildDateDropdown({
+    required double width,
+    required int value,
+    required String emptyLabel,
+    required List<int> values,
+    required ValueChanged<int> onChanged,
+  }) {
     return SizedBox(
-      width: 68,
+      width: width,
       child: DropdownButton<int>(
         isExpanded: true,
         isDense: true,
         iconSize: 16,
-        value: currentYear,
+        value: value,
         style: const TextStyle(fontSize: 12, color: Colors.black87),
         items: [
-          const DropdownMenuItem(
+          DropdownMenuItem(
             value: 0,
-            child: Text('全部', style: TextStyle(fontSize: 12)),
+            child: Text(emptyLabel, style: const TextStyle(fontSize: 12)),
           ),
-          ...years.map(
-            (y) => DropdownMenuItem(
-              value: y,
-              child: Text('$y', style: const TextStyle(fontSize: 12)),
+          for (final item in values)
+            DropdownMenuItem(
+              value: item,
+              child: Text('$item', style: const TextStyle(fontSize: 12)),
             ),
-          ),
         ],
         onChanged: (v) {
-          if (v == null) return;
-          ref.read(galleryDownloadFiltersProvider.notifier).update(year: v);
-        },
-      ),
-    );
-  }
-
-  Widget _buildMonthDropdown(int currentMonth) {
-    return SizedBox(
-      width: 56,
-      child: DropdownButton<int>(
-        isExpanded: true,
-        isDense: true,
-        iconSize: 16,
-        value: currentMonth,
-        style: const TextStyle(fontSize: 12, color: Colors.black87),
-        items: [
-          const DropdownMenuItem(
-            value: 0,
-            child: Text('不限', style: TextStyle(fontSize: 12)),
-          ),
-          ...List.generate(12, (i) => i + 1).map(
-            (m) => DropdownMenuItem(
-              value: m,
-              child: Text('$m', style: const TextStyle(fontSize: 12)),
-            ),
-          ),
-        ],
-        onChanged: (v) {
-          if (v == null) return;
-          ref.read(galleryDownloadFiltersProvider.notifier).update(month: v);
-        },
-      ),
-    );
-  }
-
-  Widget _buildDayDropdown(int currentDay) {
-    return SizedBox(
-      width: 56,
-      child: DropdownButton<int>(
-        isExpanded: true,
-        isDense: true,
-        iconSize: 16,
-        value: currentDay,
-        style: const TextStyle(fontSize: 12, color: Colors.black87),
-        items: [
-          const DropdownMenuItem(
-            value: 0,
-            child: Text('不限', style: TextStyle(fontSize: 12)),
-          ),
-          ...List.generate(31, (i) => i + 1).map(
-            (d) => DropdownMenuItem(
-              value: d,
-              child: Text('$d', style: const TextStyle(fontSize: 12)),
-            ),
-          ),
-        ],
-        onChanged: (v) {
-          if (v == null) return;
-          ref.read(galleryDownloadFiltersProvider.notifier).update(day: v);
+          if (v != null) onChanged(v);
         },
       ),
     );
@@ -769,33 +733,20 @@ class _GallerySettingPageState extends ConsumerState<GallerySettingPage> {
     );
   }
 
-  /// 刷新文件存储统计
   Future<void> _handleRefreshStorageStats() async {
     try {
       final stats = await ref.refresh(galleryStorageStatsProvider.future);
-
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              '统计已刷新: '
-              '${stats.fileCount} 个文件, '
-              '${stats.formattedSize}',
-            ),
-            duration: const Duration(seconds: 2),
-          ),
+        displaySnackBar(
+          context,
+          '统计已刷新: ${stats.fileCount} 个文件, ${stats.formattedSize}',
         );
       }
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('刷新失败: $e'), backgroundColor: Colors.red),
-        );
-      }
+      if (mounted) displaySnackBar(context, '刷新失败: $e');
     }
   }
 
-  /// 处理下载
   Future<void> _handleDownload() async {
     final limit = int.tryParse(_downloadLimitController.text) ?? 200;
     await ref
@@ -803,15 +754,14 @@ class _GallerySettingPageState extends ConsumerState<GallerySettingPage> {
         .downloadBatch(limit: limit);
   }
 
-  /// 处理"标记已处理并清理本地缓存"
   Future<void> _handleMarkProcessed() async {
-    final confirmed = await _showConfirmDialog(
+    final confirmed = await showConfirmDialog(
+      context: context,
       title: '标记已处理',
       content:
           '将把队列前段（含当前浏览位置与最后操作位置）的媒体在服务端标记为已处理，'
           '并从本地缓存删除其记录与缩略图/预览图，确定继续？',
     );
-
     if (confirmed && mounted) {
       await ref
           .read(gallerySyncServiceProvider.notifier)
@@ -819,14 +769,13 @@ class _GallerySettingPageState extends ConsumerState<GallerySettingPage> {
     }
   }
 
-  /// 处理清空数据库
   Future<void> _handleClearDatabase() async {
-    final confirmed = await _showConfirmDialog(
+    final confirmed = await showConfirmDialog(
+      context: context,
       title: '清空数据库',
       content: '确定要清空所有数据库记录吗？此操作不可恢复！',
-      isDangerous: true,
+      danger: true,
     );
-
     if (confirmed && mounted) {
       await _clearLocal(
         ref.read(galleryLocalDataControllerProvider.notifier).clearDatabase,
@@ -834,14 +783,13 @@ class _GallerySettingPageState extends ConsumerState<GallerySettingPage> {
     }
   }
 
-  /// 处理清空文件
   Future<void> _handleClearFiles() async {
-    final confirmed = await _showConfirmDialog(
+    final confirmed = await showConfirmDialog(
+      context: context,
       title: '清空文件夹',
       content: '确定要清空所有媒体文件吗？此操作不可恢复！',
-      isDangerous: true,
+      danger: true,
     );
-
     if (confirmed && mounted) {
       await _clearLocal(
         ref.read(galleryLocalDataControllerProvider.notifier).clearFiles,
@@ -849,14 +797,13 @@ class _GallerySettingPageState extends ConsumerState<GallerySettingPage> {
     }
   }
 
-  /// 处理清空所有数据
   Future<void> _handleClearAll() async {
-    final confirmed = await _showConfirmDialog(
+    final confirmed = await showConfirmDialog(
+      context: context,
       title: '清空所有数据',
       content: '确定要清空数据库和所有文件吗？此操作不可恢复！',
-      isDangerous: true,
+      danger: true,
     );
-
     if (confirmed && mounted) {
       await _clearLocal(
         ref.read(galleryLocalDataControllerProvider.notifier).clearAll,
@@ -871,40 +818,7 @@ class _GallerySettingPageState extends ConsumerState<GallerySettingPage> {
     } catch (error) {
       message = '清理失败：$error';
     }
-    if (mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(message)));
-    }
-  }
-
-  /// 显示确认对话框
-  Future<bool> _showConfirmDialog({
-    required String title,
-    required String content,
-    bool isDangerous = false,
-  }) async {
-    return await showDialog<bool>(
-          context: context,
-          builder: (context) => AlertDialog(
-            title: Text(title),
-            content: Text(content),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context, false),
-                child: const Text('取消'),
-              ),
-              ElevatedButton(
-                style: isDangerous
-                    ? ElevatedButton.styleFrom(backgroundColor: Colors.red)
-                    : null,
-                onPressed: () => Navigator.pop(context, true),
-                child: const Text('确定'),
-              ),
-            ],
-          ),
-        ) ??
-        false;
+    if (mounted) displaySnackBar(context, message);
   }
 }
 

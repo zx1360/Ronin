@@ -10,6 +10,7 @@ import (
 
 	"monarch/internal/config"
 	"monarch/internal/model"
+	"monarch/internal/service/ai"
 )
 
 // Status 处理 GET /API/ai/status
@@ -51,7 +52,7 @@ func StartModel(c *gin.Context) {
 	defer cancel()
 
 	switch capability {
-	case model.CapVLM:
+	case model.CapVLM, model.CapCleanup:
 		if err := e.OllamaProvider().EnsureReady(ctx, e.ResolveVLMModel()); err != nil {
 			fail(c, err)
 			return
@@ -73,7 +74,6 @@ func StartModel(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"started": true, "capability": capability})
 }
 
-// StopModel 处理 POST /API/ai/process/:capability/stop：立即释放进程/模型内存。
 func StopModel(c *gin.Context) {
 	e := engine(c)
 	if e == nil {
@@ -82,7 +82,7 @@ func StopModel(c *gin.Context) {
 	capability := c.Param("capability")
 
 	switch capability {
-	case model.CapVLM:
+	case model.CapVLM, model.CapCleanup:
 		e.OllamaProvider().StopServer()
 	case model.CapPHash:
 		c.JSON(http.StatusOK, gin.H{"stopped": true, "message": "pHash 无常驻进程"})
@@ -112,17 +112,26 @@ func RebuildIndex(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"vectors": e.Index().VectorCount()})
 }
 
-// ListCapabilities 处理 GET /API/ai/capabilities
-//
-// 能力的名称、输入档位、执行者与执行者候选全部由服务端下发：消费端只渲染列表，
-// 消费端按服务端契约展示能力与模型，旧结果须显式重生成。
+func settingsPayload(e *ai.Engine) gin.H {
+	cfg := e.Config()
+	return gin.H{
+		"idle_timeout_seconds": int(cfg.IdleTimeout.Seconds()),
+		"job_timeout_seconds":  int(cfg.JobTimeout.Seconds()),
+		"batch_size":           cfg.BatchSize,
+		"max_attempts":         cfg.MaxAttempts,
+		"device":               cfg.Device,
+		"auto_capabilities":    e.AutoCapabilities(),
+		"vlm_model":            e.VLMModel(),
+		"config_path":          e.ConfigPath(),
+	}
+}
+
 func ListCapabilities(c *gin.Context) {
 	e := engine(c)
 	if e == nil || !schemaGuard(c) {
 		return
 	}
 	specs := e.CapabilitySpecs()
-	cfg := e.Config()
 	items := make([]gin.H, 0, len(specs))
 	for _, spec := range specs {
 		items = append(items, gin.H{
@@ -138,17 +147,7 @@ func ListCapabilities(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, gin.H{
 		"capabilities": items,
-		"settings": gin.H{
-			"idle_timeout_seconds": int(cfg.IdleTimeout.Seconds()),
-			"job_timeout_seconds":  int(cfg.JobTimeout.Seconds()),
-			"batch_size":           cfg.BatchSize,
-			"max_attempts":         cfg.MaxAttempts,
-			"workers":              cfg.Workers,
-			"device":               cfg.Device,
-			"auto_capabilities":    e.AutoCapabilities(),
-			"vlm_model":            e.VLMModel(),
-			"config_path":          e.ConfigPath(),
-		},
+		"settings":     settingsPayload(e),
 	})
 }
 
@@ -157,25 +156,11 @@ func GetSettings(c *gin.Context) {
 	if e == nil {
 		return
 	}
-	cfg := e.Config()
-	c.JSON(http.StatusOK, gin.H{
-		"auto_capabilities":    e.AutoCapabilities(),
-		"all_capabilities":     model.AllCapabilities,
-		"vlm_model":            e.VLMModel(),
-		"idle_timeout_seconds": int(cfg.IdleTimeout.Seconds()),
-		"job_timeout_seconds":  int(cfg.JobTimeout.Seconds()),
-		"batch_size":           cfg.BatchSize,
-		"max_attempts":         cfg.MaxAttempts,
-		"workers":              cfg.Workers,
-		"device":               cfg.Device,
-		"config_path":          e.ConfigPath(),
-	})
+	body := settingsPayload(e)
+	body["all_capabilities"] = model.AllCapabilities
+	c.JSON(http.StatusOK, body)
 }
 
-// UpdateSettings 处理 PUT /API/ai/settings
-//
-// 字段全部可选：未传（null）表示不改动。写入 DATA_DIR/ai_config.json 后
-// 立即生效，不必重启进程。
 func UpdateSettings(c *gin.Context) {
 	e := engine(c)
 	if e == nil {
@@ -199,8 +184,6 @@ func UpdateSettings(c *gin.Context) {
 		}
 	}
 	if req.VLMModel != nil && strings.TrimSpace(*req.VLMModel) != "" {
-		// 只接受本机已安装的模型；传空串表示清除选择（下面交给服务端重新自动挑一个）。
-		// 归一化后再落库，避免大小写（:4B / :4b）不一致。
 		normalized, err := e.NormalizeModel(*req.VLMModel)
 		if err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
@@ -210,26 +193,12 @@ func UpdateSettings(c *gin.Context) {
 	}
 
 	if err := e.UpdateRuntime(req); err != nil {
-		// 取值非法属于客户端错误，如实回 400 并给出范围提示
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-	// 选择被清空时立刻从实时列表重新挑一个：否则标注与对话会在"没有模型"的状态下卡住
 	if req.VLMModel != nil && strings.TrimSpace(*req.VLMModel) == "" {
 		e.ResolveVLMModel()
 	}
 	e.Wake()
-
-	cfg := e.Config()
-	c.JSON(http.StatusOK, gin.H{
-		"auto_capabilities":    e.AutoCapabilities(),
-		"vlm_model":            e.VLMModel(),
-		"idle_timeout_seconds": int(cfg.IdleTimeout.Seconds()),
-		"job_timeout_seconds":  int(cfg.JobTimeout.Seconds()),
-		"batch_size":           cfg.BatchSize,
-		"max_attempts":         cfg.MaxAttempts,
-		"workers":              cfg.Workers,
-		"device":               cfg.Device,
-		"config_path":          e.ConfigPath(),
-	})
+	c.JSON(http.StatusOK, settingsPayload(e))
 }

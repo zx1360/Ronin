@@ -25,13 +25,14 @@ import (
 )
 
 type Config struct {
-	RawDir      string // 原始文件目录
-	MediaDir    string // 媒体存储目录
-	ThumbsDir   string // 缩略图目录
-	PreviewDir  string // 预览图目录
-	DeletedDir  string // 删除文件目录
-	Concurrency int    // 并发数
-	BatchSize   int    // 批量写入大小
+	RawDir      string
+	MediaDir    string
+	ThumbsDir   string
+	PreviewDir  string
+	AIDir       string
+	DeletedDir  string
+	Concurrency int
+	BatchSize   int
 }
 
 type Pipeline struct {
@@ -56,6 +57,9 @@ func NewPipeline(config Config) *Pipeline {
 	}
 	if config.BatchSize <= 0 {
 		config.BatchSize = 50
+	}
+	if config.AIDir == "" && config.MediaDir != "" {
+		config.AIDir = filepath.Join(filepath.Dir(config.MediaDir), galleryfs.AI)
 	}
 
 	return &Pipeline{
@@ -110,6 +114,15 @@ func (p *Pipeline) RunExecution(ctx context.Context, pruneMissing bool) (stats *
 		deleting = append(deleting, asset)
 		return true
 	}
+	leadIDs := make([]uuid.UUID, len(deletedAssets))
+	for i, asset := range deletedAssets {
+		leadIDs[i] = asset.ID
+	}
+	groupedByLead, err := p.repository.GetGroupedAssetsByLeads(dbCtx, leadIDs)
+	if err != nil {
+		return stats, fmt.Errorf("批量获取捆绑资产失败: %w", err)
+	}
+
 	for _, asset := range deletedAssets {
 		select {
 		case <-ctx.Done():
@@ -117,14 +130,8 @@ func (p *Pipeline) RunExecution(ctx context.Context, pruneMissing bool) (stats *
 		default:
 		}
 
-		groupedAssets, err := p.repository.GetGroupedAssets(dbCtx, asset.ID)
-		if err != nil {
-			log.Printf("获取捆绑资产失败: %v", err)
-			stats.FailedFiles++
-			continue
-		}
 		groupMoved := true
-		for _, grouped := range groupedAssets {
+		for _, grouped := range groupedByLead[asset.ID] {
 			if !move(grouped) {
 				groupMoved = false
 			}
@@ -288,19 +295,7 @@ func (p *Pipeline) processEditedAsset(ctx context.Context, asset *model.MediaAss
 	extLower := strings.ToLower(filepath.Ext(baseName))
 	newMime := model.GetMimeType(extLower)
 
-	// 先删除旧的缩略图和预览图文件
-	if asset.ThumbPath != nil && *asset.ThumbPath != "" {
-		oldThumb := filepath.Join(p.config.ThumbsDir, *asset.ThumbPath)
-		if err := os.Remove(oldThumb); err != nil && !os.IsNotExist(err) {
-			log.Printf("删除旧缩略图失败: %v", err)
-		}
-	}
-	if asset.PreviewPath != nil && *asset.PreviewPath != "" {
-		oldPreview := filepath.Join(p.config.PreviewDir, *asset.PreviewPath)
-		if err := os.Remove(oldPreview); err != nil && !os.IsNotExist(err) {
-			log.Printf("删除旧预览图失败: %v", err)
-		}
-	}
+	p.removeDerivedFiles(asset)
 
 	fileInfo := &model.FileInfo{
 		FileName:   baseName,
@@ -311,10 +306,8 @@ func (p *Pipeline) processEditedAsset(ctx context.Context, asset *model.MediaAss
 	processResult, err := p.processor.Process(fileInfo, srcPath, yearMonth)
 	if err != nil {
 		return fmt.Errorf("重建缩略图/预览图失败: %w", err)
-	} else {
-		log.Printf("缩略图已重建: %s", processResult.ThumbPath)
-		log.Printf("预览图已重建: %s", processResult.PreviewPath)
 	}
+	log.Printf("派生图已重建: thumb=%s preview=%s", processResult.ThumbPath, processResult.PreviewPath)
 
 	now := time.Now()
 	asset.UpdatedAt = now
@@ -334,6 +327,7 @@ func (p *Pipeline) processEditedAsset(ctx context.Context, asset *model.MediaAss
 	if err := p.repository.UpdateAssetAfterEdit(dbCtx, asset, &original); err != nil {
 		return fmt.Errorf("更新数据库失败: %w", err)
 	}
+	p.removeAIDerived(&original)
 
 	return nil
 }
@@ -401,6 +395,11 @@ func (p *Pipeline) restoreDeletedAssets(assets []*model.MediaAsset) (err error) 
 }
 
 func (p *Pipeline) removeAssetDerivatives(asset *model.MediaAsset) {
+	p.removeDerivedFiles(asset)
+	p.removeAIDerived(asset)
+}
+
+func (p *Pipeline) removeDerivedFiles(asset *model.MediaAsset) {
 	for _, derived := range []struct {
 		dir  string
 		path *string
@@ -418,6 +417,27 @@ func (p *Pipeline) removeAssetDerivatives(asset *model.MediaAsset) {
 	}
 }
 
+func (p *Pipeline) removeAIDerived(asset *model.MediaAsset) {
+	if p.config.AIDir == "" {
+		return
+	}
+	var candidates []string
+	if asset.PreviewPath != nil {
+		candidates = append(candidates, *asset.PreviewPath)
+	}
+	if asset.ThumbPath != nil {
+		candidates = append(candidates, *asset.ThumbPath)
+	}
+	candidates = append(candidates, asset.FilePath)
+	aiPath := galleryfs.AIDerivedPath(filepath.Dir(p.config.AIDir), candidates...)
+	if aiPath == "" {
+		return
+	}
+	if err := os.Remove(aiPath); err != nil && !os.IsNotExist(err) {
+		log.Printf("删除 AI 派生图失败: %v", err)
+	}
+}
+
 // moveToDeleted 移动文件到删除目录（处理重名）
 func (p *Pipeline) moveToDeleted(filePath string) error {
 	duplicatesDir := filepath.Join(p.config.DeletedDir, "duplicates")
@@ -432,8 +452,10 @@ func (p *Pipeline) moveToDeleted(filePath string) error {
 }
 
 func (p *Pipeline) cleanEmptyDirs() {
-	for _, dir := range []string{p.config.MediaDir, p.config.ThumbsDir, p.config.PreviewDir} {
-		p.cleanEmptyDirsRecursive(dir)
+	for _, dir := range []string{p.config.MediaDir, p.config.ThumbsDir, p.config.PreviewDir, p.config.AIDir} {
+		if dir != "" {
+			p.cleanEmptyDirsRecursive(dir)
+		}
 	}
 }
 
@@ -491,31 +513,15 @@ func generateUniqueFileName(dir, originalName string) string {
 	}
 }
 
-// moveFile 移动文件：优先用 rename（同一文件系统内最快），跨盘时退化为复制后删除。
+// moveFile 优先同盘 rename，跨盘退化为落盘复制后删除。
 func moveFile(src, dst string) error {
 	if err := os.Rename(src, dst); err == nil {
 		return nil
 	}
-
-	srcFile, err := os.Open(src)
-	if err != nil {
+	if err := copyFileData(src, dst); err != nil {
+		_ = os.Remove(dst)
 		return err
 	}
-	defer srcFile.Close()
-
-	dstFile, err := os.Create(dst)
-	if err != nil {
-		return err
-	}
-	if _, err := dstFile.ReadFrom(srcFile); err != nil {
-		dstFile.Close()
-		return err
-	}
-	// 必须先关闭再删除源文件：否则目标可能尚未落盘就丢失了源数据
-	if err := dstFile.Close(); err != nil {
-		return err
-	}
-
 	if srcInfo, err := os.Stat(src); err == nil {
 		_ = os.Chmod(dst, srcInfo.Mode())
 	}
@@ -530,7 +536,7 @@ func strPtr(s string) *string {
 	return &s
 }
 
-// copyFileData 流式复制文件（用于编辑结果写回，避免把整个文件读入内存）
+// copyFileData 流式复制并刷盘，出错时清理半成品。
 func copyFileData(src, dst string) error {
 	srcFile, err := os.Open(src)
 	if err != nil {
@@ -544,7 +550,12 @@ func copyFileData(src, dst string) error {
 	}
 	if _, err := io.Copy(dstFile, srcFile); err != nil {
 		dstFile.Close()
+		_ = os.Remove(dst)
 		return fmt.Errorf("写入目标文件失败: %w", err)
 	}
-	return dstFile.Close()
+	if err := errors.Join(dstFile.Sync(), dstFile.Close()); err != nil {
+		_ = os.Remove(dst)
+		return fmt.Errorf("落盘目标文件失败: %w", err)
+	}
+	return nil
 }

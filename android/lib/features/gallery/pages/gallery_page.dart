@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:torrid/core/modals/snack_bar.dart';
+import 'package:torrid/core/utils/util.dart';
 import 'package:torrid/features/gallery/models/media_asset.dart';
 import 'package:torrid/features/gallery/models/media_orientation.dart';
 import 'package:torrid/features/gallery/models/tag.dart';
@@ -108,11 +110,7 @@ class _GalleryPageState extends ConsumerState<GalleryPage> {
             !ref.read(galleryBrowseSettingsProvider).autoOrientation,
           );
     } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('方向设置保存失败：$error')));
-      }
+      if (mounted) displaySnackBar(context, '方向设置保存失败：$error');
       return;
     }
     if (!mounted) return;
@@ -133,12 +131,9 @@ class _GalleryPageState extends ConsumerState<GalleryPage> {
       if (previous?.id != next?.id) _manualMediaId = null;
     });
 
-    // 本地保存异常的提示。
     ref.listen(galleryWriteStatusProvider, (prev, next) {
       if (next == null || next == prev) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(next), duration: const Duration(seconds: 2)),
-      );
+      displaySnackBar(context, next);
       ref.read(galleryWriteStatusProvider.notifier).clear();
     });
 
@@ -386,7 +381,7 @@ class _GalleryPageState extends ConsumerState<GalleryPage> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                media.filePath.split('/').last.split('\\').last,
+                fileNameOf(media.filePath),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.titleSmall?.copyWith(
@@ -453,7 +448,6 @@ class _GalleryPageState extends ConsumerState<GalleryPage> {
     ),
   );
 
-  /// 打开标签管理页面
   void _openLabelPage(BuildContext context, String mediaId) {
     Navigator.push(
       context,
@@ -461,7 +455,6 @@ class _GalleryPageState extends ConsumerState<GalleryPage> {
     );
   }
 
-  /// 打开网格视图
   void _openGridView(BuildContext context) {
     Navigator.push(
       context,
@@ -469,7 +462,6 @@ class _GalleryPageState extends ConsumerState<GalleryPage> {
     );
   }
 
-  /// 切换删除状态
   Future<void> _toggleDelete(MediaAsset media) async {
     try {
       if (!media.isDeleted) {
@@ -479,11 +471,7 @@ class _GalleryPageState extends ConsumerState<GalleryPage> {
           .read(mediaAssetListProvider.notifier)
           .markDeleted(media.id, deleted: !media.isDeleted);
     } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('操作失败：$error')));
-      }
+      if (mounted) displaySnackBar(context, '操作失败：$error');
     }
   }
 
@@ -493,9 +481,7 @@ class _GalleryPageState extends ConsumerState<GalleryPage> {
         media.id != shown.id ||
         media.localLibraryId != shown.localLibraryId ||
         (edit && (media.isDeleted || (!media.isImage && !media.isVideo)))) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('当前媒体已变化，请重新打开「更多」')));
+      displaySnackBar(context, '当前媒体已变化，请重新打开「更多」');
       return;
     }
     final target = await Navigator.push<MediaAsset>(
@@ -516,11 +502,7 @@ class _GalleryPageState extends ConsumerState<GalleryPage> {
     try {
       await ref.read(currentMediaAssetProvider.notifier).browseGroup(asset);
     } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('分组加载失败：$error')));
-      }
+      if (mounted) displaySnackBar(context, '分组加载失败：$error');
     }
   }
 

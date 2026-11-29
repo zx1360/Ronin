@@ -3,9 +3,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:torrid/app/theme/theme_book.dart';
+import 'package:torrid/core/modals/confirm_modal.dart';
+import 'package:torrid/core/modals/snack_bar.dart';
+import 'package:torrid/core/utils/util.dart';
 import 'package:torrid/features/chat/models/review_models.dart';
 import 'package:torrid/features/chat/providers/review_providers.dart';
 import 'package:torrid/features/chat/services/chat_store.dart';
+import 'package:torrid/features/chat/widgets/ai_feedback_widgets.dart';
 
 /// 近期回顾：后端从 booklet/essay 数据算确定性统计（+ 可选随机素材），
 /// 交本地模型按选定角色与语气写成叙述。
@@ -90,9 +94,7 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
     ref.listen(reviewDraftControllerProvider.select((value) => value.notice),
         (previous, next) {
       if (next == null || next == previous) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(next), duration: const Duration(seconds: 3)),
-      );
+      displaySnackBar(context, next, duration: const Duration(seconds: 3));
       draftController.clearNotice();
     });
 
@@ -136,7 +138,7 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
           const Divider(height: 1),
           Expanded(child: _buildBody(draft)),
           if (draft.error != null)
-            _ErrorBar(
+            AiErrorBar(
               error: draft.error!,
               onRetry: preset == null ? null : () => _generate(preset),
             ),
@@ -154,12 +156,12 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
   Widget _buildBody(ReviewDraftState draft) {
     if (draft.isEmpty) {
       return draft.streaming
-          ? const _CenteredNote(
+          ? const AiCenteredNote(
               icon: Icons.hourglass_top,
               title: '正在汇总这段时间的记录…',
               detail: '模型加载与统计需要几十秒，首句出现前请稍候。',
             )
-          : const _CenteredNote(
+          : const AiCenteredNote(
               icon: Icons.auto_awesome,
               title: '选好角色与时间范围',
               detail: '回顾完全由本机模型根据你的打卡与随笔写成，结果只保存在这台手机上。',
@@ -446,80 +448,6 @@ class _ActionBar extends StatelessWidget {
   }
 }
 
-class _ErrorBar extends StatelessWidget {
-  const _ErrorBar({required this.error, this.onRetry});
-
-  final String error;
-  final VoidCallback? onRetry;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      color: AppTheme.errorContainer,
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              error,
-              style: const TextStyle(
-                fontSize: 12,
-                color: AppTheme.onErrorContainer,
-              ),
-            ),
-          ),
-          if (onRetry != null)
-            TextButton(
-              onPressed: onRetry,
-              style: TextButton.styleFrom(
-                minimumSize: Size.zero,
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              ),
-              child: const Text('重试', style: TextStyle(fontSize: 12)),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class _CenteredNote extends StatelessWidget {
-  const _CenteredNote({
-    required this.icon,
-    required this.title,
-    required this.detail,
-  });
-
-  final IconData icon;
-  final String title;
-  final String detail;
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 40),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 42, color: AppTheme.primary.withAlpha(150)),
-            const SizedBox(height: 12),
-            Text(title, style: const TextStyle(fontSize: 15)),
-            const SizedBox(height: 6),
-            Text(
-              detail,
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 12, color: AppTheme.onSurfaceVariant),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 /// 右侧抽屉：本地历史回顾。
 class _HistoryDrawer extends StatelessWidget {
   const _HistoryDrawer({
@@ -581,7 +509,7 @@ class _HistoryDrawer extends StatelessWidget {
                           ),
                           subtitle: Text(
                             '${record.span} · ${record.presetName}\n'
-                            '${_timeLabel(record.createdAt)}',
+                            '${formatDateTime(record.createdAt)}',
                             style: const TextStyle(fontSize: 11),
                           ),
                           isThreeLine: true,
@@ -602,29 +530,13 @@ class _HistoryDrawer extends StatelessWidget {
   }
 
   Future<void> _confirmClear(BuildContext context) async {
-    final ok = await showDialog<bool>(
+    final ok = await showConfirmDialog(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('清空历史回顾？'),
-        content: const Text('只会删除本机保存的回顾文本，不影响打卡与随笔数据。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('取消'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('清空'),
-          ),
-        ],
-      ),
+      title: '清空历史回顾？',
+      content: '只会删除本机保存的回顾文本，不影响打卡与随笔数据。',
+      confirmText: '清空',
+      danger: true,
     );
-    if (ok == true) onClear();
-  }
-
-  static String _timeLabel(DateTime at) {
-    String two(int value) => value.toString().padLeft(2, '0');
-    return '${at.year}-${two(at.month)}-${two(at.day)} '
-        '${two(at.hour)}:${two(at.minute)}';
+    if (ok) onClear();
   }
 }

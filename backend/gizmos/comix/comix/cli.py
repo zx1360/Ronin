@@ -47,6 +47,15 @@ def emit_error(message: str, extra: dict | None = None) -> None:
     print(json.dumps(payload, ensure_ascii=False, default=_json_default))
 
 
+def configure_utf8_stdio() -> None:
+    """强制 UTF-8 输出，保证 JSON 与日志编码一致（Windows 控制台默认 GBK）。"""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8")
+        except Exception:
+            pass
+
+
 def log(msg: str) -> None:
     """进度日志 → stderr（不污染 JSON stdout）。"""
     print(msg, file=sys.stderr, flush=True)
@@ -95,32 +104,23 @@ def cmd_add(args) -> None:
         )
     except CandidateChoiceRequired as exc:
         if args.json:
-            emit_error("需要选择候选", {"candidates": exc.candidates})
-            sys.exit(2)
+            raise
         pick = _pick_interactively(exc.candidates)
         result = scheduler.add_comic(
             name=args.name, site_code=args.site, pick=pick,
             download=not args.no_download, range_spec=args.range, latest_n=args.latest,
         )
-    except NotFound as exc:
-        emit_error(str(exc))
-        sys.exit(2)
     emit_ok(result)
 
 
 def cmd_add_url(args) -> None:
-    try:
-        result = scheduler.add_by_url(
-            site_code=args.site,
-            detail_url=args.url,
-            download=not args.no_download,
-            range_spec=args.range,
-            latest_n=args.latest,
-        )
-    except NotFound as exc:
-        emit_error(str(exc))
-        sys.exit(2)
-    emit_ok(result)
+    emit_ok(scheduler.add_by_url(
+        site_code=args.site,
+        detail_url=args.url,
+        download=not args.no_download,
+        range_spec=args.range,
+        latest_n=args.latest,
+    ))
 
 
 def cmd_list(args) -> None:
@@ -128,49 +128,29 @@ def cmd_list(args) -> None:
 
 
 def cmd_chapters(args) -> None:
-    try:
-        result = scheduler.list_chapters(args.comic_id)
-    except NotFound as exc:
-        emit_error(str(exc))
-        sys.exit(2)
-    emit_ok(result)
+    emit_ok(scheduler.list_chapters(args.comic_id))
 
 
 def cmd_download(args) -> None:
-    try:
-        result = scheduler.download_comic(
-            args.comic_id,
-            range_spec=args.range,
-            latest_n=args.latest,
-            retry_failed=not args.no_retry_failed,
-        )
-    except NotFound as exc:
-        emit_error(str(exc))
-        sys.exit(2)
-    emit_ok(result)
+    emit_ok(scheduler.download_comic(
+        args.comic_id,
+        range_spec=args.range,
+        latest_n=args.latest,
+        retry_failed=not args.no_retry_failed,
+    ))
 
 
 def cmd_update_check(args) -> None:
-    try:
-        result = scheduler.check_updates(
-            comic_id=args.comic_id,
-            all_comics=args.all,
-            download=args.download,
-            latest_n=args.latest,
-        )
-    except NotFound as exc:
-        emit_error(str(exc))
-        sys.exit(2)
-    emit_ok(result)
+    emit_ok(scheduler.check_updates(
+        comic_id=args.comic_id,
+        all_comics=args.all,
+        download=args.download,
+        latest_n=args.latest,
+    ))
 
 
 def cmd_delete(args) -> None:
-    try:
-        result = scheduler.delete_comic(args.comic_id, keep_files=args.keep_files)
-    except NotFound as exc:
-        emit_error(str(exc))
-        sys.exit(2)
-    emit_ok(result)
+    emit_ok(scheduler.delete_comic(args.comic_id, keep_files=args.keep_files))
 
 
 def cmd_clean(args) -> None:
@@ -272,12 +252,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
-    # 强制 UTF-8 输出，保证 JSON 与日志编码一致（Windows 控制台默认 GBK 会乱码）
-    for stream in (sys.stdout, sys.stderr):
-        try:
-            stream.reconfigure(encoding="utf-8")
-        except Exception:
-            pass
+    configure_utf8_stdio()
 
     parser = build_parser()
     args = parser.parse_args(argv)

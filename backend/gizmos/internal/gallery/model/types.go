@@ -5,6 +5,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"monarch/internal/galleryfs"
 )
 
 // MediaAsset 媒体文件实体，对应数据库 media_assets 表
@@ -37,86 +39,7 @@ type FileInfo struct {
 	IsAnimated bool      // 是否为动态图（如 GIF）
 }
 
-// SupportedImageExts 支持的图片扩展名
-var SupportedImageExts = map[string]bool{
-	".jpg":  true,
-	".jpeg": true,
-	".png":  true,
-	".webp": true,
-	".gif":  true,
-	".bmp":  true,
-	".tiff": true,
-	".tif":  true,
-	".heic": true,
-	".heif": true,
-	".avif": true,
-}
-
-// SupportedVideoExts 支持的视频扩展名
-var SupportedVideoExts = map[string]bool{
-	".mp4":  true,
-	".mov":  true,
-	".avi":  true,
-	".mkv":  true,
-	".wmv":  true,
-	".flv":  true,
-	".webm": true,
-	".m4v":  true,
-	".3gp":  true,
-	".ts":   true,
-}
-
-// AnimatedImageExts 动态图片扩展名
-var AnimatedImageExts = map[string]bool{
-	".gif":  true,
-	".webp": true, // WebP 可能是动态的，需要进一步检测
-	".apng": true,
-}
-
-// ExtToMimeType 扩展名到 MIME 类型映射
-var ExtToMimeType = map[string]string{
-	".jpg":  "image/jpeg",
-	".jpeg": "image/jpeg",
-	".png":  "image/png",
-	".webp": "image/webp",
-	".gif":  "image/gif",
-	".bmp":  "image/bmp",
-	".tiff": "image/tiff",
-	".tif":  "image/tiff",
-	".heic": "image/heic",
-	".heif": "image/heif",
-	".avif": "image/avif",
-	".mp4":  "video/mp4",
-	".mov":  "video/quicktime",
-	".avi":  "video/x-msvideo",
-	".mkv":  "video/x-matroska",
-	".wmv":  "video/x-ms-wmv",
-	".flv":  "video/x-flv",
-	".webm": "video/webm",
-	".m4v":  "video/x-m4v",
-	".3gp":  "video/3gpp",
-	".ts":   "video/mp2t",
-}
-
-// IsSupportedFile 检查文件扩展名是否支持
-func IsSupportedFile(ext string) bool {
-	return SupportedImageExts[ext] || SupportedVideoExts[ext]
-}
-
-// IsVideo 检查扩展名是否为视频
-func IsVideo(ext string) bool {
-	return SupportedVideoExts[ext]
-}
-
-// IsAnimatedImage 检查是否可能为动态图片
-func IsAnimatedImage(ext string) bool {
-	return AnimatedImageExts[ext]
-}
-
-// GetMimeType 根据扩展名获取 MIME 类型
-func GetMimeType(ext string) string {
-	if mime, ok := ExtToMimeType[ext]; ok {
-		return mime
-	}
-	return "application/octet-stream"
-}
+func IsSupportedFile(ext string) bool { return galleryfs.IsSupportedExt(ext) }
+func IsVideo(ext string) bool         { return galleryfs.IsVideoExt(ext) }
+func IsAnimatedImage(ext string) bool { return galleryfs.IsAnimatedExt(ext) }
+func GetMimeType(ext string) string   { return galleryfs.MimeTypeForExt(ext) }

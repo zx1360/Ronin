@@ -6,7 +6,7 @@ export function setLeaveGuard(guard) {
   leaveGuard = guard;
   return () => { if (leaveGuard === guard) leaveGuard = undefined; };
 }
-export const canLeave = () => leaveGuard ? leaveGuard() : true;
+export const canLeave = () => (leaveGuard ? leaveGuard() : true);
 
 export const state = reactive({
   ready: false,
@@ -23,7 +23,7 @@ export const state = reactive({
   service: { port: '' },
   paths: { staticDir: '', galleryDir: '', galleryMedia: '', opsWebDir: '', dbFile: '' },
   cli: {
-    gallery: { path: '', available: false, message: '', defaults: {} },
+    gallery: { path: '', available: false, message: '' },
     comix: { available: false, message: '', root: '' },
   },
   deps: { ffmpeg: false, ffprobe: false },
@@ -84,11 +84,11 @@ export function toast(message, kind = 'info') {
 }
 
 /**
- * 二次确认。破坏性操作前调用，返回 Promise<boolean>。
- * 偏好里关掉确认（confirm_destructive=false）时直接放行。
+ * 二次确认。返回 Promise<boolean>。
+ * `force: true`（如未保存离开拦截）不受 confirm_destructive 开关跳过。
  */
-export function confirmAction(message, { title = '请确认', danger = false } = {}) {
-  if (!state.settings.confirm_destructive) return Promise.resolve(true);
+export function confirmAction(message, { title = '请确认', danger = false, force = false } = {}) {
+  if (!force && !state.settings.confirm_destructive) return Promise.resolve(true);
   if (state.dialog) resolveDialog(false);
   return new Promise((resolve) => {
     state.dialog = { title, message, danger, resolve };

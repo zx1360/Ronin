@@ -10,6 +10,7 @@ import (
 	"math/big"
 	"net"
 	"os"
+	"path/filepath"
 	"time"
 )
 
@@ -57,6 +58,12 @@ func generateSelfSignedCert(certFile, keyFile string) error {
 		return err
 	}
 
+	if err := os.MkdirAll(filepath.Dir(certFile), 0o755); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(keyFile), 0o755); err != nil {
+		return err
+	}
 	certOut, err := os.Create(certFile)
 	if err != nil {
 		return err

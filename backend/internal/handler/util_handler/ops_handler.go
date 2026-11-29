@@ -1,7 +1,6 @@
 package util_handler
 
 import (
-	"context"
 	"errors"
 	"net/http"
 	"os"
@@ -15,8 +14,14 @@ import (
 
 	"monarch/internal/config"
 	"monarch/internal/galleryfs"
+	"monarch/internal/repository/gallery_repo"
 	"monarch/internal/service/db"
 )
+
+// Test 健康检查（免鉴权），客户端用于探测服务器连通性。
+func Test(c *gin.Context) {
+	c.JSON(http.StatusOK, gin.H{"message": "服务端响应正常."})
+}
 
 type dirUsage struct {
 	Path    string `json:"path"`
@@ -89,39 +94,9 @@ func getCachedDirUsages(root string, names ...string) (dirUsage, map[string]dirU
 	return entry.usage, entry.subdirs
 }
 
-// galleryDBStats gallery 媒体文件的聚合统计（由 media_assets 直接算出，无需遍历磁盘）。
-type galleryDBStats struct {
-	MediaFiles   int64
-	MediaBytes   int64
-	DeletedFiles int64
-	DeletedBytes int64
-	DBError      string
-}
-
-func queryGalleryDBStats(ctx context.Context) galleryDBStats {
-	var stats galleryDBStats
-	pool := db.Read()
-	if pool == nil {
-		stats.DBError = "database pool is nil"
-		return stats
-	}
-	err := pool.QueryRowContext(ctx, `
-		SELECT
-			COUNT(*) FILTER (WHERE NOT is_deleted),
-			COALESCE(SUM(size_bytes) FILTER (WHERE NOT is_deleted), 0),
-			COUNT(*) FILTER (WHERE is_deleted),
-			COALESCE(SUM(size_bytes) FILTER (WHERE is_deleted), 0)
-		FROM media_assets
-	`).Scan(&stats.MediaFiles, &stats.MediaBytes, &stats.DeletedFiles, &stats.DeletedBytes)
-	if err != nil {
-		stats.DBError = err.Error()
-	}
-	return stats
-}
-
 // SystemOverview 返回服务端基础运维信息，便于网页运维端统一展示。
 func SystemOverview(c *gin.Context) {
-	galleryStats := queryGalleryDBStats(c.Request.Context())
+	galleryStats := gallery_repo.GetStorageStats(c.Request.Context())
 	galleryUsage, gallerySubdirs := getCachedDirUsages(config.AppConf.GalleryDir, galleryfs.Thumbs, galleryfs.Preview)
 	staticUsage := galleryUsage
 	if dirNameKey(filepath.Clean(config.AppConf.StaticDir)) == dirNameKey(filepath.Clean(config.AppConf.GalleryDir)) {

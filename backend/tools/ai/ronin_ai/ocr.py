@@ -62,7 +62,7 @@ class OcrEngine:
 
 
 def _normalise(raw: Any) -> List[Dict[str, Any]]:
-    """兼容 rapidocr 3.x 的输出对象与旧版的 (result, elapse) 元组。"""
+    """解析 rapidocr 3.x 输出对象为标准行列表。"""
     texts, scores, boxes = _extract(raw)
     lines: List[Dict[str, Any]] = []
     for index, text in enumerate(texts):
@@ -80,36 +80,15 @@ def _normalise(raw: Any) -> List[Dict[str, Any]]:
 
 
 def _extract(raw: Any):
-    """统一取出 (texts, scores, boxes) 三个序列。
-
-    注意：这些字段可能是 numpy 数组，绝不能写 `value or []`
-    （数组的真值判断会抛 ValueError），只能显式判 None。
-    """
-    # rapidocr 3.x：RapidOCROutput 带 txts / scores / boxes 属性
+    """取出 (texts, scores, boxes) 三个序列（显式判 None，避免 numpy 数组布尔求值异常）。"""
     for attr in ("txts", "texts"):
         if hasattr(raw, attr):
-            texts = getattr(raw, attr)
-            scores = getattr(raw, "scores", None)
-            boxes = getattr(raw, "boxes", None)
             return (
-                _as_list(texts),
-                _as_list(scores),
-                _as_list(boxes),
+                _as_list(getattr(raw, attr)),
+                _as_list(getattr(raw, "scores", None)),
+                _as_list(getattr(raw, "boxes", None)),
             )
-
-    # 旧版：([box, text, score], ...) 列表，可能包在 (result, elapse) 里
-    result = raw[0] if isinstance(raw, tuple) else raw
-    if result is None:
-        return [], [], []
-
-    texts, scores, boxes = [], [], []
-    for entry in result:
-        if not isinstance(entry, (list, tuple)) or len(entry) < 3:
-            continue
-        boxes.append(entry[0])
-        texts.append(entry[1])
-        scores.append(entry[2])
-    return texts, scores, boxes
+    return [], [], []
 
 
 def _as_list(value: Any) -> List[Any]:

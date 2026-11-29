@@ -6,6 +6,8 @@ import (
 	"errors"
 	"strings"
 	"unicode/utf8"
+
+	"monarch/internal/dbutil"
 )
 
 type EssayTagChoice struct {
@@ -112,7 +114,7 @@ func (e *Engine) SuggestEssay(ctx context.Context, modelName string, input Essay
 		}
 		return result
 	}
-	result := EssaySuggestion{Labels: []string{}, RemoveLabels: []string{}, Reason: excerptRunes(strings.TrimSpace(raw.Reason), 160)}
+	result := EssaySuggestion{Labels: []string{}, RemoveLabels: []string{}, Reason: dbutil.TruncateRunes(strings.TrimSpace(raw.Reason), 160)}
 	if input.Branch == "" {
 		title := strings.Join(strings.Fields(raw.Title), " ")
 		if title != input.Title && utf8.RuneCountInString(title) <= 100 {

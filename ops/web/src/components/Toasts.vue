@@ -1,10 +1,5 @@
-<script>
+<script setup>
 import { state } from '../store.js';
-export default {
-  setup() {
-    return { state };
-  },
-};
 </script>
 
 <template>

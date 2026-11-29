@@ -52,8 +52,6 @@ func BuildSearchWhere(f SearchFilters) (string, []any) {
 		conditions = append(conditions, "m.is_deleted = 0")
 	}
 	if keyword := strings.TrimSpace(f.Keyword); keyword != "" {
-		// SQLite 的 LIKE 对 ASCII 大小写不敏感，正好覆盖关键词检索；
-		// 无 trigram 索引，这里对 media_ai 做一次全表扫描（见 AGENTS_DB.md 的性能说明）。
 		pattern := containsPattern(keyword)
 		args = append(args, pattern, pattern, pattern)
 		conditions = append(conditions, `m.id IN (
@@ -65,10 +63,8 @@ func BuildSearchWhere(f SearchFilters) (string, []any) {
 	if len(f.VLMTags) > 0 {
 		conditions = append(conditions, fmt.Sprintf(
 			`m.id IN (SELECT t.media_id FROM media_ai_tags t WHERE t.tag IN (%s))`,
-			placeholders(len(f.VLMTags))))
-		for _, tag := range f.VLMTags {
-			args = append(args, tag)
-		}
+			dbutil.Placeholders(len(f.VLMTags))))
+		args = append(args, dbutil.Args(f.VLMTags)...)
 	}
 	if filename := strings.TrimSpace(f.Filename); filename != "" {
 		pattern := containsPattern(filename)
@@ -82,18 +78,14 @@ func BuildSearchWhere(f SearchFilters) (string, []any) {
 	if len(f.TagIDs) > 0 {
 		conditions = append(conditions, fmt.Sprintf(
 			`m.id IN (SELECT l.media_id FROM media_tag_links l WHERE l.tag_id IN (%s))`,
-			placeholders(len(f.TagIDs))))
-		for _, id := range f.TagIDs {
-			args = append(args, id)
-		}
+			dbutil.Placeholders(len(f.TagIDs))))
+		args = append(args, dbutil.Args(f.TagIDs)...)
 	}
 	if len(f.PersonIDs) > 0 {
 		conditions = append(conditions, fmt.Sprintf(
 			`m.id IN (SELECT fa.media_id FROM faces fa WHERE fa.person_id IN (%s))`,
-			placeholders(len(f.PersonIDs))))
-		for _, id := range f.PersonIDs {
-			args = append(args, id)
-		}
+			dbutil.Placeholders(len(f.PersonIDs))))
+		args = append(args, dbutil.Args(f.PersonIDs)...)
 	}
 	if f.MimeType != "" {
 		if strings.Contains(f.MimeType, "/") {

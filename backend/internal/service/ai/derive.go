@@ -9,7 +9,6 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/disintegration/imaging"
 	"github.com/google/uuid"
@@ -108,36 +107,7 @@ func ensureAIImage(paths mediaPaths, mediaID uuid.UUID) (string, bool) {
 // 目录沿用 Preview/Thumbs 的相对目录（`年-月`），文件名用去 `_preview`/`_thumb`
 // 后缀的基础名 + `_ai.jpg`，与库内既有 6.9 万张派生图完全一致。
 func aiDerivedPath(paths mediaPaths) string {
-	// 预览根目录：传入的可能是相对路径（媒体表里的形式），也可能是绝对路径
-	// （测试或调用方自行拼接），统一按预览根目录折算，避免把盘符当成目录名。
-	previewRoot := filepath.Join(config.AppConf.GalleryDir, galleryfs.Preview)
-	base := ""
-	for _, candidate := range []string{paths.Preview, paths.Thumb} {
-		if candidate == "" {
-			continue
-		}
-		rel, err := filepath.Rel(previewRoot, candidate)
-		if err != nil || strings.HasPrefix(rel, "..") {
-			// 不是预览根目录下的路径：按相对路径处理（媒体表里存的就是相对路径）
-			rel = candidate
-		}
-		base = rel
-		break
-	}
-	if base == "" {
-		return ""
-	}
-
-	dir := filepath.Dir(base)
-	name := filepath.Base(base)
-	stem := strings.TrimSuffix(name, filepath.Ext(name))
-	for _, suffix := range []string{"_preview", "_thumb"} {
-		if strings.HasSuffix(stem, suffix) {
-			stem = strings.TrimSuffix(stem, suffix)
-			break
-		}
-	}
-	return filepath.Join(config.AppConf.GalleryDir, "AI", dir, stem+"_ai.jpg")
+	return galleryfs.AIDerivedPath(config.AppConf.GalleryDir, paths.Preview, paths.Thumb)
 }
 
 // generateAIImage 生成 AI 专用档（长边 aiImageSize，保持比例，JPEG）。
@@ -199,14 +169,15 @@ func writeAIImageBytes(raw []byte, dst string) error {
 // 显式按 JPEG 编码而不让 imaging 从扩展名猜格式：临时文件名是 .tmp，
 // 靠扩展名推断会直接报"unsupported image format"。
 func saveAIImage(img image.Image, dst string) error {
-	if err := os.MkdirAll(filepath.Dir(dst), 0755); err != nil {
+	dir := filepath.Dir(dst)
+	if err := os.MkdirAll(dir, 0755); err != nil {
 		return fmt.Errorf("创建 AI 派生图目录失败: %w", err)
 	}
-	tmp := dst + ".tmp"
-	file, err := os.Create(tmp)
+	file, err := os.CreateTemp(dir, ".ai-*.tmp")
 	if err != nil {
 		return fmt.Errorf("创建 AI 派生图失败: %w", err)
 	}
+	tmp := file.Name()
 	if err := jpeg.Encode(file, img, &jpeg.Options{Quality: aiImageQuality}); err != nil {
 		file.Close()
 		_ = os.Remove(tmp)

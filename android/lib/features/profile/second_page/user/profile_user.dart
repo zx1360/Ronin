@@ -1,15 +1,15 @@
-import 'package:torrid/core/modals/text_input_dialog.dart';
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path/path.dart' as p;
-import 'package:uuid/uuid.dart';
 
 import 'package:torrid/app/theme/theme_book.dart';
 import 'package:torrid/core/constants/spacing.dart';
-import 'package:torrid/core/services/io/io_service.dart';
+import 'package:torrid/core/modals/confirm_modal.dart';
+import 'package:torrid/core/modals/snack_bar.dart';
+import 'package:torrid/core/modals/text_input_dialog.dart';
+import 'package:torrid/core/utils/util.dart';
+import 'package:torrid/core/widgets/file_img_builder/file_img_builder.dart';
 import 'package:torrid/providers/personalization/personalization_providers.dart';
 import 'package:torrid/features/booklet/providers/providers.dart';
 import 'package:torrid/features/essay/providers/status_provider.dart'
@@ -24,7 +24,6 @@ class ProfileUser extends ConsumerStatefulWidget {
 
 class _ProfileUserState extends ConsumerState<ProfileUser> {
   final ImagePicker _picker = ImagePicker();
-  final Uuid _uuid = const Uuid();
   bool _isLoading = false;
 
   @override
@@ -129,18 +128,12 @@ class _ProfileUserState extends ConsumerState<ProfileUser> {
 
   Widget _buildAvatarImage(String? avatarPath) {
     if (avatarPath != null && avatarPath.isNotEmpty) {
-      return FutureBuilder<File?>(
-        future: IoService.getImageFile(avatarPath),
-        builder: (context, snapshot) {
-          if (snapshot.hasData && snapshot.data != null) {
-            return Image.file(
-              snapshot.data!,
-              fit: BoxFit.cover,
-              errorBuilder: (_, __, ___) => _defaultAvatar(),
-            );
-          }
-          return _defaultAvatar();
-        },
+      return FileImageBuilder(
+        relativeImagePath: avatarPath,
+        width: 120,
+        height: 120,
+        placeholder: _defaultAvatar(),
+        errorWidget: _defaultAvatar(),
       );
     }
     return _defaultAvatar();
@@ -383,7 +376,7 @@ class _ProfileUserState extends ConsumerState<ProfileUser> {
 
       final bytes = await picked.readAsBytes();
       final ext = p.extension(picked.path).toLowerCase();
-      final fileName = 'avatar_${_uuid.v4()}$ext';
+      final fileName = 'avatar_${generateId()}$ext';
 
       final success = await ref
           .read(appSettingsProvider.notifier)
@@ -391,40 +384,23 @@ class _ProfileUserState extends ConsumerState<ProfileUser> {
 
       if (mounted) {
         setState(() => _isLoading = false);
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(success ? '头像更新成功' : '头像更新失败')));
+        displaySnackBar(context, success ? '头像更新成功' : '头像更新失败');
       }
     } catch (e) {
       if (mounted) {
         setState(() => _isLoading = false);
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('操作失败: $e')));
+        displaySnackBar(context, '操作失败: $e');
       }
     }
   }
 
   Future<void> _resetAvatar() async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showConfirmDialog(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('确认恢复'),
-        content: const Text('确定要恢复默认头像吗？'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('取消'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('确定'),
-          ),
-        ],
-      ),
+      title: '确认恢复',
+      content: '确定要恢复默认头像吗？',
     );
-
-    if (confirmed == true && mounted) {
+    if (confirmed && mounted) {
       await ref.read(appSettingsProvider.notifier).clearAvatar();
     }
   }

@@ -1,3 +1,5 @@
+import 'package:torrid/core/modals/confirm_modal.dart';
+import 'package:torrid/core/modals/snack_bar.dart';
 import 'package:torrid/core/modals/text_input_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -192,32 +194,19 @@ class _MottoSettingPageState extends ConsumerState<MottoSettingPage> {
 
   Future<void> _confirmDelete(int index, bool isOnlyOne) async {
     if (isOnlyOne) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('至少需要保留一条座右铭')));
+      displaySnackBar(context, '至少需要保留一条座右铭');
       return;
     }
 
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showConfirmDialog(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('确认删除'),
-        content: const Text('确定要删除这条座右铭吗？'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('取消'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(context, true),
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
-            child: const Text('删除'),
-          ),
-        ],
-      ),
+      title: '确认删除',
+      content: '确定要删除这条座右铭吗？',
+      confirmText: '删除',
+      danger: true,
     );
 
-    if (confirmed == true && mounted) {
+    if (confirmed && mounted) {
       await ref.read(appSettingsProvider.notifier).removeMotto(index);
     }
   }

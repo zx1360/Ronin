@@ -17,7 +17,10 @@ func APIKeyAuth(banLogPath string) gin.HandlerFunc {
 	localOnly := LocalOnly()
 	return func(c *gin.Context) {
 		peerIsLocal := isLoopbackAddr(c.Request.RemoteAddr)
-		clientIP, _, _ := net.SplitHostPort(c.Request.RemoteAddr)
+		clientIP, _, err := net.SplitHostPort(c.Request.RemoteAddr)
+		if err != nil {
+			clientIP = c.Request.RemoteAddr
+		}
 
 		if !peerIsLocal {
 			if expiry := limiter.banExpiry(clientIP); !expiry.IsZero() {

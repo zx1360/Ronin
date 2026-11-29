@@ -59,7 +59,14 @@ export default {
           i--; nodes.push(h(ordered ? 'ol' : 'ul', items));
         } else if (line.trim()) {
           const paragraph = [line];
-          while (i + 1 < lines.length && lines[i + 1].trim() && !/^(?:#{1,6} |>|```|[-*+] |\d+\. )/.test(lines[i + 1])) paragraph.push(lines[++i]);
+          while (
+            i + 1 < lines.length
+            && lines[i + 1].trim()
+            && !/^(?:#{1,6} |>|```|[-*+] |\d+\. )/.test(lines[i + 1])
+            && !/^([-*_])\1{2,}$/.test(lines[i + 1].trim())
+          ) {
+            paragraph.push(lines[++i]);
+          }
           nodes.push(h('p', inline(paragraph.join('\n'))));
         }
       }

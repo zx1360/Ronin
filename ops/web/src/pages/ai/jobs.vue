@@ -1,158 +1,131 @@
-<script>
+<script setup>
 import { ref, computed, watch, onMounted } from 'vue';
 import { useApi } from '../../api.js';
 import { state, toast } from '../../store.js';
 import Card from '../../components/Card.vue';
 import Placeholder from '../../components/Placeholder.vue';
-import Badge from '../../components/Badge.vue';
-import { usePolling } from '../../composables.js';
+import { useAction, usePolling } from '../../composables.js';
 import { formatTime } from '../../utils.js';
-import { capabilityLabel, jobStatusKind, jobStatusText, num } from './shared.js';
+import { JOB_STATUS_TEXT, capabilityLabel, jobStatusKind, jobStatusText, num } from './shared.js';
 
 const STATUS_OPTIONS = [
   { value: '', label: '全部' },
-  { value: 'pending', label: '待处理' },
-  { value: 'running', label: '执行中' },
-  { value: 'done', label: '已完成' },
-  { value: 'failed', label: '失败' },
+  ...Object.entries(JOB_STATUS_TEXT).map(([value, label]) => ({ value, label })),
 ];
-
 const PAGE_SIZES = [50, 100, 200];
 const DEFAULT_PAGE_SIZE = 50;
 
-export default {
-  components: { Card, Placeholder, Badge },
-  props: {
-    capabilities: { type: Array, default: () => [] },
-    aiDisabled: { type: Boolean, default: false },
-    active: { type: Boolean, default: false },
-  },
-  setup(props) {
-    const api = useApi();
-    const jobs = ref([]);
-    const total = ref(0);
-    const capability = ref('');
-    const status = ref('');
-    const error = ref('');
-    const loading = ref(false);
-    const retrying = ref(false);
-    const page = ref(1);
-    const pageSize = ref(DEFAULT_PAGE_SIZE);
-    // 越界回退只重试一次，避免服务端总数抖动时来回重拉
-    let clamping = false;
+const props = defineProps({
+  capabilities: { type: Array, default: () => [] },
+  aiDisabled: { type: Boolean, default: false },
+  active: { type: Boolean, default: false },
+});
 
-    const lastPage = computed(() => {
-      const size = num(pageSize.value) || DEFAULT_PAGE_SIZE;
-      return Math.max(1, Math.ceil(num(total.value) / size));
-    });
+const api = useApi();
+const { busy: retrying, run: runRetry } = useAction(api);
+const jobs = ref([]);
+const total = ref(0);
+const capability = ref('');
+const status = ref('');
+const error = ref('');
+const loading = ref(false);
+const page = ref(1);
+const pageSize = ref(DEFAULT_PAGE_SIZE);
+let clamping = false;
+let foreground = true;
 
-    const rangeText = computed(() => {
-      const count = num(total.value);
-      if (count <= 0) return '共 0 条';
-      return '共 ' + count + ' 条 · 第 ' + page.value + '/' + lastPage.value + ' 页';
-    });
+const lastPage = computed(() => {
+  const size = num(pageSize.value) || DEFAULT_PAGE_SIZE;
+  return Math.max(1, Math.ceil(num(total.value) / size));
+});
 
-    const load = async (signal) => {
-      loading.value = true;
-      const size = num(pageSize.value) || DEFAULT_PAGE_SIZE;
-      const offset = Math.max(0, page.value - 1) * size;
-      const params = ['limit=' + size, 'offset=' + offset];
-      if (capability.value) params.push('capability=' + encodeURIComponent(capability.value));
-      if (status.value) params.push('status=' + encodeURIComponent(status.value));
+const rangeText = computed(() => {
+  const count = num(total.value);
+  return count <= 0 ? '共 0 条' : `共 ${count} 条 · 第 ${page.value}/${lastPage.value} 页`;
+});
+
+const load = async (signal) => {
+  const show = foreground;
+  foreground = false;
+  if (show) loading.value = true;
+  const size = num(pageSize.value) || DEFAULT_PAGE_SIZE;
+  const offset = Math.max(0, page.value - 1) * size;
+  const params = new URLSearchParams({ limit: size, offset });
+  if (capability.value) params.set('capability', capability.value);
+  if (status.value) params.set('status', status.value);
+  try {
+    const data = await api.get('/API/ai/jobs?' + params, { signal });
+    jobs.value = Array.isArray(data?.jobs) ? data.jobs : [];
+    total.value = num(data?.total);
+    error.value = '';
+    if (!clamping && !jobs.value.length && page.value > lastPage.value) {
+      clamping = true;
       try {
-        const data = await api.get('/API/ai/jobs?' + params.join('&'), { signal });
-        jobs.value = Array.isArray(data && data.jobs) ? data.jobs : [];
-        total.value = num(data && data.total);
-        error.value = '';
-        if (!clamping && !jobs.value.length && page.value > lastPage.value) {
-          clamping = true;
-          page.value = lastPage.value;
-          await load(signal);
-          clamping = false;
-        }
-      } catch (err) {
-        if (api.signal.aborted) return;
-        if (!signal.aborted) error.value = err.message;
+        page.value = lastPage.value;
+        await load(signal);
       } finally {
-        loading.value = false;
+        clamping = false;
       }
-    };
-
-    const poller = usePolling(load, {
-      interval: () => state.settings.ai_refresh_seconds || 3,
-      enabled: () => props.active && !props.aiDisabled,
-    });
-    onMounted(() => poller.trigger());
-    watch(() => props.active, (value) => {
-      if (value) poller.trigger();
-    });
-
-    const capabilityOptions = computed(() => (props.capabilities || []).map((cap) => ({
-      value: (cap && cap.capability) || '',
-      label: (cap && (cap.label || cap.capability)) || '',
-    })));
-
-    const rows = computed(() => jobs.value.map((job) => ({
-      id: String(job.id),
-      capability: job.capability || '',
-      capabilityLabel: capabilityLabel(props.capabilities, job.capability),
-      status: job.status || '',
-      statusText: jobStatusText(job.status),
-      statusKind: jobStatusKind(job.status),
-      mediaId: job.media_id || '',
-      mediaShort: String(job.media_id || '').slice(0, 8),
-      attempts: num(job.attempts),
-      inputSig: job.input_sig || '',
-      lastError: job.last_error || '',
-      // created_at 是入队时间，可能已是几天前；updated_at 才是"这个任务最近动过没有"
-      created: formatTime(job.created_at, false),
-      updated: formatTime(job.updated_at, false),
-    })));
-
-    const gotoPage = (target) => {
-      const next = Math.min(Math.max(1, num(target)), lastPage.value);
-      if (next === page.value) return;
-      page.value = next;
-      poller.trigger();
-    };
-
-    const applyFilter = () => {
-      page.value = 1;
-      poller.trigger();
-    };
-
-    const changePageSize = () => {
-      page.value = 1;
-      poller.trigger();
-    };
-
-    const retryFailed = async () => {
-      retrying.value = true;
-      try {
-        const data = await api.post('/API/ai/retry', capability.value ? { capability: capability.value } : {});
-        toast('已重新排队 ' + num(data && data.retried) + ' 条失败任务', 'success');
-        await poller.trigger();
-      } catch (err) {
-        if (api.signal.aborted) return;
-        toast('重试失败: ' + err.message, 'error');
-      } finally {
-        retrying.value = false;
-      }
-    };
-
-    const reload = () => {
-      poller.trigger();
-    };
-
-    return {
-      jobs, total, capability, status, error, loading, retrying, rows,
-      capabilityOptions, STATUS_OPTIONS, retryFailed, reload,
-      page, pageSize, PAGE_SIZES, lastPage, rangeText,
-      gotoPage, applyFilter, changePageSize,
-      capabilityLabel, jobStatusText,
-    };
-  },
+    }
+  } catch (err) {
+    if (api.signal.aborted || signal.aborted) return;
+    error.value = err.message;
+  } finally {
+    if (show) loading.value = false;
+  }
 };
+
+const poller = usePolling(load, {
+  interval: () => state.settings.ai_refresh_seconds || 3,
+  enabled: () => props.active && !props.aiDisabled,
+});
+
+const reload = () => {
+  foreground = true;
+  return poller.trigger();
+};
+
+onMounted(() => reload());
+watch(() => props.active, (next, prev) => {
+  if (next && !prev) poller.trigger();
+});
+
+const capabilityOptions = computed(() => (props.capabilities || []).map((cap) => ({
+  value: cap?.capability || '',
+  label: cap?.label || cap?.capability || '',
+})));
+
+const rows = computed(() => jobs.value.map((job) => ({
+  id: String(job.id),
+  capabilityLabel: capabilityLabel(props.capabilities, job.capability),
+  statusText: jobStatusText(job.status),
+  statusKind: jobStatusKind(job.status),
+  mediaId: job.media_id || '',
+  mediaShort: String(job.media_id || '').slice(0, 8),
+  attempts: num(job.attempts),
+  inputSig: job.input_sig || '',
+  lastError: job.last_error || '',
+  created: formatTime(job.created_at, false),
+  updated: formatTime(job.updated_at, false),
+})));
+
+const gotoPage = (target) => {
+  const next = Math.min(Math.max(1, num(target)), lastPage.value);
+  if (next === page.value) return;
+  page.value = next;
+  reload();
+};
+
+const resetAndReload = () => {
+  page.value = 1;
+  reload();
+};
+
+const retryFailed = () => runRetry(async () => {
+  const data = await api.post('/API/ai/retry', capability.value ? { capability: capability.value } : {});
+  toast(`已重新排队 ${num(data?.retried)} 条失败任务`, 'success');
+  await reload();
+}, '重试失败');
 </script>
 
 <template>
@@ -163,30 +136,30 @@ export default {
         <button class="ghost sm" :disabled="retrying" @click="retryFailed()">
           重试失败{{ capability ? '（当前能力）' : '（全部能力）' }}
         </button>
-        <button class="ghost sm" @click="reload()">刷新</button>
+        <button class="ghost sm" :disabled="loading" @click="reload()">刷新</button>
       </template>
 
-      <div class="small" style="color: var(--warning)" v-if="aiDisabled">
+      <div class="small warning" v-if="aiDisabled">
         AI 处理层已通过 AI_ENABLED=false 关闭，队列不会有新进展。
       </div>
 
       <div class="toolbar">
         <label class="field" style="min-width: 200px">
           能力
-          <select v-model="capability" @change="applyFilter()">
+          <select v-model="capability" @change="resetAndReload()">
             <option value="">全部</option>
             <option v-for="item in capabilityOptions" :key="item.value" :value="item.value">{{ item.label }}</option>
           </select>
         </label>
         <label class="field" style="min-width: 160px">
           状态
-          <select v-model="status" @change="applyFilter()">
+          <select v-model="status" @change="resetAndReload()">
             <option v-for="item in STATUS_OPTIONS" :key="item.value" :value="item.value">{{ item.label }}</option>
           </select>
         </label>
         <label class="field" style="min-width: 110px">
           每页
-          <select v-model.number="pageSize" @change="changePageSize()">
+          <select v-model.number="pageSize" @change="resetAndReload()">
             <option v-for="size in PAGE_SIZES" :key="size" :value="size">{{ size }} 条</option>
           </select>
         </label>
@@ -206,13 +179,13 @@ export default {
           <tbody>
             <tr v-for="row in rows" :key="row.id">
               <td>{{ row.capabilityLabel }}</td>
-              <td><Badge :kind="row.statusKind">{{ row.statusText }}</Badge></td>
+              <td><span class="badge" :class="row.statusKind">{{ row.statusText }}</span></td>
               <td class="mono" :title="row.mediaId">{{ row.mediaShort }}</td>
               <td>{{ row.attempts }}</td>
               <td class="mono">{{ row.inputSig || '—' }}</td>
               <td class="small">{{ row.created }}</td>
               <td class="small">{{ row.updated }}</td>
-              <td class="small" style="color: var(--warning)">{{ row.lastError }}</td>
+              <td class="small warning">{{ row.lastError }}</td>
             </tr>
           </tbody>
         </table>

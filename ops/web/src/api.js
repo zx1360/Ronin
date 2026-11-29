@@ -14,7 +14,7 @@ export function assetUrl(path) {
   return `${path}${path.includes('?') ? '&' : '?'}api_key=${encodeURIComponent(apiKey)}`;
 }
 
-export class ApiError extends Error {
+class ApiError extends Error {
   constructor(message, status, body) {
     super(message);
     this.name = 'ApiError';
@@ -23,13 +23,7 @@ export class ApiError extends Error {
   }
 }
 
-/**
- * 发起一次接口请求。
- * @param {string} method HTTP 方法
- * @param {string} path 以 / 开头的接口路径
- * @param {{body?: any, signal?: AbortSignal, timeoutMs?: number}} [options]
- */
-export async function request(method, path, options = {}) {
+async function request(method, path, options = {}) {
   const { body, signal, timeoutMs = 60000 } = options;
   signal?.throwIfAborted();
   const multipart = body instanceof FormData;
@@ -89,7 +83,8 @@ export async function request(method, path, options = {}) {
 
 function createApi(signal) {
   const send = (method, path, options = {}) => request(method, path, {
-    ...options, signal: signal && options.signal ? AbortSignal.any([signal, options.signal]) : signal || options.signal,
+    ...options,
+    signal: signal && options.signal ? AbortSignal.any([signal, options.signal]) : signal || options.signal,
   });
   return {
     signal,

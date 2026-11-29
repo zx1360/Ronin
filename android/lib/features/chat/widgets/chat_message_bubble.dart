@@ -1,11 +1,9 @@
-import 'dart:io';
-
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:torrid/app/theme/theme_book.dart';
-import 'package:torrid/core/services/io/io_service.dart';
+import 'package:torrid/core/widgets/file_img_builder/file_img_builder.dart';
 import 'package:torrid/core/widgets/markdown_widget/md_viewer.dart';
 import 'package:torrid/features/chat/models/chat_models.dart';
 import 'package:torrid/providers/api_client/api_client_provider.dart';
@@ -315,30 +313,17 @@ class _AttachmentStrip extends ConsumerWidget {
                         fit: BoxFit.cover,
                         errorWidget: (_, __, ___) => const _BrokenImage(),
                       )
-                    : _LocalImage(relativePath: item.imagePath ?? ''),
+                    : FileImageBuilder(
+                        relativeImagePath: item.imagePath ?? '',
+                        width: 96,
+                        height: 96,
+                        placeholder: const _BrokenImage(),
+                        errorWidget: const _BrokenImage(),
+                      ),
               ),
             ),
         ],
       ),
-    );
-  }
-}
-
-/// 本地图片（IoService 相对路径）。
-class _LocalImage extends StatelessWidget {
-  const _LocalImage({required this.relativePath});
-
-  final String relativePath;
-
-  @override
-  Widget build(BuildContext context) {
-    return FutureBuilder<File?>(
-      future: IoService.getImageFile(relativePath),
-      builder: (context, snapshot) {
-        final file = snapshot.data;
-        if (file == null) return const _BrokenImage();
-        return Image.file(file, fit: BoxFit.cover);
-      },
     );
   }
 }
@@ -356,7 +341,7 @@ class _BrokenImage extends StatelessWidget {
   }
 }
 
-/// 输出中的动态省略号。
+/// 输出中的加载指示器。
 class _TypingDots extends StatelessWidget {
   const _TypingDots();
 
@@ -364,7 +349,7 @@ class _TypingDots extends StatelessWidget {
   Widget build(BuildContext context) {
     return const SizedBox(
       width: 12,
-      height: 6,
+      height: 12,
       child: CircularProgressIndicator(strokeWidth: 1.6),
     );
   }

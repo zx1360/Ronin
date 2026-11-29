@@ -6,6 +6,10 @@ import 'package:torrid/features/booklet/models/history_entry.dart';
 import 'package:torrid/features/booklet/providers/data_source_provider.dart';
 import 'package:torrid/features/booklet/providers/history_provider.dart';
 
+final _fmtDotDate = DateFormat('yyyy.MM.dd');
+final _fmtYearMonth = DateFormat('yyyy年MM月');
+final _fmtMonthDay = DateFormat('MM月dd日');
+
 class BookletHistoryPage extends ConsumerStatefulWidget {
   final String? styleId;
   const BookletHistoryPage({super.key, this.styleId});
@@ -55,7 +59,7 @@ class _BookletHistoryPageState extends ConsumerState<BookletHistoryPage> {
                   DropdownMenuItem(
                     value: style.id,
                     child: Text(
-                      '${DateFormat('yyyy.MM.dd').format(style.startDate)} · ${style.tasks.map((task) => task.title).take(2).join(' / ')}',
+                      '${_fmtDotDate.format(style.startDate)} · ${style.tasks.map((task) => task.title).take(2).join(' / ')}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -97,7 +101,7 @@ class _BookletHistoryPageState extends ConsumerState<BookletHistoryPage> {
                           Padding(
                             padding: const EdgeInsets.symmetric(vertical: 8),
                             child: Text(
-                              DateFormat('yyyy年MM月').format(date),
+                              _fmtYearMonth.format(date),
                               style: Theme.of(context).textTheme.titleMedium,
                             ),
                           ),
@@ -163,7 +167,7 @@ class _HistoryCard extends StatelessWidget {
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       Text(
-                        '${DateFormat('MM月dd日').format(record.date)} ${weekdays[record.date.weekday - 1]}',
+                        '${_fmtMonthDay.format(record.date)} ${weekdays[record.date.weekday - 1]}',
                         style: Theme.of(context).textTheme.titleSmall,
                       ),
                       if (record.mood != null)

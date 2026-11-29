@@ -68,9 +68,5 @@ func (e *Engine) ChatInfo(ctx context.Context) ChatInfo {
 
 func (e *Engine) RefreshDiagnostics() {
 	e.ollama.RefreshModels()
-	for _, sidecar := range e.sidecars() {
-		sidecar.probeMu.Lock()
-		sidecar.probe = nil
-		sidecar.probeMu.Unlock()
-	}
+	e.probe.clear()
 }

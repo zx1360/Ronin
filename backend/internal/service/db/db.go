@@ -159,6 +159,13 @@ func Read() *sql.DB {
 	return readPool
 }
 
+// WithRead 以默认超时上下文在读连接池执行查询。
+func WithRead[T any](fn func(ctx context.Context, conn *sql.DB) (T, error)) (T, error) {
+	ctx, cancel := GetDefaultCtx()
+	defer cancel()
+	return fn(ctx, readPool)
+}
+
 // Ping 探测数据库可用性。
 func Ping(ctx context.Context) error {
 	if writePool == nil {

@@ -11,9 +11,11 @@ import 'package:torrid/features/gallery/services/gallery_write_buffer.dart';
 
 part 'album_providers.g.dart';
 
-final albumPeopleProvider = FutureProvider.autoDispose<List<AiPerson>>(
-  (ref) => ref.watch(aiApiProvider).fetchPersons(),
-);
+final albumPeopleProvider = FutureProvider.autoDispose<List<AiPerson>>((ref) {
+  final token = CancelToken();
+  ref.onDispose(token.cancel);
+  return ref.watch(aiApiProvider).fetchPersons(cancelToken: token);
+});
 
 /// 媒体筛选条件
 ///
@@ -157,8 +159,10 @@ const int _kPageSize = 60;
 
 /// AI 不可用或暂无产物时返回空列表，页面据此隐藏 AI 标签入口。
 final albumAiTagsProvider = FutureProvider<List<AiTagCount>>((ref) async {
+  final token = CancelToken();
+  ref.onDispose(token.cancel);
   try {
-    return await ref.watch(aiApiProvider).fetchTags();
+    return await ref.watch(aiApiProvider).fetchTags(cancelToken: token);
   } catch (_) {
     return const <AiTagCount>[];
   }

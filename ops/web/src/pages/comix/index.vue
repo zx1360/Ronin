@@ -1,32 +1,37 @@
-<script>
+<script setup>
 import { ref } from 'vue';
 import { navigate } from '../../store.js';
 import Card from '../../components/Card.vue';
 import Placeholder from '../../components/Placeholder.vue';
+import MediaTile from '../../components/MediaTile.vue';
 import { FILTERS, TABS } from './helpers.js';
 import { useComixBoard } from './board.js';
 
-export default {
-  components: { Card, Placeholder },
-  setup() {
-    const board = useComixBoard();
-    const tab = ref('url');
+const {
+  busy, onTabChange,
+  configError, comixAvailable, comixMessage, comixPython, comixRoot, runInit,
+  sites, sitesError, loadSites,
+  tasksError,
+  urlInput, latestInput, submitResults, submitUrls,
+  comics, comicsError, comicsLoading, keyword, statusFilter, filteredComics, loadComics,
+  checkDownload, checkLatest, runUpdateCheck, runClean,
+  downloadTarget, downloadForm, downloadError, openDownload, submitDownload,
+  toggleComicFlag, removeComic,
+  chaptersComic, chapters, chaptersError, chaptersLoading, chapterKeyword,
+  chapterDoneCount, chapterFailedCount, filteredChapters, openChapters, closeChapters,
+} = useComixBoard();
 
-    const selectTab = (name) => {
-      tab.value = name;
-      board.onTabChange(name);
-    };
-
-    return { ...board, navigate, tab, selectTab, TABS, FILTERS };
-  },
+const tab = ref('url');
+const selectTab = (name) => {
+  tab.value = name;
+  onTabChange(name);
 };
 </script>
 
 <template>
   <div>
     <div class="tabs">
-      <button v-for="item in TABS" :key="item.value"
-              :class="{ active: tab === item.value }" @click="selectTab(item.value)">
+      <button v-for="item in TABS" :key="item.value" :class="{ active: tab === item.value }" @click="selectTab(item.value)">
         {{ item.label }}
       </button>
       <button @click="navigate('/tasks')">任务与日志 ↗</button>
@@ -42,22 +47,20 @@ export default {
               仅下载最新 N 章（留空=全部）
               <input v-model="latestInput" placeholder="例如 20" />
             </label>
-            <span class="small muted" style="flex: 1; min-width: 240px">
+            <span class="small muted grow" style="min-width: 240px">
               留空将下载全部未完成章节（大章节漫画耗时较长，建议先限量试跑）
             </span>
           </div>
           <div class="row">
-            <button class="primary" :disabled="submitting || !comixAvailable" @click="submitUrls()">
-              {{ submitting ? '提交中…' : '开始下载' }}
+            <button class="primary" :disabled="busy || !comixAvailable" @click="submitUrls()">
+              {{ busy ? '提交中…' : '开始下载' }}
             </button>
-            <span class="small" style="color: var(--warning)" v-if="!comixAvailable">
-              comix 不可用，无法提交下载
-            </span>
+            <span class="small warning" v-if="!comixAvailable">comix 不可用，无法提交下载</span>
           </div>
         </div>
 
         <Placeholder v-if="tasksError" :error="tasksError" />
-        <div v-if="submitResults.length" style="margin-top: 16px">
+        <div v-if="submitResults.length" class="mt-md">
           <h2 class="section-title">提交结果</h2>
           <table class="data">
             <thead>
@@ -67,10 +70,15 @@ export default {
               <tr v-for="(item, index) in submitResults" :key="index">
                 <td class="mono">{{ item.url }}</td>
                 <td>{{ item.site || '—' }}</td>
-                <td><button v-if="item.taskId" class="ghost sm" @click="navigate('/tasks?task=' + encodeURIComponent('comix:' + item.taskId))">{{ item.taskId }} ↗</button><span v-else>—</span></td>
+                <td>
+                  <button v-if="item.taskId" class="ghost sm" @click="navigate('/tasks?task=' + encodeURIComponent('comix:' + item.taskId))">
+                    {{ item.taskId }} ↗
+                  </button>
+                  <span v-else>—</span>
+                </td>
                 <td><span class="badge" :class="item.kind">{{ item.text }}</span></td>
                 <td class="small">
-                  <div v-if="item.reason" style="color: var(--error)">{{ item.reason }}</div>
+                  <div v-if="item.reason" class="error">{{ item.reason }}</div>
                   <div class="muted" v-if="item.summary">{{ item.summary }}</div>
                   <span class="muted" v-if="!item.reason && !item.summary">—</span>
                 </td>
@@ -86,13 +94,13 @@ export default {
             <span class="badge" :class="comixAvailable ? 'success' : 'error'">
               {{ comixAvailable ? '可用' : '不可用' }}
             </span>
-            <button class="ghost sm" :disabled="initRunning" @click="runInit()">
-              {{ initRunning ? '初始化中…' : '初始化（建表并注册站点）' }}
+            <button class="ghost sm" :disabled="busy" @click="runInit()">
+              {{ busy ? '执行中…' : '初始化（建表并注册站点）' }}
             </button>
           </template>
           <Placeholder v-if="configError" :error="'获取 comix 配置失败: ' + configError" />
           <div class="col" v-else>
-            <div class="small" style="color: var(--warning)" v-if="!comixAvailable">
+            <div class="small warning" v-if="!comixAvailable">
               comix 不可用{{ comixMessage ? '：' + comixMessage : '：请检查服务端 COMIX_PYTHON / COMIX_ROOT 配置' }}
             </div>
             <div class="small muted" v-else>comix 已就绪{{ comixMessage ? '：' + comixMessage : '' }}</div>
@@ -107,8 +115,7 @@ export default {
           <template #actions>
             <button class="ghost sm" @click="loadSites()">刷新</button>
           </template>
-          <Placeholder v-if="sitesError"
-                       :error="'站点列表不可用: ' + sitesError + '（comix 表可能尚未初始化，可执行上方「初始化」）'" />
+          <Placeholder v-if="sitesError" :error="'站点列表不可用: ' + sitesError + '（comix 表可能尚未初始化，可执行上方「初始化」）'" />
           <Placeholder v-else-if="!sites.length" text="暂无已注册站点" />
           <div class="row" v-else>
             <span v-for="site in sites" :key="site.code" class="badge" :class="site.enabled ? 'info' : ''">
@@ -122,7 +129,7 @@ export default {
     <template v-else-if="tab === 'library'">
       <Card title="漫画库">
         <template #actions>
-          <button class="ghost sm" @click="loadComics()">刷新</button>
+          <button class="ghost sm" :disabled="comicsLoading" @click="loadComics()">刷新</button>
         </template>
         <div class="row">
           <label class="field" style="min-width: 240px">
@@ -143,53 +150,53 @@ export default {
             <input v-model="checkLatest" placeholder="例如 5" />
           </label>
           <span class="spacer"></span>
-          <button @click="runUpdateCheck(null, true)">全站追更检查</button>
-          <button class="ghost" @click="runClean()">孤儿回收</button>
+          <button :disabled="busy" @click="runUpdateCheck(null, true)">全站追更检查</button>
+          <button class="ghost" :disabled="busy" @click="runClean()">孤儿回收</button>
         </div>
-        <div class="small muted">
-          共 {{ comics.length }} 部 · 匹配 {{ filteredComics.length }} 部
-        </div>
+        <div class="small muted">共 {{ comics.length }} 部 · 匹配 {{ filteredComics.length }} 部</div>
 
         <Placeholder v-if="comicsError" :error="'漫画库加载失败: ' + comicsError" />
         <Placeholder v-else-if="comicsLoading && !comics.length" text="正在加载漫画库…" />
-        <Placeholder v-else-if="!filteredComics.length"
-                     :text="comics.length ? '没有匹配的漫画' : '暂无已登记漫画'" />
-        <div class="media-grid" v-else style="grid-template-columns: repeat(auto-fill, minmax(220px, 1fr))">
-          <div class="media-tile" v-for="comic in filteredComics" :key="comic.comic_id">
-            <img v-if="comic.coverPath" :src="comic.coverPath" loading="lazy" alt="" style="height: 180px" />
-            <div v-else style="height: 180px; display: flex; align-items: center; justify-content: center; background: #111; color: var(--on-surface-variant); font-size: 12px">
-              无封面
+        <Placeholder v-else-if="!filteredComics.length" :text="comics.length ? '没有匹配的漫画' : '暂无已登记漫画'" />
+        <div class="media-grid comics" v-else>
+          <MediaTile
+            v-for="comic in filteredComics"
+            :key="comic.comic_id"
+            :src="comic.coverPath"
+            img-height="180px"
+            missing-text="无封面"
+          >
+            <div style="font-size: 12px; font-weight: 600; color: var(--on-surface)">{{ comic.title }}</div>
+            <div>{{ comic.site_name || comic.site || '未知站点' }} · #{{ comic.comic_id }}</div>
+            <div class="row" style="gap: 4px; margin: 4px 0">
+              <span class="badge">{{ comic.chapter_count }} 章 / {{ comic.image_count }} 图</span>
+              <span class="badge" :class="comic.pending > 0 ? 'warning' : 'success'">
+                {{ comic.downloaded }}/{{ comic.total_chapters }}
+              </span>
+              <span class="badge error" v-if="comic.failed > 0">失败 {{ comic.failed }}</span>
+              <span class="badge" :class="comic.is_public ? 'success' : 'warning'">
+                {{ comic.is_public ? '公开' : '隐藏' }}
+              </span>
+              <span class="badge info" v-if="comic.readed">已读</span>
+              <span class="badge" v-if="comic.is_legacy">legacy</span>
             </div>
-            <div class="meta">
-              <div style="font-size: 12px; font-weight: 600; color: var(--on-surface)">{{ comic.title }}</div>
-              <div>{{ comic.site_name || comic.site || '未知站点' }} · #{{ comic.comic_id }}</div>
-              <div class="row" style="gap: 4px; margin: 4px 0">
-                <span class="badge">{{ comic.chapter_count }} 章 / {{ comic.image_count }} 图</span>
-                <span class="badge" :class="comic.pending > 0 ? 'warning' : 'success'">
-                  {{ comic.downloaded }}/{{ comic.total_chapters }}
-                </span>
-                <span class="badge error" v-if="comic.failed > 0">失败 {{ comic.failed }}</span>
-                <span class="badge" :class="comic.is_public ? 'success' : 'warning'">
-                  {{ comic.is_public ? '公开' : '隐藏' }}
-                </span>
-                <span class="badge info" v-if="comic.readed">已读</span>
-                <span class="badge" v-if="comic.is_legacy">legacy</span>
-              </div>
-              <div class="progress" :title="comic.downloaded + '/' + comic.total_chapters">
-                <div :style="{ width: comic.percent + '%' }"></div>
-              </div>
-              <div class="row" style="gap: 4px; margin-top: 6px">
-                <button class="sm" @click="openDownload(comic)">下载</button>
-                <button class="sm" :disabled="comic.is_legacy"
-                        :title="comic.is_legacy ? 'legacy 资源不参与追更' : '追更检查'"
-                        @click="runUpdateCheck(comic, false)">追更</button>
-                <button class="sm" @click="openChapters(comic)">章节</button>
-                <button class="sm" @click="toggleComicFlag(comic, 'is_public')">{{ comic.is_public ? '隐藏' : '公开' }}</button>
-                <button class="sm" @click="toggleComicFlag(comic, 'readed')">{{ comic.readed ? '标未读' : '标已读' }}</button>
-                <button class="sm danger" @click="removeComic(comic)">删除</button>
-              </div>
+            <div class="progress" :title="comic.downloaded + '/' + comic.total_chapters">
+              <div :style="{ width: comic.percent + '%' }"></div>
             </div>
-          </div>
+            <div class="row" style="gap: 4px; margin-top: 6px">
+              <button class="sm" :disabled="busy" @click.stop="openDownload(comic)">下载</button>
+              <button
+                class="sm"
+                :disabled="busy || comic.is_legacy"
+                :title="comic.is_legacy ? 'legacy 资源不参与追更' : '追更检查'"
+                @click.stop="runUpdateCheck(comic, false)"
+              >追更</button>
+              <button class="sm" @click.stop="openChapters(comic)">章节</button>
+              <button class="sm" :disabled="busy" @click.stop="toggleComicFlag(comic, 'is_public')">{{ comic.is_public ? '隐藏' : '公开' }}</button>
+              <button class="sm" :disabled="busy" @click.stop="toggleComicFlag(comic, 'readed')">{{ comic.readed ? '标未读' : '标已读' }}</button>
+              <button class="sm danger" :disabled="busy" @click.stop="removeComic(comic)">删除</button>
+            </div>
+          </MediaTile>
         </div>
       </Card>
 
@@ -212,9 +219,9 @@ export default {
               <input type="checkbox" v-model="downloadForm.noRetryFailed" /> 不重试失败章节
             </label>
           </div>
-          <div class="small" style="color: var(--error)" v-if="downloadError">{{ downloadError }}</div>
+          <div class="small error" v-if="downloadError">{{ downloadError }}</div>
           <div class="row">
-            <button class="primary" @click="submitDownload()">开始下载</button>
+            <button class="primary" :disabled="busy" @click="submitDownload()">开始下载</button>
             <button class="ghost" @click="downloadTarget = null">取消</button>
           </div>
         </div>
@@ -256,6 +263,5 @@ export default {
         </template>
       </Card>
     </template>
-
   </div>
 </template>

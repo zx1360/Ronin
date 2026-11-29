@@ -1,16 +1,16 @@
 import 'package:flutter/material.dart';
+import 'package:torrid/features/booklet/models/style.dart';
 import 'package:torrid/features/booklet/widgets/routine/topbar/stat_item.dart';
 
-// 统计信息卡片组件.
 class Topbar extends StatelessWidget {
-  const Topbar({super.key, required this.stats});
+  const Topbar({super.key, required this.style, required this.latestStreak});
 
-  final Map<String, dynamic> stats;
+  final Style? style;
+  final int latestStreak;
 
   @override
   Widget build(BuildContext context) {
-    // 判断stats是否为空
-    final bool isStatsEmpty = stats.isEmpty;
+    final current = style;
 
     return Container(
       margin: const EdgeInsets.all(16),
@@ -26,11 +26,10 @@ class Topbar extends StatelessWidget {
           ),
         ],
       ),
-      // 根据stats是否为空显示不同内容
-      child: isStatsEmpty
+      child: current == null
           ? Center(
               child: Text(
-                "点击以新建样式",
+                '点击以新建样式',
                 style: TextStyle(
                   color: Colors.grey[700],
                   fontSize: 21,
@@ -42,18 +41,18 @@ class Topbar extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.spaceEvenly,
               children: [
                 StatItem(
-                  label: "累计打卡",
-                  value: "${stats["valid_check_in"]}天",
+                  label: '累计打卡',
+                  value: '${current.validCheckIn}天',
                   icon: Icons.calendar_today,
                 ),
                 StatItem(
-                  label: "全通天数",
-                  value: "${stats["fully_done"]}天",
+                  label: '全通天数',
+                  value: '${current.fullyDone}天',
                   icon: Icons.star,
                 ),
                 StatItem(
-                  label: "当前连续",
-                  value: "${stats["latest_streak"]}天",
+                  label: '当前连续',
+                  value: '$latestStreak天',
                   icon: Icons.fireplace,
                 ),
               ],

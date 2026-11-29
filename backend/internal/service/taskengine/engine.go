@@ -13,11 +13,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 )
 
 // Status 任务状态。
@@ -59,6 +61,17 @@ type Task struct {
 	// （CLI 的 traceback/错误信息都走 stderr）。不加 json tag 且非导出，不参与序列化。
 	stderrTail strings.Builder
 	logBytes   int
+}
+
+// Summary 返回启动任务时的精简元数据，供 ops 与 comix handler 复用。
+func (t *Task) Summary() map[string]any {
+	return map[string]any{
+		"task_id":    t.ID,
+		"name":       t.Name,
+		"status":     t.Status,
+		"command":    t.Command,
+		"started_at": t.StartedAt,
+	}
 }
 
 // Spec 描述一次任务如何执行。
@@ -302,7 +315,6 @@ func (m *Manager) failureReason(task *Task, exitCode int) error {
 	return errors.New(reason)
 }
 
-// appendStderrTail 保留 stderr 末尾内容（滚动裁剪，最长 maxStderrTail）。
 func (m *Manager) appendStderrTail(task *Task, line string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -311,8 +323,7 @@ func (m *Manager) appendStderrTail(task *Task, line string) {
 	}
 	task.stderrTail.WriteString(line)
 	if task.stderrTail.Len() > maxStderrTail {
-		tail := task.stderrTail.String()
-		tail = tail[len(tail)-maxStderrTail:]
+		tail := tailUTF8(task.stderrTail.String(), maxStderrTail)
 		task.stderrTail.Reset()
 		task.stderrTail.WriteString(tail)
 	}
@@ -355,15 +366,21 @@ func (m *Manager) Stop(taskID string) error {
 		m.appendLog(task, "system", "正在中断任务...")
 	}
 
-	// 尽力清理进程树（权限允许时）
-	if process != nil && process.Process != nil {
-		if os.PathSeparator == '\\' {
-			_ = exec.Command("taskkill", "/PID", fmt.Sprint(process.Process.Pid), "/T", "/F").Run()
-		}
-		// 主进程 TerminateProcess（幂等；进程已退出时返回错误可忽略）
-		_ = process.Process.Kill()
-	}
+	KillProcessTree(process)
 	return nil
+}
+
+// KillProcessTree 终止主进程及其进程树（Windows 下先用 taskkill 回收子进程）。
+func KillProcessTree(proc *exec.Cmd) {
+	if proc == nil || proc.Process == nil {
+		return
+	}
+	if runtime.GOOS == "windows" {
+		if err := exec.Command("taskkill", "/PID", fmt.Sprint(proc.Process.Pid), "/T", "/F").Run(); err == nil {
+			return
+		}
+	}
+	_ = proc.Process.Kill()
 }
 
 // Get 获取任务详情。
@@ -455,10 +472,15 @@ func (m *Manager) appendLog(task *Task, stream, text string) {
 func (m *Manager) logLocked(task *Task, entry LogEntry) {
 	task.Logs = append(task.Logs, entry)
 	task.logBytes += len(entry.Text)
+	trimmed := false
 	for len(task.Logs) > m.maxLogs || task.logBytes > maxLogBytes {
 		task.logBytes -= len(task.Logs[0].Text)
 		task.Logs[0] = LogEntry{}
 		task.Logs = task.Logs[1:]
+		trimmed = true
+	}
+	if trimmed && cap(task.Logs) > 2*m.maxLogs && len(task.Logs) <= m.maxLogs {
+		task.Logs = append([]LogEntry(nil), task.Logs...)
 	}
 }
 
@@ -471,18 +493,17 @@ func (m *Manager) finish(task *Task, status Status, result any, exitCode int, er
 	if result != nil {
 		task.Result = result
 	}
-	// 只记录非零退出码，避免界面上出现无意义的 exit_code=0
 	if exitCode != 0 {
 		task.ExitCode = &exitCode
 	}
 	if err != nil {
 		task.Error = err.Error()
 		if len(task.Error) > maxStderrTail {
-			task.Error = task.Error[:maxStderrTail/2] + " …（已截断）… " + task.Error[len(task.Error)-maxStderrTail/2:]
+			half := maxStderrTail / 2
+			task.Error = headUTF8(task.Error, half) + " …（已截断）… " + tailUTF8(task.Error, half)
 		}
 		m.logLocked(task, LogEntry{Time: now, Stream: "system", Text: task.Error})
 	}
-	// 终态及时裁剪；无人打开运维页时也保持固定内存上限。
 	done := make([]*Task, 0, m.maxDone+1)
 	for _, item := range m.tasks {
 		if !active(item.Status) {
@@ -493,4 +514,26 @@ func (m *Manager) finish(task *Task, status Status, result any, exitCode int, er
 	for _, item := range done[min(m.maxDone, len(done)):] {
 		delete(m.tasks, item.ID)
 	}
+}
+
+func headUTF8(s string, maxBytes int) string {
+	if len(s) <= maxBytes {
+		return s
+	}
+	end := maxBytes
+	for end > 0 && !utf8.RuneStart(s[end]) {
+		end--
+	}
+	return s[:end]
+}
+
+func tailUTF8(s string, maxBytes int) string {
+	if len(s) <= maxBytes {
+		return s
+	}
+	start := len(s) - maxBytes
+	for start < len(s) && !utf8.RuneStart(s[start]) {
+		start++
+	}
+	return s[start:]
 }

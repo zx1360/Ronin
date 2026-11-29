@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import re
+from functools import cache
 from typing import List, Tuple
 from urllib.parse import quote, urljoin
 
@@ -21,8 +22,11 @@ from .base import BaseAdapter
 # 详情页链接形如 /335xm/
 _DETAIL_RE = re.compile(r"/(\d+xm)/?$")
 
-# 该站固定桌面 UA，避免命中移动版页面
-_DESKTOP_UA = UserAgent(platforms=["desktop"])
+
+@cache
+def _desktop_ua() -> UserAgent:
+    """该站对移动 UA 返回移动版页面，延迟初始化桌面 UA。"""
+    return UserAgent(platforms=["desktop"])
 
 
 class XmanhuaAdapter(BaseAdapter):
@@ -33,12 +37,9 @@ class XmanhuaAdapter(BaseAdapter):
 
     def headers(self, referer: str = "") -> dict:
         h = super().headers(referer)
-        h["User-Agent"] = _DESKTOP_UA.random
+        h["User-Agent"] = _desktop_ua().random
         return h
 
-    # ------------------------------------------------------------------
-    # search
-    # ------------------------------------------------------------------
     def search(self, name: str) -> List[ComicInfo]:
         url = f"{self.base_url}search?title={quote(name)}"
         root = etree.HTML(self.get(url).text)
@@ -66,9 +67,6 @@ class XmanhuaAdapter(BaseAdapter):
             )
         return self.normalize_match(results, name)
 
-    # ------------------------------------------------------------------
-    # get_chapters
-    # ------------------------------------------------------------------
     def get_chapters(self, detail_url: str) -> ComicDetail:
         root = etree.HTML(self.get(detail_url).text)
 
@@ -103,9 +101,7 @@ class XmanhuaAdapter(BaseAdapter):
         )
         return ComicDetail(comic=comic, chapters=chapters)
 
-    # ------------------------------------------------------------------
     # packer 反混淆（站点特有，纯 Python 实现）
-    # ------------------------------------------------------------------
     _PACKER_ARGS_RE = re.compile(
         r"\('((?:[^'\\]|\\.)*)'\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*"
         r"'((?:[^'\\]|\\.)*)'(?:\s*\.split\(\s*'\|'\s*\))?\s*,",
@@ -135,9 +131,6 @@ class XmanhuaAdapter(BaseAdapter):
         decoded = re.sub(r"\b\w+\b", lambda mo: mapping.get(mo.group(0), mo.group(0)), body)
         return decoded.replace("\\'", "'")
 
-    # ------------------------------------------------------------------
-    # 章节图片链接（纯 requests + ashx 接口）
-    # ------------------------------------------------------------------
     def _extract_js_var(self, html: str, name: str) -> str:
         match = re.search(
             name + r'\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^;\s]+))',
@@ -191,32 +184,39 @@ class XmanhuaAdapter(BaseAdapter):
         return self._parse_ashx_response(resp.text)
 
     def _fetch_chapter_image_urls(self, chapter_url: str) -> Tuple[List[str], int]:
-        urls_map: dict[int, str] = {}
-        with self.session() as session:
-            response = session.get(chapter_url, headers=self.headers(), timeout=self.img_timeout_sec)
-            response.raise_for_status()
-            html = response.text
-            cid = self._extract_js_var(html, "XMANHUA_CID")
-            mid = self._extract_js_var(html, "XMANHUA_MID")
-            image_count = int(self._extract_js_var(html, "XMANHUA_IMAGE_COUNT"))
-            sign = self._extract_js_var(html, "XMANHUA_VIEWSIGN")
-            dt = self._extract_js_var(html, "XMANHUA_VIEWSIGN_DT")
+        last_error: Exception | None = None
+        for _ in range(self.chapter_retry_times):
+            try:
+                urls_map: dict[int, str] = {}
+                with self.session() as session:
+                    response = session.get(chapter_url, headers=self.headers(), timeout=self.img_timeout_sec)
+                    response.raise_for_status()
+                    html = response.text
+                    cid = self._extract_js_var(html, "XMANHUA_CID")
+                    mid = self._extract_js_var(html, "XMANHUA_MID")
+                    image_count = int(self._extract_js_var(html, "XMANHUA_IMAGE_COUNT"))
+                    sign = self._extract_js_var(html, "XMANHUA_VIEWSIGN")
+                    dt = self._extract_js_var(html, "XMANHUA_VIEWSIGN_DT")
 
-            # 接口按页返回滑动窗口，按文件名页码收集去重。
-            for page in range(1, image_count + 1):
-                for url in self._fetch_ashx_page(session, chapter_url, cid, mid, page, sign, dt):
-                    matched = re.search(r"/(\d+)_", url)
-                    if not matched:
-                        continue
-                    page_no = int(matched.group(1))
-                    if 1 <= page_no <= image_count:
-                        urls_map.setdefault(page_no, url)
-                if len(urls_map) >= image_count:
-                    break
-                if page % 10 == 0:
-                    self.sleep()
+                    # 接口按页返回滑动窗口，按文件名页码收集去重。
+                    for page in range(1, image_count + 1):
+                        for url in self._fetch_ashx_page(session, chapter_url, cid, mid, page, sign, dt):
+                            matched = re.search(r"/(\d+)_", url)
+                            if not matched:
+                                continue
+                            page_no = int(matched.group(1))
+                            if 1 <= page_no <= image_count:
+                                urls_map.setdefault(page_no, url)
+                        if len(urls_map) >= image_count:
+                            break
+                        if page % 10 == 0:
+                            self.sleep()
 
-        if len(urls_map) < image_count:
-            missing = [i for i in range(1, image_count + 1) if i not in urls_map]
-            raise RuntimeError(f"图片收集不完整，缺失页: {missing}")
-        return [urls_map[i] for i in range(1, image_count + 1)], image_count
+                if len(urls_map) < image_count:
+                    missing = [i for i in range(1, image_count + 1) if i not in urls_map]
+                    raise RuntimeError(f"图片收集不完整，缺失页: {missing}")
+                return [urls_map[i] for i in range(1, image_count + 1)], image_count
+            except Exception as exc:
+                last_error = exc
+                self.sleep()
+        raise RuntimeError(f"章节页面抓取失败: {last_error}")

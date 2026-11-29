@@ -5,7 +5,6 @@ export const TABS = [
   { value: 'library', label: '漫画库' },
 ];
 
-/** 漫画库前端过滤项（接口只按库内字段返回，没有服务端过滤参数）。 */
 export const FILTERS = [
   { value: 'all', label: '全部' },
   { value: 'public', label: '公开' },
@@ -17,24 +16,19 @@ export const FILTERS = [
   { value: 'legacy', label: 'legacy 资源' },
 ];
 
-/** 业务级错误：进程正常结束但 CLI 返回 ok=false。 */
-export function isBusinessError(task) {
-  return !!(task && task.result && task.result.ok === false);
-}
+const isBusinessError = (task) => !!(task?.result && task.result.ok === false);
 
-/** 失败语义：进程级失败/中断、业务 ok=false、非零退出码都算失败。 */
 function taskFailure(task) {
   if (!task) return false;
   const exitCode = task.exit_code;
   return (
-    task.status === 'failed' ||
-    task.status === 'killed' ||
-    isBusinessError(task) ||
-    (exitCode !== null && exitCode !== undefined && exitCode !== 0)
+    task.status === 'failed'
+    || task.status === 'killed'
+    || isBusinessError(task)
+    || (exitCode !== null && exitCode !== undefined && exitCode !== 0)
   );
 }
 
-/** 任务状态文案（finished + ok=false 显示为业务错误）。 */
 export function comixStatusText(task) {
   if (!task) return '未知';
   if (isBusinessError(task) && task.status === 'finished') return '业务错误';
@@ -47,8 +41,14 @@ export function comixStatusKind(task) {
   return taskStatusKind(task.status);
 }
 
-/** 失败原因：业务错误优先，再退回任务级 error / stderr 首行。 */
-export function taskFailureReason(task) {
+function firstLine(text) {
+  const str = String(text);
+  const index = str.indexOf('\n');
+  const line = index >= 0 ? str.slice(0, index) : str;
+  return line.length > 160 ? `${line.slice(0, 160)}…` : line;
+}
+
+function taskFailureReason(task) {
   if (!task) return '';
   const result = task.result || {};
   if (typeof result.error === 'string' && result.error) return result.error;
@@ -57,11 +57,53 @@ export function taskFailureReason(task) {
   return '';
 }
 
-/** 任务结果摘要（下载/失败/新章节/追更/回收统计），无结果返回空串。 */
+function updateCheckSummary(reports) {
+  const parts = [];
+  const details = [];
+  let newCount = 0;
+  let errorCount = 0;
+  for (const report of reports) {
+    if (!report || typeof report !== 'object') continue;
+    if (Array.isArray(report.new_chapters)) newCount += report.new_chapters.length;
+    const name = report.title || report.comic_id || '';
+    if (typeof report.error === 'string' && report.error) {
+      errorCount += 1;
+      details.push(`${name}: 站点不可达`);
+      continue;
+    }
+    if (typeof report.message === 'string' && report.message) details.push(`${name}: ${report.message}`);
+  }
+  parts.push(`检查 ${reports.length} 部`);
+  parts.push(newCount > 0 ? `新增 ${newCount} 章` : '无新章节');
+  if (errorCount > 0) parts.push(`${errorCount} 部站点不可达`);
+  if (details.length) parts.push(details.join('；'));
+  return parts;
+}
+
+function downloadSummary(data, prefix) {
+  const parts = [];
+  const { downloaded, failed } = data;
+  if (Array.isArray(downloaded) && downloaded.length) {
+    parts.push(`${prefix}下载成功 ${downloaded.length} 章`);
+  }
+  if (Array.isArray(failed) && failed.length) {
+    parts.push(`${prefix}失败 ${failed.length} 章（已重试一轮）`);
+    const first = failed[0];
+    if (first && typeof first === 'object' && typeof first.error === 'string' && first.error) {
+      parts.push(`示例: ${firstLine(first.error)}`);
+    }
+  }
+  if (Array.isArray(downloaded) && !downloaded.length && (!Array.isArray(failed) || !failed.length)) {
+    parts.push('无待下载章节');
+  }
+  if (typeof data.message === 'string' && data.message) parts.push(data.message);
+  return parts;
+}
+
 export function taskSummary(task) {
-  const result = task && task.result;
+  const result = task?.result;
   if (!result || typeof result !== 'object') return '';
-  const data = result.data;
+  const { data } = result;
   if (result.ok === true && data && typeof data === 'object') {
     const parts = [];
     if (typeof data.title === 'string' && data.title) parts.push(data.title);
@@ -85,59 +127,6 @@ export function taskSummary(task) {
   return '';
 }
 
-function updateCheckSummary(reports) {
-  const parts = [];
-  const details = [];
-  let newCount = 0;
-  let errorCount = 0;
-  for (const report of reports) {
-    if (!report || typeof report !== 'object') continue;
-    if (Array.isArray(report.new_chapters)) newCount += report.new_chapters.length;
-    const name = report.title || report.comic_id || '';
-    if (typeof report.error === 'string' && report.error) {
-      // 站点不可达必须显式暴露，否则无法与"检查了但没更新"区分
-      errorCount += 1;
-      details.push(`${name}: 站点不可达`);
-      continue;
-    }
-    if (typeof report.message === 'string' && report.message) details.push(`${name}: ${report.message}`);
-  }
-  parts.push(`检查 ${reports.length} 部`);
-  parts.push(newCount > 0 ? `新增 ${newCount} 章` : '无新章节');
-  if (errorCount > 0) parts.push(`${errorCount} 部站点不可达`);
-  if (details.length) parts.push(details.join('；'));
-  return parts;
-}
-
-/** 下载结果摘要（downloaded/failed/message）。 */
-function downloadSummary(data, prefix) {
-  const parts = [];
-  const downloaded = data.downloaded;
-  const failed = data.failed;
-  if (Array.isArray(downloaded) && downloaded.length) {
-    parts.push(`${prefix}下载成功 ${downloaded.length} 章`);
-  }
-  if (Array.isArray(failed) && failed.length) {
-    parts.push(`${prefix}失败 ${failed.length} 章（已重试一轮）`);
-    const first = failed[0];
-    if (first && typeof first === 'object' && typeof first.error === 'string' && first.error) {
-      parts.push(`示例: ${firstLine(first.error)}`);
-    }
-  }
-  if (Array.isArray(downloaded) && !downloaded.length && (!Array.isArray(failed) || !failed.length)) {
-    parts.push('无待下载章节');
-  }
-  if (typeof data.message === 'string' && data.message) parts.push(data.message);
-  return parts;
-}
-
-function firstLine(text) {
-  const index = String(text).indexOf('\n');
-  const line = index >= 0 ? String(text).slice(0, index) : String(text);
-  return line.length > 160 ? `${line.slice(0, 160)}…` : line;
-}
-
-/** 网址下载的单条提交结果（/API/comix/download-url 的 data.tasks 元素）。 */
 export function normalizeSubmit(item) {
   const source = item && typeof item === 'object' ? item : {};
   return {
@@ -149,7 +138,6 @@ export function normalizeSubmit(item) {
   };
 }
 
-/** 把提交结果与任务快照合并成展示视图（任务可能尚未出现在列表里）。 */
 export function submitResultView(item, task) {
   if (!item.taskId) {
     return {
@@ -173,7 +161,6 @@ export function submitResultView(item, task) {
   };
 }
 
-/** 「仅下载最新 N 章」校验：返回错误文案，null 表示合法（留空=不限量）。 */
 export function validateLatest(raw) {
   const text = String(raw || '').trim();
   if (!text) return null;
@@ -182,10 +169,10 @@ export function validateLatest(raw) {
   return null;
 }
 
-/** 章节区间校验：`1-5,8,10-12`；返回错误文案，null 表示合法。 */
 export function validateRange(raw) {
   const text = String(raw || '').trim();
   if (!text) return null;
+  let count = 0;
   for (const part of text.split(',')) {
     const segment = part.trim();
     if (!segment) continue;
@@ -198,7 +185,9 @@ export function validateRange(raw) {
       if (end <= 0) return `章节号必须为正整数："${segment}"`;
       if (end < start) return `区间结束值小于起始值："${segment}"`;
     }
+    count += 1;
   }
+  if (count === 0) return '章节区间格式无效（应形如 1-5,8,10-12）';
   return null;
 }
 
@@ -208,10 +197,5 @@ const CHAPTER_STATUS = {
   pending: ['', '待下'],
 };
 
-export function chapterStatusText(status) {
-  return (CHAPTER_STATUS[status] || ['', status || '未知'])[1];
-}
-
-export function chapterStatusKind(status) {
-  return (CHAPTER_STATUS[status] || [''])[0];
-}
+export const chapterStatusText = (status) => (CHAPTER_STATUS[status] || ['', status || '未知'])[1];
+export const chapterStatusKind = (status) => (CHAPTER_STATUS[status] || [''])[0];

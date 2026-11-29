@@ -3,9 +3,14 @@ import { useApi, assetUrl } from '../api.js';
 import { toast } from '../store.js';
 import { applySyncDelta, syncCollections, syncVersion } from './sync.js';
 
+const HIDDEN_LABEL_ID = '00000000-0000-4000-8000-000000000001';
+
 export const moods = [
-  { value: 'happy', label: '🥳 开心' }, { value: 'calm', label: '😌 平静' },
-  { value: 'sad', label: '😢 难过' }, { value: 'angry', label: '😤 生气' }, { value: 'tired', label: '😴 疲惫' },
+  { value: 'happy', label: '🥳 开心' },
+  { value: 'calm', label: '😌 平静' },
+  { value: 'sad', label: '😢 难过' },
+  { value: 'angry', label: '😤 生气' },
+  { value: 'tired', label: '😴 疲惫' },
 ];
 export const moodText = (value) => moods.find((m) => m.value === value)?.label || '';
 export const clone = (value) => JSON.parse(JSON.stringify(value));
@@ -20,8 +25,12 @@ export function useUserData(module) {
   const api = useApi();
   const names = syncCollections(module);
   const data = ref(Object.fromEntries(names.map((name) => [name, []])));
-  const loading = ref(false), busy = ref(false), error = ref('');
+  const loading = ref(false);
+  const busy = ref(false);
+  const error = ref('');
   let cursor = 0;
+  let inflightRefresh = null;
+
   async function pull() {
     let result;
     let after = cursor;
@@ -38,21 +47,32 @@ export function useUserData(module) {
     cursor = next.cursor;
     data.value = next.data;
   }
-  async function refresh() {
-    if (api.signal.aborted || loading.value || busy.value) return;
+
+  function refresh() {
+    if (api.signal.aborted || busy.value) return Promise.resolve();
+    if (inflightRefresh) return inflightRefresh;
     loading.value = true;
     error.value = '';
-    try { await pull(); } catch (e) {
-      if (!api.signal.aborted) error.value = e.message;
-    }
-    finally { loading.value = false; }
+    inflightRefresh = pull()
+      .catch((e) => {
+        if (!api.signal.aborted) error.value = e.message;
+      })
+      .finally(() => {
+        loading.value = false;
+        inflightRefresh = null;
+      });
+    return inflightRefresh;
   }
-  async function save(changes, files = new Map(), { checkLabels = true, baseCursor = cursor } = {}) {
-    if (api.signal.aborted || busy.value || loading.value) return false;
+
+  async function save(changes, files = new Map(), { checkLabels = true, baseCursor } = {}) {
+    if (api.signal.aborted || busy.value) return false;
+    if (inflightRefresh) await inflightRefresh;
+    if (api.signal.aborted || busy.value) return false;
+    const effectiveCursor = baseCursor ?? cursor;
     busy.value = true;
     error.value = '';
     try {
-      const payload = { sync_version: syncVersion, ...changes, base_cursor: baseCursor };
+      const payload = { sync_version: syncVersion, ...changes, base_cursor: effectiveCursor };
       let body = payload;
       if (files.size) {
         body = new FormData();
@@ -75,7 +95,9 @@ export function useUserData(module) {
           return false;
         }
       }
-      const accepted = names.filter((name) => name !== 'essays').every((name) => (changes[name] || []).every((row) => data.value[name].some((current) => current.id === row.id && Date.parse(current.updated_at) === Date.parse(row.updated_at))))
+      const accepted = names
+        .filter((name) => name !== 'essays')
+        .every((name) => (changes[name] || []).every((row) => data.value[name].some((current) => current.id === row.id && Date.parse(current.updated_at) === Date.parse(row.updated_at))))
         && (changes.tombstones || []).every((item) => !data.value[item.collection].some((row) => row.id === item.id));
       if (!accepted) toast('另一端已有更新版本，请刷新编辑内容后重试', 'warning');
       return accepted;
@@ -84,9 +106,11 @@ export function useUserData(module) {
       error.value = e.status === 404 ? '后端尚不支持安全在线编辑，请更新并重启 Monarch 后再保存' : e.message;
       toast(error.value, 'error');
       return false;
+    } finally {
+      busy.value = false;
     }
-    finally { busy.value = false; }
   }
+
   onMounted(refresh);
   return { data, loading, busy, error, refresh, save, snapshotCursor: () => cursor };
 }
@@ -94,8 +118,12 @@ export function useUserData(module) {
 export function labelTree(labels) {
   const byID = new Map(labels.map((l) => [l.id, l]));
   const path = (label) => {
-    const names = [], seen = new Set();
-    for (let row = label; row && !seen.has(row.id); row = byID.get(row.parent_id)) { seen.add(row.id); names.unshift(row.name); }
+    const names = [];
+    const seen = new Set();
+    for (let row = label; row && !seen.has(row.id); row = byID.get(row.parent_id)) {
+      seen.add(row.id);
+      names.unshift(row.name);
+    }
     return names.join(' / ');
   };
   return [...labels].map((l) => ({ ...l, path: path(l) })).sort((a, b) => a.path.localeCompare(b.path, 'zh-CN'));
@@ -116,4 +144,8 @@ export function descendants(labels, root) {
   return ids;
 }
 
-export const hiddenLabels = (labels) => new Set(labels.filter((l) => l.id === '00000000-0000-4000-8000-000000000001' || (l.name === '隐藏' && !l.parent_id)).flatMap((l) => [...descendants(labels, l.id)]));
+export const isHiddenRoot = (label) => label.id === HIDDEN_LABEL_ID || (label.name === '隐藏' && !label.parent_id);
+
+export const hiddenLabels = (labels) => new Set(
+  labels.filter(isHiddenRoot).flatMap((l) => [...descendants(labels, l.id)]),
+);

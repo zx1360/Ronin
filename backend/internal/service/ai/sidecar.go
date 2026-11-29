@@ -19,6 +19,7 @@ import (
 	"golang.org/x/sync/semaphore"
 
 	"monarch/internal/config"
+	"monarch/internal/service/taskengine"
 )
 
 // 侧车 NDJSON 协议版本。
@@ -71,15 +72,25 @@ type ProbeResult struct {
 
 const probeTTL = 5 * time.Minute
 
-// Sidecar 管理一个能力对应的 Python 侧车进程：用时启动，空闲退出。
-//
-// cfg 只保存启动期参数（解释器、侧车目录）；推理设备与空闲回收阈值随界面配置
-// 变化，因此每次都从 getCfg 取当前快照，不缓存。
-//
-// 两把锁，职责严格分开：
-//   - mu：会话锁，保护管道与请求/响应序列化；**整个批次期间持有**，
-//     因此绝不能在锁内做状态查询，否则 /status 会被批次拖住数十秒。
-//   - stateMu：状态锁，保护进程句柄与时间戳快照，随时可取。
+type probeCache struct {
+	mu    sync.Mutex
+	value *ProbeResult
+}
+
+func (c *probeCache) get() *ProbeResult {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.value
+}
+
+func (c *probeCache) clear() {
+	c.mu.Lock()
+	c.value = nil
+	c.mu.Unlock()
+}
+
+// Sidecar 管理单个能力对应的 Python 侧车进程：用时启动，空闲退出。
+// 两把锁职责分离：mu 在批次期间持有，保护管道；stateMu 仅保护句柄与时间戳快照，不阻塞状态查询。
 type Sidecar struct {
 	capability string
 	cfg        config.AiConfig
@@ -91,18 +102,23 @@ type Sidecar struct {
 	stdout *bufio.Reader
 
 	stateMu   sync.RWMutex
-	procRef   *exec.Cmd // 供 Stop 在批次进行中直接终止进程
+	procRef   *exec.Cmd
 	startedAt time.Time
 	lastUsed  time.Time
 	closed    bool
 
-	probeMu sync.Mutex
-	probe   *ProbeResult
+	probe *probeCache
 }
 
-// NewSidecar 创建侧车管理器（不启动进程）。
 func NewSidecar(capability string, cfg config.AiConfig, getCfg func() config.AiConfig) *Sidecar {
-	return &Sidecar{capability: capability, cfg: cfg, getCfg: getCfg, mu: semaphore.NewWeighted(1)}
+	return newSidecarWithProbe(capability, cfg, getCfg, &probeCache{})
+}
+
+func newSidecarWithProbe(capability string, cfg config.AiConfig, getCfg func() config.AiConfig, cache *probeCache) *Sidecar {
+	if cache == nil {
+		cache = &probeCache{}
+	}
+	return &Sidecar{capability: capability, cfg: cfg, getCfg: getCfg, mu: semaphore.NewWeighted(1), probe: cache}
 }
 
 // currentConfig 返回当前配置快照（无提供者时退回启动期配置）。
@@ -154,18 +170,17 @@ func (s *Sidecar) Installed() (bool, string) {
 	return true, ""
 }
 
-// Probe 探测侧车依赖（结果缓存 probeTTL）。
+// Probe 探测侧车依赖（同引擎各侧车共用缓存，避免重复启动 Python 进程）。
 func (s *Sidecar) Probe(ctx context.Context) *ProbeResult {
-	s.probeMu.Lock()
-	defer s.probeMu.Unlock()
-	cached := s.probe
-	if cached != nil && time.Since(cached.ProbedAt) < probeTTL {
+	s.probe.mu.Lock()
+	defer s.probe.mu.Unlock()
+	if cached := s.probe.value; cached != nil && time.Since(cached.ProbedAt) < probeTTL {
 		return cached
 	}
 
 	result := s.runProbe(ctx)
 	if ctx.Err() == nil {
-		s.probe = result
+		s.probe.value = result
 	}
 	return result
 }
@@ -412,7 +427,7 @@ func (s *Sidecar) Stop() {
 	proc := s.procRef
 	s.stateMu.RUnlock()
 	if proc != nil {
-		killProcessTree(proc)
+		taskengine.KillProcessTree(proc)
 		_ = s.mu.Acquire(context.Background(), 1)
 		if s.proc == proc {
 			s.proc, s.stdin, s.stdout = nil, nil, nil
@@ -434,7 +449,6 @@ func (s *Sidecar) Shutdown() {
 	s.mu.Release(1)
 }
 
-// stopLocked 关闭 stdin 让侧车自然退出，超时未退则强杀。
 func (s *Sidecar) stopLocked() {
 	if s.proc == nil {
 		return
@@ -458,12 +472,11 @@ func (s *Sidecar) stopLocked() {
 	select {
 	case <-done:
 	case <-time.After(5 * time.Second):
-		killProcessTree(proc)
+		taskengine.KillProcessTree(proc)
 		<-done
 	}
 }
 
-// killLocked 立即终止侧车（读写出错 / 超时中断时使用）。
 func (s *Sidecar) killLocked() {
 	if s.proc == nil {
 		return
@@ -471,31 +484,16 @@ func (s *Sidecar) killLocked() {
 	proc := s.proc
 	s.proc, s.stdin, s.stdout = nil, nil, nil
 	s.clearProcRef(proc)
-	killProcessTree(proc)
+	taskengine.KillProcessTree(proc)
 	_ = proc.Wait()
 }
 
-// clearProcRef 清除进程引用（仅当仍是同一个进程时，避免误清新进程）。
 func (s *Sidecar) clearProcRef(proc *exec.Cmd) {
 	s.stateMu.Lock()
 	if s.procRef == proc {
 		s.procRef = nil
 	}
 	s.stateMu.Unlock()
-}
-
-// killProcessTree 终止主进程，并尽力清理整个进程树（Windows 下 taskkill）。
-func killProcessTree(proc *exec.Cmd) {
-	if proc == nil || proc.Process == nil {
-		return
-	}
-	pid := proc.Process.Pid
-	if runtime.GOOS == "windows" {
-		if err := exec.Command("taskkill", "/PID", fmt.Sprint(pid), "/T", "/F").Run(); err == nil {
-			return
-		}
-	}
-	_ = proc.Process.Kill()
 }
 
 // SidecarState 侧车运行状态。

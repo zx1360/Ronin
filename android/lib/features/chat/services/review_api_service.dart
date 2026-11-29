@@ -21,7 +21,7 @@ class ReviewApiService {
     required Map<String, dynamic> request,
     CancelToken? cancelToken,
   }) async* {
-    try {
+    await ApiClient.guard(() async {
       final response = await _client.postJson(
         '/API/user-data/check-images/essay',
         data: {
@@ -31,9 +31,7 @@ class ReviewApiService {
         cancelToken: cancelToken,
       );
       requireEssaySchema(response.data);
-    } catch (e) {
-      throw ApiClient.mapError(e);
-    }
+    });
     yield* streamNdjsonEvents(
       _client,
       '/API/ai/review',
@@ -44,29 +42,26 @@ class ReviewApiService {
   }
 
   /// 读取服务端预设（权威副本）。
-  Future<List<ReviewPreset>> fetchPresets() async {
-    try {
-      final response = await _client.get('/API/ai/review/presets');
-      return _parsePresets(response.data);
-    } catch (e) {
-      throw ApiClient.mapError(e);
-    }
-  }
+  Future<List<ReviewPreset>> fetchPresets({CancelToken? cancelToken}) =>
+      ApiClient.guard(() async {
+        final response = await _client.get(
+          '/API/ai/review/presets',
+          cancelToken: cancelToken,
+        );
+        return _parsePresets(response.data);
+      });
 
   /// 整体替换服务端预设，返回服务端规整后的列表。
-  Future<List<ReviewPreset>> savePresets(List<ReviewPreset> presets) async {
-    try {
-      final response = await _client.putJson(
-        '/API/ai/review/presets',
-        data: {
-          'presets': [for (final preset in presets) preset.toJson()],
-        },
-      );
-      return _parsePresets(response.data);
-    } catch (e) {
-      throw ApiClient.mapError(e);
-    }
-  }
+  Future<List<ReviewPreset>> savePresets(List<ReviewPreset> presets) =>
+      ApiClient.guard(() async {
+        final response = await _client.putJson(
+          '/API/ai/review/presets',
+          data: {
+            'presets': [for (final preset in presets) preset.toJson()],
+          },
+        );
+        return _parsePresets(response.data);
+      });
 
   List<ReviewPreset> _parsePresets(dynamic data) {
     if (data is! Map || data['presets'] is! List) {

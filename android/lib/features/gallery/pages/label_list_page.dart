@@ -1,18 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:torrid/core/modals/snack_bar.dart';
+import 'package:torrid/core/widgets/async_value_widget/async_value_widget.dart';
 import 'package:torrid/features/gallery/models/tag.dart';
 import 'package:torrid/features/gallery/models/tag_tree.dart';
 import 'package:torrid/features/gallery/providers/gallery_providers.dart';
 import 'package:torrid/features/gallery/widgets/tag_icon_tap.dart';
+import 'package:torrid/features/gallery/widgets/tag_tree_actions.dart';
 
-/// 标签页
-/// - 传入 [mediaId] 时为"选择标签": 点击行即为当前媒体添加/移除标签;
-///   操作对象始终是"当前媒体"(currentMediaTagsProvider), 因此与画廊页实时一致.
-/// - 不传 [mediaId] 时为"标签管理": 新建/重命名/删除/拖拽移动标签结构.
-///
-/// 长按行可拖动标签改变层级; 行尾 ★ 用于增减"快捷标签"(浮层右栏使用).
+/// 标签页：传入 [mediaId] 时为打标签模式，不传时为标签管理；长按行可拖拽改层级。
 class LabelListPage extends ConsumerStatefulWidget {
-  /// 媒体文件 ID，传入时支持打标签功能
   final String? mediaId;
 
   const LabelListPage({super.key, this.mediaId});
@@ -23,14 +20,8 @@ class LabelListPage extends ConsumerStatefulWidget {
 
 class _LabelListPageState extends ConsumerState<LabelListPage> {
   final TextEditingController _searchController = TextEditingController();
-
-  /// 搜索关键词（小写）
   String _query = '';
-
-  /// 展开的标签 ID 集合
   final Set<String> _expandedIds = {};
-
-  /// 是否已按已选标签初始化过展开状态
   bool _expandInitialized = false;
 
   bool get _selectMode => widget.mediaId != null;
@@ -38,7 +29,6 @@ class _LabelListPageState extends ConsumerState<LabelListPage> {
   @override
   void initState() {
     super.initState();
-    // 服务端为标签权威: 进入页面时拉取一次并镜像到本地缓存（失败则继续用缓存）
     Future.microtask(() async {
       try {
         await ref.read(tagTreeProvider.notifier).syncFromServer();
@@ -87,50 +77,39 @@ class _LabelListPageState extends ConsumerState<LabelListPage> {
           IconButton(
             icon: const Icon(Icons.add),
             tooltip: '添加根标签',
-            onPressed: () => _showAddTagDialog(null),
+            onPressed: () => _createTag(null),
           ),
         ],
       ),
       body: tagsAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (error, stack) => Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text('加载失败: $error'),
-              ElevatedButton(
-                onPressed: () => ref.invalidate(tagTreeProvider),
-                child: const Text('重试'),
-              ),
-            ],
-          ),
+        error: (error, _) => ErrorView(
+          message: '加载失败: $error',
+          onRetry: () => ref.invalidate(tagTreeProvider),
         ),
         data: (tags) {
-          if (tags.isEmpty) return _buildEmptyState();
+          if (tags.isEmpty) {
+            return EmptyStateView(
+              icon: Icons.label_off_outlined,
+              title: '暂无标签',
+              action: ElevatedButton.icon(
+                onPressed: () => _createTag(null),
+                icon: const Icon(Icons.add),
+                label: const Text('添加标签'),
+              ),
+            );
+          }
 
           _initExpandedIds(tags, appliedIds);
-          final byId = {for (final t in tags) t.id: t};
-
-          // 搜索过滤: 命中的标签 + 其全部祖先, 保持树形结构可见
-          final visible = _query.isEmpty ? null : matchedTagIds(tags, _query);
-          bool isVisible(Tag t) => visible == null || visible.contains(t.id);
-
-          final childrenMap = <String, List<Tag>>{};
-          for (final t in tags) {
-            final parentId = t.parentId;
-            if (parentId != null &&
-                isVisible(t) &&
-                (byId[parentId] == null || isVisible(byId[parentId]!))) {
-              childrenMap.putIfAbsent(parentId, () => []).add(t);
-            }
-          }
-          for (final list in childrenMap.values) {
-            list.sort(compareTagsByMediaCount);
-          }
-          final roots = [
-            for (final t in tags)
-              if (t.parentId == null && isVisible(t)) t,
-          ]..sort(compareTagsByMediaCount);
+          final byId = tagIndex(tags);
+          final searching = _query.isNotEmpty;
+          final visible = searching ? matchedTagIds(tags, _query) : null;
+          final childrenMap = groupTagsByParent(tags);
+          final nodes = flattenTagTree(
+            childrenMap,
+            visible: visible,
+            expanded: _expandedIds,
+          );
 
           return Column(
             children: [
@@ -138,7 +117,7 @@ class _LabelListPageState extends ConsumerState<LabelListPage> {
               if (_selectMode) _buildSelectedBar(appliedTags),
               const Divider(height: 1),
               Expanded(
-                child: roots.isEmpty
+                child: nodes.isEmpty
                     ? const Center(
                         child: Text(
                           '未找到匹配的标签',
@@ -147,15 +126,13 @@ class _LabelListPageState extends ConsumerState<LabelListPage> {
                       )
                     : ListView.builder(
                         padding: const EdgeInsets.symmetric(vertical: 4),
-                        itemCount: roots.length,
-                        itemBuilder: (context, index) => _buildTagTile(
-                          tag: roots[index],
-                          childrenMap: childrenMap,
+                        itemCount: nodes.length,
+                        itemBuilder: (context, index) => _buildDraggableRow(
+                          node: nodes[index],
                           byId: byId,
                           appliedIds: appliedIds,
                           favoriteIds: favoriteIds,
-                          depth: 0,
-                          forceExpand: visible != null,
+                          forceExpand: searching,
                         ),
                       ),
               ),
@@ -166,14 +143,9 @@ class _LabelListPageState extends ConsumerState<LabelListPage> {
     );
   }
 
-  // 顶部区域
-
-  /// 标签自动套用开关（仅在打标签模式下显示）
   Widget _buildAutoApplyToggle() {
     final isEnabled = ref.watch(
-      galleryBrowseSettingsProvider.select(
-        (settings) => settings.autoApplyTags,
-      ),
+      galleryBrowseSettingsProvider.select((s) => s.autoApplyTags),
     );
     return IconButton(
       icon: Icon(
@@ -217,7 +189,6 @@ class _LabelListPageState extends ConsumerState<LabelListPage> {
     );
   }
 
-  /// 已选标签区（可直观查看并快速移除）
   Widget _buildSelectedBar(List<Tag> appliedTags) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
@@ -276,120 +247,76 @@ class _LabelListPageState extends ConsumerState<LabelListPage> {
     );
   }
 
-  Widget _buildEmptyState() {
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(Icons.label_off_outlined, size: 64, color: Colors.grey),
-          const SizedBox(height: 16),
-          const Text('暂无标签', style: TextStyle(color: Colors.grey)),
-          const SizedBox(height: 16),
-          ElevatedButton.icon(
-            onPressed: () => _showAddTagDialog(null),
-            icon: const Icon(Icons.add),
-            label: const Text('添加标签'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // 标签行
-
-  Widget _buildTagTile({
-    required Tag tag,
-    required Map<String, List<Tag>> childrenMap,
+  Widget _buildDraggableRow({
+    required TagNode node,
     required Map<String, Tag> byId,
     required Set<String> appliedIds,
     required Set<String> favoriteIds,
-    required int depth,
     required bool forceExpand,
   }) {
-    final children = childrenMap[tag.id] ?? const <Tag>[];
-    final hasChildren = children.isNotEmpty;
+    final tag = node.tag;
     final expanded = forceExpand || _expandedIds.contains(tag.id);
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        DragTarget<String>(
-          onWillAcceptWithDetails: (details) {
-            final draggedId = details.data;
-            // 不能拖到自己或自己的子节点
-            if (draggedId == tag.id) return false;
-            return !isAncestorOf(byId, draggedId, tag.id);
-          },
-          onAcceptWithDetails: (details) => _moveTag(details.data, tag.id),
-          builder: (context, candidateData, rejectedData) {
-            final isDropTarget = candidateData.isNotEmpty;
-            final content = _TagTileContent(
-              tag: tag,
-              depth: depth,
-              selectMode: _selectMode,
-              selected: appliedIds.contains(tag.id),
-              favorite: favoriteIds.contains(tag.id),
-              hasChildren: hasChildren,
-              expanded: expanded,
-              isDropTarget: isDropTarget,
-              showPath: forceExpand,
-              onTap: _selectMode
-                  ? () => _toggleSelection(tag.id)
-                  : (hasChildren ? () => _toggleExpand(tag.id) : null),
-              onToggleExpand: hasChildren ? () => _toggleExpand(tag.id) : null,
-              onToggleFavorite: () =>
-                  _toggleFavorite(tag, !favoriteIds.contains(tag.id)),
-              onMenuAction: (action) => _handleMenuAction(action, tag),
-            );
+    return DragTarget<String>(
+      onWillAcceptWithDetails: (details) {
+        final draggedId = details.data;
+        if (draggedId == tag.id) return false;
+        return !isAncestorOf(byId, draggedId, tag.id);
+      },
+      onAcceptWithDetails: (details) => _moveTag(details.data, tag.id),
+      builder: (context, candidateData, _) {
+        final content = _TagTileContent(
+          tag: tag,
+          depth: node.depth,
+          selectMode: _selectMode,
+          selected: appliedIds.contains(tag.id),
+          favorite: favoriteIds.contains(tag.id),
+          hasChildren: node.hasChildren,
+          expanded: expanded,
+          isDropTarget: candidateData.isNotEmpty,
+          showPath: forceExpand,
+          onTap: _selectMode
+              ? () => _toggleSelection(tag.id)
+              : (node.hasChildren ? () => _toggleExpand(tag.id) : null),
+          onToggleExpand: node.hasChildren ? () => _toggleExpand(tag.id) : null,
+          onToggleFavorite: () => toggleFavoriteTag(
+            context,
+            ref,
+            tag,
+            !favoriteIds.contains(tag.id),
+            localFirst: true,
+          ),
+          onMenuAction: (action) => _handleMenuAction(action, tag),
+        );
 
-            return LongPressDraggable<String>(
-              data: tag.id,
-              feedback: Material(
-                elevation: 4,
+        return LongPressDraggable<String>(
+          data: tag.id,
+          feedback: Material(
+            elevation: 4,
+            borderRadius: BorderRadius.circular(8),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.primaryContainer,
                 borderRadius: BorderRadius.circular(8),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 8,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.primaryContainer,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(Icons.label, size: 20),
-                      const SizedBox(width: 8),
-                      Text(tag.name),
-                    ],
-                  ),
-                ),
               ),
-              childWhenDragging: Opacity(opacity: 0.4, child: content),
-              child: content,
-            );
-          },
-        ),
-        if (expanded && hasChildren)
-          for (final child in children)
-            _buildTagTile(
-              tag: child,
-              childrenMap: childrenMap,
-              byId: byId,
-              appliedIds: appliedIds,
-              favoriteIds: favoriteIds,
-              depth: depth + 1,
-              forceExpand: forceExpand,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.label, size: 20),
+                  const SizedBox(width: 8),
+                  Text(tag.name),
+                ],
+              ),
             ),
-      ],
+          ),
+          childWhenDragging: Opacity(opacity: 0.4, child: content),
+          child: content,
+        );
+      },
     );
   }
 
-  // 状态操作
-
-  /// 首次进入时展开已选标签所在的路径（默认其余折叠, 避免大树难以浏览）
-  /// 展开所有已应用标签的祖先，保证选中项可见（只做一次）。
   void _initExpandedIds(List<Tag> tags, Set<String> appliedIds) {
     if (_expandInitialized) return;
     _expandInitialized = true;
@@ -417,7 +344,6 @@ class _LabelListPageState extends ConsumerState<LabelListPage> {
     });
   }
 
-  /// 切换选中状态（打标签模式下立即写入）
   Future<void> _toggleSelection(String tagId) async {
     final current = (ref.read(currentMediaTagsProvider).value ?? const <Tag>[])
         .map((t) => t.id)
@@ -426,159 +352,52 @@ class _LabelListPageState extends ConsumerState<LabelListPage> {
     try {
       await ref.read(currentMediaTagsProvider.notifier).setTags(current);
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('保存失败: $e')));
-      }
+      if (mounted) displaySnackBar(context, '保存失败: $e');
     }
   }
 
-  // 标签结构编辑
-
-  void _handleMenuAction(String action, Tag tag) {
+  Future<void> _handleMenuAction(String action, Tag tag) async {
     switch (action) {
       case 'add_child':
-        _showAddTagDialog(tag.id);
-        break;
+        await _createTag(tag.id);
       case 'rename':
-        _showRenameDialog(tag);
-        break;
+        await promptRenameTag(context, ref, tag, localFirst: true);
       case 'move_to_root':
-        _moveTag(tag.id, null);
-        break;
+        await _moveTag(tag.id, null);
       case 'delete':
-        _showDeleteConfirmDialog(tag);
-        break;
+        if (await confirmDeleteTag(context, ref, tag, localFirst: true) &&
+            mounted) {
+          setState(() => _expandedIds.remove(tag.id));
+        }
     }
   }
 
-  /// 显示添加标签对话框
-  Future<void> _showAddTagDialog(String? parentId) async {
-    final name = await showDialog<String>(
-      context: context,
-      builder: (_) =>
-          _TagNameDialog(title: parentId == null ? '添加根标签' : '添加子标签'),
+  Future<void> _createTag(String? parentId) async {
+    final created = await promptCreateTag(
+      context,
+      ref,
+      parentId: parentId,
+      localFirst: true,
     );
-    if (name != null && name.isNotEmpty) {
-      await _addTag(name, parentId);
-    }
-  }
-
-  /// 添加标签（服务端创建, 本地只做缓存）
-  Future<void> _addTag(String name, String? parentId) async {
-    try {
-      await ref
-          .read(tagTreeProvider.notifier)
-          .createTag(name: name, parentId: parentId, localFirst: true);
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('添加失败: $e')));
-      }
-      return;
-    }
-
-    // 展开父节点
-    if (parentId != null && mounted) {
+    if (created && parentId != null && mounted) {
       setState(() => _expandedIds.add(parentId));
     }
   }
 
-  /// 显示重命名对话框
-  Future<void> _showRenameDialog(Tag tag) async {
-    final name = await showDialog<String>(
-      context: context,
-      builder: (_) => _TagNameDialog(title: '重命名标签', initialText: tag.name),
-    );
-    if (name == null || name.isEmpty || name == tag.name) return;
-
-    try {
-      await ref
-          .read(tagTreeProvider.notifier)
-          .renameTag(tag, name, localFirst: true);
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('重命名失败: $e')));
-      }
-    }
-  }
-
-  /// 切换快捷标签（服务端持久化）
-  Future<void> _toggleFavorite(Tag tag, bool value) async {
-    try {
-      await ref
-          .read(tagTreeProvider.notifier)
-          .setFavorite(tag.id, value, localFirst: true);
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('快捷标签更新失败: $e')));
-      }
-    }
-  }
-
-  /// 显示删除确认对话框
-  Future<void> _showDeleteConfirmDialog(Tag tag) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('删除标签'),
-        content: Text('确定要删除标签 "${tag.name}" 吗？\n子标签将一并删除。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('取消'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('删除'),
-          ),
-        ],
-      ),
-    );
-
-    if (confirmed != true) return;
-
-    try {
-      await ref
-          .read(tagTreeProvider.notifier)
-          .deleteTag(tag.id, localFirst: true);
-      if (mounted) setState(() => _expandedIds.remove(tag.id));
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('删除失败: $e')));
-      }
-    }
-  }
-
-  /// 移动标签
   Future<void> _moveTag(String tagId, String? newParentId) async {
-    try {
-      await ref
-          .read(tagTreeProvider.notifier)
-          .moveTag(tagId, newParentId, localFirst: true);
-      if (newParentId != null && mounted) {
-        setState(() => _expandedIds.add(newParentId));
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('移动失败: $e')));
-      }
+    final moved = await moveTagWithToast(
+      context,
+      ref,
+      tagId,
+      newParentId,
+      localFirst: true,
+    );
+    if (moved && newParentId != null && mounted) {
+      setState(() => _expandedIds.add(newParentId));
     }
   }
 }
 
-/// 标签行内容
 class _TagTileContent extends StatelessWidget {
   final Tag tag;
   final int depth;
@@ -729,54 +548,6 @@ class _TagTileContent extends StatelessWidget {
           ),
         ),
       ),
-    );
-  }
-}
-
-/// 标签命名对话框（自持控制器，避免异步销毁问题）
-class _TagNameDialog extends StatefulWidget {
-  final String title;
-  final String? initialText;
-
-  const _TagNameDialog({required this.title, this.initialText});
-
-  @override
-  State<_TagNameDialog> createState() => _TagNameDialogState();
-}
-
-class _TagNameDialogState extends State<_TagNameDialog> {
-  late final TextEditingController _controller = TextEditingController(
-    text: widget.initialText ?? '',
-  );
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  void _submit() => Navigator.pop(context, _controller.text.trim());
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Text(widget.title),
-      content: TextField(
-        controller: _controller,
-        autofocus: true,
-        decoration: const InputDecoration(
-          labelText: '标签名称',
-          hintText: '请输入标签名称',
-        ),
-        onSubmitted: (_) => _submit(),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('取消'),
-        ),
-        ElevatedButton(onPressed: _submit, child: const Text('确定')),
-      ],
     );
   }
 }

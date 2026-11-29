@@ -8,12 +8,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// ============================================================================
-// 自定义类型
-// ============================================================================
-
-// FlexYear 兼容 JSON 中字符串和整数形式的年份
-// 反序列化时接受 "2024" 或 2024，序列化时输出字符串（兼容 Android）
+// FlexYear 兼容 JSON 中字符串和整数形式的年份；输出统一为字符串以兼容 Android。
 type FlexYear int
 
 func (y FlexYear) MarshalJSON() ([]byte, error) {
@@ -40,11 +35,6 @@ func (y *FlexYear) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// ============================================================================
-// Essay 相关模型
-// ============================================================================
-
-// EssayArticle 对应 essay_articles 表
 type EssayArticle struct {
 	ID              uuid.UUID       `json:"id"`
 	Date            FlexTime        `json:"date"`
@@ -79,11 +69,6 @@ type EssayYearSummary struct {
 	UpdatedAt      FlexTime        `json:"updated_at"`
 }
 
-// ============================================================================
-// Booklet 相关模型
-// ============================================================================
-
-// BookletStyle 对应 booklet_styles 表
 type BookletStyle struct {
 	ID                 uuid.UUID       `json:"id"`
 	StartDate          FlexTime        `json:"start_date"`

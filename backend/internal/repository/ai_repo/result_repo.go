@@ -3,7 +3,6 @@ package ai_repo
 import (
 	"context"
 	"database/sql"
-
 	"errors"
 	"fmt"
 	"strings"
@@ -12,7 +11,6 @@ import (
 	"github.com/google/uuid"
 
 	"monarch/internal/model"
-
 	"monarch/internal/service/db"
 )
 

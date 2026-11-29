@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:torrid/core/modals/snack_bar.dart';
 import 'package:torrid/features/gallery/models/tag.dart';
 import 'package:torrid/features/gallery/models/tag_tree.dart';
 import 'package:torrid/features/gallery/providers/gallery_providers.dart';
@@ -35,6 +36,16 @@ class TagDragOverlayState extends ConsumerState<TagDragOverlay> {
   final _rootKey = GlobalKey(), _cancelKey = GlobalKey();
   final _treeViewportKey = GlobalKey(), _favoriteViewportKey = GlobalKey();
   final Map<String, GlobalKey> _rowKeys = {}, _favoriteKeys = {};
+  List<Tag>? _cachedTags;
+  Map<String, List<Tag>> _childrenByParent = const {};
+  Map<String, Tag> _tagById = const {};
+
+  void _syncTagCache(List<Tag> tags) {
+    if (identical(_cachedTags, tags)) return;
+    _cachedTags = tags;
+    _childrenByParent = groupTagsByParent(tags, hideFavorites: true);
+    _tagById = {for (final tag in tags) tag.id: tag};
+  }
 
   @override
   void dispose() {
@@ -145,11 +156,7 @@ class TagDragOverlayState extends ConsumerState<TagDragOverlay> {
     try {
       await ref.read(currentMediaTagsProvider.notifier).toggleTag(id);
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('操作失败: $e')));
-      }
+      if (mounted) displaySnackBar(context, '操作失败: $e');
     }
   }
 
@@ -182,10 +189,10 @@ class TagDragOverlayState extends ConsumerState<TagDragOverlay> {
       _hoveredFavoriteId = favoriteId;
     });
     final tags = ref.read(tagTreeProvider).value ?? const <Tag>[];
+    _syncTagCache(tags);
     if (tagId != null &&
         !_expandedIds.contains(tagId) &&
-        (groupTagsByParent(tags, hideFavorites: true)[tagId]?.isNotEmpty ??
-            false)) {
+        (_childrenByParent[tagId]?.isNotEmpty ?? false)) {
       _expandTimer = Timer(const Duration(milliseconds: 280), () {
         if (!mounted || !_visible || _pinned || _hoveredTagId != tagId) return;
         setState(() => _expandedIds.add(tagId));
@@ -258,12 +265,13 @@ class TagDragOverlayState extends ConsumerState<TagDragOverlay> {
   Widget build(BuildContext context) {
     if (!_visible) return const SizedBox.shrink();
     final tags = ref.watch(tagTreeProvider).value ?? const <Tag>[];
+    _syncTagCache(tags);
     final applied =
         (ref.watch(currentMediaTagsProvider).value ?? const <Tag>[])
             .map((t) => t.id)
             .toSet();
     final favorites = ref.watch(favoriteTagsProvider);
-    final children = groupTagsByParent(tags, hideFavorites: true);
+    final children = _childrenByParent;
     final nodes = flattenTagTree(children, expanded: _expandedIds);
     final turns = widget.quarterTurns % 4;
     final safeTop = MediaQuery.paddingOf(context).top + 8;
@@ -306,7 +314,7 @@ class TagDragOverlayState extends ConsumerState<TagDragOverlay> {
                   clipBehavior: Clip.antiAlias,
                   child: Column(
                     children: [
-                      _header(tags, applied.length),
+                      _header(applied.length),
                       Expanded(
                         child: Row(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -429,7 +437,7 @@ class TagDragOverlayState extends ConsumerState<TagDragOverlay> {
               if (!_pinned)
                 ValueListenableBuilder<Offset>(
                   valueListenable: _dragPosition,
-                  builder: (_, pos, _) => _indicator(pos, size, tags, applied),
+                  builder: (_, pos, _) => _indicator(pos, size, applied),
                 ),
             ],
           );
@@ -438,8 +446,8 @@ class TagDragOverlayState extends ConsumerState<TagDragOverlay> {
     );
   }
 
-  Widget _header(List<Tag> tags, int count) {
-    final parents = groupTagsByParent(tags, hideFavorites: true).keys
+  Widget _header(int count) {
+    final parents = _childrenByParent.keys
         .where((id) => id.isNotEmpty)
         .toSet();
     final allExpanded = parents.isNotEmpty && _expandedIds.containsAll(parents);
@@ -494,14 +502,9 @@ class TagDragOverlayState extends ConsumerState<TagDragOverlay> {
     );
   }
 
-  Widget _indicator(
-    Offset pos,
-    Size size,
-    List<Tag> tags,
-    Set<String> applied,
-  ) {
+  Widget _indicator(Offset pos, Size size, Set<String> applied) {
     final id = _hoveredFavoriteId ?? _hoveredTagId;
-    final target = tags.where((t) => t.id == id).firstOrNull;
+    final target = id == null ? null : _tagById[id];
     final cancel = _inCancel(pos);
     final action = applied.contains(id) ? '移除' : '添加';
     final label = cancel
@@ -555,11 +558,7 @@ class TagDragOverlayState extends ConsumerState<TagDragOverlay> {
           .read(tagTreeProvider.notifier)
           .setFavorite(tag.id, false, localFirst: true);
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('快捷标签更新失败: $e')));
-      }
+      if (mounted) displaySnackBar(context, '快捷标签更新失败: $e');
     }
   }
 }

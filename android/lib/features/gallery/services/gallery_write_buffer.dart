@@ -169,7 +169,8 @@ Future<T> retryServerWrite<T>(
       return await action();
     } catch (e) {
       lastError = e;
-      if (i < attempts - 1) await Future.delayed(firstDelay * (i + 1));
+      if (!ApiClient.isTransientError(e) || i >= attempts - 1) rethrow;
+      await Future.delayed(firstDelay * (i + 1));
     }
   }
   throw lastError!;

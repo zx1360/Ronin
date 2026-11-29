@@ -1,62 +1,41 @@
-import 'package:flutter/material.dart';
-import 'package:torrid/app/theme/theme_book.dart';
-import 'package:torrid/core/constants/app_border_radius.dart';
-import 'package:torrid/core/constants/spacing.dart';
+import 'dart:async';
 
-/// 弹出确认框，点击确定后执行相关逻辑
-Future<bool?> showConfirmDialog({
+import 'package:flutter/material.dart';
+
+/// 通用确认对话框；返回是否确认，并可选在确认后直接执行 [confirmFunc]。
+Future<bool> showConfirmDialog({
   required BuildContext context,
   required String title,
-  required String content,
-  required Function confirmFunc,
+  String? content,
+  String confirmText = '确定',
+  String cancelText = '取消',
+  bool danger = false,
+  FutureOr<void> Function()? confirmFunc,
 }) async {
+  final colors = Theme.of(context).colorScheme;
   final confirm = await showDialog<bool>(
     context: context,
-    builder: (context) => AlertDialog(
-      backgroundColor: AppTheme.surfaceWarm,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(AppBorderRadius.lg),
-        side: BorderSide(color: AppTheme.outline.withAlpha(76)),
-      ),
-      title: Text(
-        title,
-        style: Theme.of(context).textTheme.titleMedium?.copyWith(
-              color: AppTheme.primary,
-              fontWeight: FontWeight.bold,
-            ),
-      ),
-      content: Text(
-        content,
-        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-              color: AppTheme.onSurface,
-            ),
-      ),
+    builder: (dialogContext) => AlertDialog(
+      title: Text(title),
+      content: content != null && content.isNotEmpty ? Text(content) : null,
       actions: [
         TextButton(
-          onPressed: () => Navigator.pop(context, false),
-          style: Theme.of(context).textButtonTheme.style?.copyWith(
-                foregroundColor: WidgetStateProperty.all(AppTheme.onSurfaceVariant),
-                padding: WidgetStateProperty.all(
-                  const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-                ),
-              ),
-          child: Text("取消", style: TextStyle(color: AppTheme.onSurfaceVariant)),
+          onPressed: () => Navigator.pop(dialogContext, false),
+          child: Text(cancelText),
         ),
         TextButton(
-          onPressed: () => Navigator.pop(context, true),
-          style: Theme.of(context).textButtonTheme.style?.copyWith(
-                foregroundColor: WidgetStateProperty.all(AppTheme.errorVivid),
-                padding: WidgetStateProperty.all(
-                  const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-                ),
-              ),
-          child: Text("确定", style: TextStyle(color: AppTheme.errorVivid)),
+          onPressed: () => Navigator.pop(dialogContext, true),
+          style: TextButton.styleFrom(
+            foregroundColor: danger ? colors.error : colors.primary,
+          ),
+          child: Text(confirmText),
         ),
       ],
     ),
   );
   if (confirm == true) {
-    await confirmFunc();
+    if (confirmFunc != null) await confirmFunc();
+    return true;
   }
-  return confirm;
+  return false;
 }
