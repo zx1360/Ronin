@@ -8,21 +8,12 @@ part of 'tag_providers.dart';
 
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // ignore_for_file: type=lint, type=warning
-/// 标签树 Provider
-///
-/// Gallery 使用离线工作副本；在线相册写入前先确认待回传操作。
 
 @ProviderFor(TagTree)
 final tagTreeProvider = TagTreeProvider._();
 
-/// 标签树 Provider
-///
-/// Gallery 使用离线工作副本；在线相册写入前先确认待回传操作。
 final class TagTreeProvider
     extends $StreamNotifierProvider<TagTree, List<Tag>> {
-  /// 标签树 Provider
-  ///
-  /// Gallery 使用离线工作副本；在线相册写入前先确认待回传操作。
   TagTreeProvider._()
     : super(
         from: null,
@@ -42,11 +33,7 @@ final class TagTreeProvider
   TagTree create() => TagTree();
 }
 
-String _$tagTreeHash() => r'b930c6a6bd224059beeeef93e4bfe5af5fb253ce';
-
-/// 标签树 Provider
-///
-/// Gallery 使用离线工作副本；在线相册写入前先确认待回传操作。
+String _$tagTreeHash() => r'dea05d878ebb6b929b471173cddc88dc140f7708';
 
 abstract class _$TagTree extends $StreamNotifier<List<Tag>> {
   Stream<List<Tag>> build();

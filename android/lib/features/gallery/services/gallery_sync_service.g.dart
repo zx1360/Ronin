@@ -8,15 +8,12 @@ part of 'gallery_sync_service.dart';
 
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // ignore_for_file: type=lint, type=warning
-/// Gallery 同步服务 Provider
 
 @ProviderFor(GallerySyncService)
 final gallerySyncServiceProvider = GallerySyncServiceProvider._();
 
-/// Gallery 同步服务 Provider
 final class GallerySyncServiceProvider
     extends $NotifierProvider<GallerySyncService, SyncProgress> {
-  /// Gallery 同步服务 Provider
   GallerySyncServiceProvider._()
     : super(
         from: null,
@@ -45,9 +42,7 @@ final class GallerySyncServiceProvider
 }
 
 String _$gallerySyncServiceHash() =>
-    r'648b349524c2f9ca4dc875cefd8b1e42c6f69e67';
-
-/// Gallery 同步服务 Provider
+    r'5e85256955b326e4c5a6eae180e2dd1750a95d97';
 
 abstract class _$GallerySyncService extends $Notifier<SyncProgress> {
   SyncProgress build();

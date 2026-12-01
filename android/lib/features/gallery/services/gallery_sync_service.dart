@@ -14,10 +14,8 @@ import 'package:torrid/features/gallery/services/gallery_storage_service.dart';
 
 part 'gallery_sync_service.g.dart';
 
-/// 同步状态
 enum SyncStatus { idle, downloading, uploading, success, error }
 
-/// 同步进度信息
 class SyncProgress {
   final SyncStatus status;
   final int current;
@@ -33,7 +31,7 @@ class SyncProgress {
     this.error,
   });
 
-  double get progress => total > 0 ? current / total : 0;
+  double get progress => progressFraction(current, total);
 
   SyncProgress copyWith({
     SyncStatus? status,
@@ -52,7 +50,6 @@ class SyncProgress {
   }
 }
 
-/// Gallery 同步服务 Provider
 @riverpod
 class GallerySyncService extends _$GallerySyncService {
   CancelToken? _cancelToken;
@@ -65,7 +62,6 @@ class GallerySyncService extends _$GallerySyncService {
     return const SyncProgress();
   }
 
-  /// 取消当前操作
   void cancel() {
     if (state.status != SyncStatus.downloading) return;
     _cancelToken?.cancel('用户取消');
@@ -221,7 +217,6 @@ class GallerySyncService extends _$GallerySyncService {
     }
   }
 
-  /// 下载单个文件
   Future<bool> _downloadFile({
     required ApiClient apiClient,
     required String path,
@@ -247,12 +242,7 @@ class GallerySyncService extends _$GallerySyncService {
     }
   }
 
-  /// 标记已处理并清理本地缓存
-  ///
-  /// 先回传并逐项校验本地操作，再推进服务端游标和清理本机记录。
-  /// 1. 把队列前段 `0..[processedUpperIndex]` 的媒体在服务端 `sync_count + 1`
-  ///    （批次处理游标, 使已处理媒体排到队尾, 下次下载取到的就是未处理的）;
-  /// 2. 删除这批媒体的本地记录与缩略图/预览图, 腾出空间下载下一批.
+  /// 校验回传结果后推进服务端游标，再清理已处理的本地工作副本。
   Future<bool> markProcessedAndClean() async {
     if (state.status == SyncStatus.downloading ||
         state.status == SyncStatus.uploading) {
@@ -320,7 +310,6 @@ class GallerySyncService extends _$GallerySyncService {
           });
       await api.sendOperation(completion);
 
-      // 3. 删除本地记录与文件
       await db.deleteProcessedData(mediaIds, confirmedSequence: completion.seq);
       ref.invalidate(galleryServerOverviewProvider);
 

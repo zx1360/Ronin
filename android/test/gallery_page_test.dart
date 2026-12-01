@@ -31,12 +31,12 @@ class _OfflineApi extends ApiClient {
   _OfflineApi() : super(baseUrl: '', retryConnections: false);
 
   @override
-  Future<Response> get(
+  Future<Response<T>> get<T>(
     String path, {
     Map<String, dynamic>? queryParams,
     CancelToken? cancelToken,
-    ProgressCallback? onReceiveProgress,
     Duration? receiveTimeout,
+    ResponseType? responseType,
   }) async => throw const ApiException('测试离线');
 }
 

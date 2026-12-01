@@ -7,21 +7,16 @@ import 'package:torrid/features/gallery/models/tag_tree.dart';
 import 'package:torrid/features/gallery/providers/media_providers.dart';
 import 'package:torrid/features/gallery/providers/service_providers.dart';
 import 'package:torrid/features/gallery/providers/write_buffer_provider.dart';
+import 'package:torrid/features/gallery/services/gallery_api_service.dart';
 import 'package:torrid/features/gallery/services/gallery_write_buffer.dart';
 
 part 'tag_providers.g.dart';
 
-// 标签数据 Providers（服务端权威 + 本地缓存）
-
-/// 标签树 Provider
-///
-/// Gallery 使用离线工作副本；在线相册写入前先确认待回传操作。
 @riverpod
 class TagTree extends _$TagTree {
   @override
   Stream<List<Tag>> build() => ref.watch(galleryDatabaseProvider).watchTags();
 
-  /// 从服务端拉取标签并镜像到本地缓存（标签管理/album 页进入时调用）
   Future<void> syncFromServer() async {
     await ref.read(galleryWriteBufferProvider).writeOnline((api) async {
       final db = ref.read(galleryDatabaseProvider);
@@ -30,7 +25,6 @@ class TagTree extends _$TagTree {
     });
   }
 
-  /// 新建标签
   Future<Tag> createTag({
     required String name,
     String? parentId,
@@ -57,19 +51,9 @@ class TagTree extends _$TagTree {
     });
   }
 
-  /// 重命名标签（服务端会级联重算子孙 full_path, 因此整表回拉）
   Future<Tag> renameTag(Tag tag, String name, {bool localFirst = false}) async {
     if (localFirst) return _editLocal(tag.id, {'name': name.trim()});
-    return ref.read(galleryWriteBufferProvider).writeOnline((api) async {
-      final db = ref.read(galleryDatabaseProvider);
-      final updated = await retryServerWrite(
-        () => api.updateTag(tag.id, name: name),
-      );
-      final tags = await retryServerWrite(api.fetchTags);
-      await db.syncTagsCache(tags, preserveOperations: false);
-
-      return updated;
-    });
+    return _updateHierarchy((api) => api.updateTag(tag.id, name: name));
   }
 
   /// 移动标签（[newParentId] 为 null 表示移到根级）
@@ -79,15 +63,20 @@ class TagTree extends _$TagTree {
     bool localFirst = false,
   }) async {
     if (localFirst) return _editLocal(tagId, {'parent_id': newParentId});
+    return _updateHierarchy(
+      (api) => api.updateTag(
+        tagId,
+        parentId: newParentId,
+        moveToRoot: newParentId == null,
+      ),
+    );
+  }
+
+  // 服务器会级联重算子标签的 full_path。
+  Future<Tag> _updateHierarchy(Future<Tag> Function(GalleryApiService) update) {
     return ref.read(galleryWriteBufferProvider).writeOnline((api) async {
       final db = ref.read(galleryDatabaseProvider);
-      final updated = await retryServerWrite(
-        () => api.updateTag(
-          tagId,
-          parentId: newParentId,
-          moveToRoot: newParentId == null,
-        ),
-      );
+      final updated = await retryServerWrite(() => update(api));
       final tags = await retryServerWrite(api.fetchTags);
       await db.syncTagsCache(tags, preserveOperations: false);
 
@@ -95,7 +84,6 @@ class TagTree extends _$TagTree {
     });
   }
 
-  /// 删除标签（服务端级联删除子孙与关联, 本地按服务端返回清理）
   Future<void> deleteTag(String tagId, {bool localFirst = false}) async {
     if (localFirst) {
       await ref.read(galleryWriteBufferProvider).queue('tagDelete', {

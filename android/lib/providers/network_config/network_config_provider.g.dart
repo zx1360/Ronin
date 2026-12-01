@@ -62,26 +62,17 @@ abstract class _$NetworkConfigManager extends $Notifier<NetworkConfigState> {
   }
 }
 
-/// 单个服务器地址的连通性探测（"host:port" 为键）
-///
-/// keepAlive 保证页面重建不会反复重测；
-/// 也可通过 `ref.invalidate(serverReachableProvider(address))` 手动刷新.
+/// 按地址缓存探测结果，避免列表重建时重复发请求。
 
 @ProviderFor(serverReachable)
 final serverReachableProvider = ServerReachableFamily._();
 
-/// 单个服务器地址的连通性探测（"host:port" 为键）
-///
-/// keepAlive 保证页面重建不会反复重测；
-/// 也可通过 `ref.invalidate(serverReachableProvider(address))` 手动刷新.
+/// 按地址缓存探测结果，避免列表重建时重复发请求。
 
 final class ServerReachableProvider
     extends $FunctionalProvider<AsyncValue<bool>, bool, FutureOr<bool>>
     with $FutureModifier<bool>, $FutureProvider<bool> {
-  /// 单个服务器地址的连通性探测（"host:port" 为键）
-  ///
-  /// keepAlive 保证页面重建不会反复重测；
-  /// 也可通过 `ref.invalidate(serverReachableProvider(address))` 手动刷新.
+  /// 按地址缓存探测结果，避免列表重建时重复发请求。
   ServerReachableProvider._({
     required ServerReachableFamily super.from,
     required String super.argument,
@@ -125,12 +116,9 @@ final class ServerReachableProvider
   }
 }
 
-String _$serverReachableHash() => r'fd2f7599336467175da5e1acfb673be02c228ded';
+String _$serverReachableHash() => r'167ea50d4d30c0270fd84061704f2abc70f6e2cc';
 
-/// 单个服务器地址的连通性探测（"host:port" 为键）
-///
-/// keepAlive 保证页面重建不会反复重测；
-/// 也可通过 `ref.invalidate(serverReachableProvider(address))` 手动刷新.
+/// 按地址缓存探测结果，避免列表重建时重复发请求。
 
 final class ServerReachableFamily extends $Family
     with $FunctionalFamilyOverride<FutureOr<bool>, String> {
@@ -143,10 +131,7 @@ final class ServerReachableFamily extends $Family
         isAutoDispose: false,
       );
 
-  /// 单个服务器地址的连通性探测（"host:port" 为键）
-  ///
-  /// keepAlive 保证页面重建不会反复重测；
-  /// 也可通过 `ref.invalidate(serverReachableProvider(address))` 手动刷新.
+  /// 按地址缓存探测结果，避免列表重建时重复发请求。
 
   ServerReachableProvider call(String address) =>
       ServerReachableProvider._(argument: address, from: this);

@@ -4,6 +4,7 @@ import { useApi } from '../api.js';
 import { state, navigate, toast, confirmAction } from '../store.js';
 import Card from '../components/Card.vue';
 import { useAction, usePolling } from '../composables.js';
+import { fetchTasks, taskSources } from '../tasks.js';
 import { taskActive } from '../utils.js';
 
 const MODES = [
@@ -22,8 +23,9 @@ const loading = ref(true);
 
 const load = async (signal) => {
   try {
-    const data = await api.get('/API/ops/local/tasks', { signal });
-    tasks.value = data?.data?.tasks || [];
+    const list = await fetchTasks(api, 'gallery', signal);
+    if (signal.aborted) return;
+    tasks.value = list;
     error.value = '';
   } catch (err) {
     if (api.signal.aborted) return;
@@ -55,7 +57,7 @@ const start = async () => {
       payload.resizePreview = form.resizePreview;
       payload.resizeThumb = form.resizeThumb;
     }
-    const data = await api.post('/API/ops/local/tasks', payload, { timeoutMs: 20000 });
+    const data = await api.post(taskSources.gallery.path, payload, { timeoutMs: 20000 });
     const taskId = data?.data?.task_id;
     if (!taskId) throw new Error(data?.error || '未收到任务编号');
     toast(`任务已启动: ${taskId}`, 'success');

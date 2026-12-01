@@ -1,8 +1,3 @@
-// Package ops_handler 提供网页运维端（ops）所需的本机能力接口。
-//
-// 网页端没有本机权限，凡是它做不到的事都由这里代劳：路径定位（资源管理器定位）、
-// gallery CLI 进程生命周期、界面偏好读写。这些接口只在服务端所在机器上才有意义，
-// 因此统一挂在 /API/ops/local 下，并由 router 的 LocalOnly 中间件限制为本机回环访问。
 package ops_handler
 
 import (
@@ -22,20 +17,12 @@ import (
 	"monarch/internal/service/ai"
 	"monarch/internal/service/comix"
 	"monarch/internal/service/gallery"
-	"monarch/internal/service/taskengine"
 )
 
-// store 网页端偏好存储，由服务启动时注入。
 var store *config.OpsStore
 
-// SetStore 注入网页端偏好存储（服务启动时调用一次）。
 func SetStore(s *config.OpsStore) { store = s }
 
-// Bootstrap 返回网页端启动所需的全部本机信息：API 密钥、界面偏好、
-// 服务端路径与本机能力可用性。页面本身不假设拥有任何本机权限。
-//
-// API 密钥由服务端下发而不是让用户手填：网页端与 Monarch 同源同机，
-// 且本接口仅回环可访问，密钥不会离开本机。留空表示服务端未启用鉴权。
 func Bootstrap(c *gin.Context) {
 	galleryOK, galleryMsg := gallery.Available()
 	comixOK, comixMsg := comix.Available()
@@ -84,12 +71,6 @@ func UpdateSettings(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"ok": true, "data": gin.H{"settings": store.Snapshot()}})
 }
 
-// ListTasks 列出 gallery CLI 任务（不含日志，日志走详情接口）。
-func ListTasks(c *gin.Context) {
-	c.JSON(http.StatusOK, gin.H{"ok": true, "data": gin.H{"tasks": gallery.Manager.List()}})
-}
-
-// StartTask 启动一次 gallery CLI 任务（同一时刻只允许一个）。
 func StartTask(c *gin.Context) {
 	opt := gallery.DefaultOptions()
 	if err := c.ShouldBindJSON(&opt); err != nil {
@@ -107,29 +88,6 @@ func StartTask(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"ok": true, "data": task.Summary()})
-}
-
-// GetTask 返回任务详情（状态/日志/结果）。
-func GetTask(c *gin.Context) {
-	task, err := gallery.Manager.Get(c.Param("task-id"))
-	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"ok": false, "error": err.Error()})
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"ok": true, "data": task})
-}
-
-// StopTask 中断运行中的 gallery 任务。
-func StopTask(c *gin.Context) {
-	taskID := c.Param("task-id")
-	if err := gallery.Manager.Stop(taskID); err != nil {
-		badRequest(c, err.Error())
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{
-		"ok":   true,
-		"data": gin.H{"task_id": taskID, "status": taskengine.StatusKilled},
-	})
 }
 
 // Reveal 在资源管理器中定位文件或目录（网页端无法调用本机程序）。
@@ -185,8 +143,6 @@ func resolveRevealPath(path, relPath string) (string, error) {
 	}
 	return target, nil
 }
-
-// --- 内部辅助 ---
 
 func badRequest(c *gin.Context, msg string) {
 	c.JSON(http.StatusBadRequest, gin.H{"ok": false, "error": msg})

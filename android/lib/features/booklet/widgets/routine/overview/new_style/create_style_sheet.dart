@@ -72,9 +72,8 @@ class _CreateStyleSheetState extends ConsumerState<CreateStyleSheet> {
           context: context,
           title: '替换今天的样式',
           content: '保存后将替换今天创建的样式并清除今天的打卡，往期记录保留。取消不会修改已有数据。',
-          confirmFunc: () {},
         );
-        if (confirmed != true || !mounted) return;
+        if (!confirmed || !mounted) return;
       }
       final tasks = <Task>[];
       for (final task in valid) {

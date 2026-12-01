@@ -27,7 +27,8 @@ const { busy, run: runBusy } = useAction(api);
 const tab = ref('overview');
 const status = ref(null);
 const runtime = ref(null);
-const error = ref('');
+const statusError = ref('');
+const settingsError = ref('');
 const pollError = ref('');
 const loading = ref(false);
 
@@ -65,15 +66,20 @@ const load = async () => {
   if (statusResult.status === 'fulfilled') {
     status.value = silent ? mergeProgress(status.value, statusResult.value) : statusResult.value;
     pollError.value = '';
-    error.value = settingsResult?.status === 'rejected' ? settingsResult.reason.message : '';
+    statusError.value = '';
   } else {
     const reason = statusResult.reason;
     const message = reason?.message || '状态接口不可用';
-    if (reason?.status === 503 || !silent) error.value = message;
+    if (reason?.status === 503 || !silent) statusError.value = message;
     else pollError.value = message;
   }
 
-  if (settingsResult?.status === 'fulfilled') runtime.value = settingsResult.value || null;
+  if (settingsResult?.status === 'fulfilled') {
+    runtime.value = settingsResult.value || null;
+    settingsError.value = '';
+  } else if (settingsResult?.status === 'rejected') {
+    settingsError.value = settingsResult.reason.message;
+  }
   loading.value = false;
 };
 
@@ -129,7 +135,7 @@ const run = (notice, action) => runBusy(async () => {
       :status="status"
       :capabilities="capabilities"
       :runtime="runtime"
-      :error="error"
+      :error="statusError || settingsError"
       :busy="busy"
       :ai-disabled="disabled"
       :schema-missing="schemaMissing"

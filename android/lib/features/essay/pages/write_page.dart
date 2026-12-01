@@ -147,31 +147,29 @@ class _EssayWritePageState extends ConsumerState<EssayWritePage>
 
   Future<void> _discard() async {
     if (_busy) return;
-    await showConfirmDialog(
+    final confirmed = await showConfirmDialog(
       context: context,
       title: '丢弃草稿',
       content: _draft.original == null
           ? '确认丢弃这份草稿及其图片？'
           : '确认丢弃这次编辑？已保存的原随笔会保留。',
-      confirmFunc: () async {
-        if (!mounted) return;
-        _autosave?.cancel();
-        FocusManager.instance.primaryFocus?.unfocus();
-        setState(() => _busy = true);
-        try {
-          await _store.remove(_draft.essay.id);
-          await _close();
-          // 图片清理失败不影响已完成的丢弃。
-          try {
-            await _store.cleanImages(_draft.essay.id);
-          } catch (_) {}
-        } catch (e) {
-          _error(e);
-        } finally {
-          if (mounted) setState(() => _busy = false);
-        }
-      },
     );
+    if (!confirmed || !mounted || _busy) return;
+    _autosave?.cancel();
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() => _busy = true);
+    try {
+      await _store.remove(_draft.essay.id);
+      await _close();
+      // 图片清理失败不影响已完成的丢弃。
+      try {
+        await _store.cleanImages(_draft.essay.id);
+      } catch (_) {}
+    } catch (e) {
+      _error(e);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   Future<void> _pickImage() async {

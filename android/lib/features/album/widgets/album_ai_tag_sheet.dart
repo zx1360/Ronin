@@ -1,22 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:torrid/app/theme/theme_book.dart';
+import 'package:torrid/core/widgets/async_value_widget/async_value_widget.dart';
 import 'package:torrid/features/album/models/ai_search_models.dart';
 import 'package:torrid/features/album/providers/album_providers.dart';
 
-/// AI 标签筛选面板（底部弹出）。
-///
-/// 与人工标签的筛选体验对齐：可搜索、按出现次数排序、点击即切换选中（多选累积）。
-/// 只读数据——AI 标签由服务端 VLM 生成，这里仅用于筛选，不写服务端。
 Future<void> showAlbumAiTagSheet(BuildContext context) {
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
-    builder: (_) => const FractionallySizedBox(
-      heightFactor: 0.75,
-      child: _AiTagSheet(),
-    ),
+    builder: (_) =>
+        const FractionallySizedBox(heightFactor: 0.75, child: _AiTagSheet()),
   );
 }
 
@@ -93,10 +88,10 @@ class _AiTagSheetState extends ConsumerState<_AiTagSheet> {
         ),
         const Divider(height: 1),
         Expanded(
-          child: tagsAsync.when(
-            loading: () => const Center(child: CircularProgressIndicator()),
-            error: (error, _) => Center(child: Text('读取失败: $error')),
-            data: (all) => _buildList(all, filter, notifier),
+          child: AsyncValueWidget(
+            asyncValue: tagsAsync,
+            errorMessage: (error) => '读取失败: $error',
+            dataBuilder: (all) => _buildList(all, filter, notifier),
           ),
         ),
       ],
@@ -121,16 +116,17 @@ class _AiTagSheetState extends ConsumerState<_AiTagSheet> {
     final selected = filter.vlmTags;
     // 已选置顶，其余按出现次数降序：常用标签一眼可见
     final query = _query.toLowerCase();
-    final visible = [
-      for (final item in all)
-        if (query.isEmpty || item.tag.toLowerCase().contains(query)) item,
-    ]..sort((a, b) {
-        final aSelected = selected.contains(a.tag);
-        final bSelected = selected.contains(b.tag);
-        if (aSelected != bSelected) return aSelected ? -1 : 1;
-        if (a.count != b.count) return b.count - a.count;
-        return a.tag.compareTo(b.tag);
-      });
+    final visible =
+        [
+          for (final item in all)
+            if (query.isEmpty || item.tag.toLowerCase().contains(query)) item,
+        ]..sort((a, b) {
+          final aSelected = selected.contains(a.tag);
+          final bSelected = selected.contains(b.tag);
+          if (aSelected != bSelected) return aSelected ? -1 : 1;
+          if (a.count != b.count) return b.count - a.count;
+          return a.tag.compareTo(b.tag);
+        });
 
     if (visible.isEmpty) {
       return const Center(child: Text('没有匹配的标签'));

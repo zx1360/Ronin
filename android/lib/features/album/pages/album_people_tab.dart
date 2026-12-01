@@ -1,6 +1,7 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:torrid/core/widgets/async_value_widget/async_value_widget.dart';
 import 'package:torrid/features/album/models/ai_search_models.dart';
 import 'package:torrid/features/album/providers/album_providers.dart';
 import 'package:torrid/features/album/services/ai_api_service.dart';
@@ -14,24 +15,11 @@ class AlbumPeopleTab extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final people = ref.watch(albumPeopleProvider);
     final api = ref.watch(apiClientManagerProvider);
-    return people.when(
-      loading: () => const Center(child: CircularProgressIndicator()),
-      error: (error, _) => Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: Text(aiFriendlyError(error), textAlign: TextAlign.center),
-            ),
-            TextButton(
-              onPressed: () => ref.invalidate(albumPeopleProvider),
-              child: const Text('重试'),
-            ),
-          ],
-        ),
-      ),
-      data: (persons) => RefreshIndicator(
+    return AsyncValueWidget(
+      asyncValue: people,
+      errorMessage: aiFriendlyError,
+      onRetry: () => ref.invalidate(albumPeopleProvider),
+      dataBuilder: (persons) => RefreshIndicator(
         onRefresh: () async {
           ref.invalidate(albumPeopleProvider);
           try {

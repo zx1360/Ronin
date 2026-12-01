@@ -1,3 +1,5 @@
+import 'package:torrid/core/utils/util.dart';
+
 enum ComicDownloadTaskStatus {
   queued('排队中'),
   running('下载中'),
@@ -85,10 +87,7 @@ class ComicDownloadTask {
         status == ComicDownloadTaskStatus.retryWaiting;
   }
 
-  double get progress {
-    if (totalImages <= 0) return 0;
-    return downloadedImages / totalImages;
-  }
+  double get progress => progressFraction(downloadedImages, totalImages);
 
   ComicDownloadTask copyWith({
     String? taskId,

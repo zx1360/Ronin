@@ -680,21 +680,15 @@ class ComicDownloadTaskNotifier extends Notifier<List<ComicDownloadTask>> {
   void _setupRetryTimer() {
     _retryTimer?.cancel();
 
-    final waitingTasks = state
-        .where(
-          (task) =>
-              task.status == ComicDownloadTaskStatus.retryWaiting &&
-              task.nextRetryAtMs != null,
-        )
-        .toList();
-
-    if (waitingTasks.isEmpty) return;
-
-    waitingTasks.sort(
-      (a, b) => (a.nextRetryAtMs ?? 0).compareTo(b.nextRetryAtMs ?? 0),
-    );
-
-    final nextRetryAt = waitingTasks.first.nextRetryAtMs!;
+    int? nextRetryAt;
+    for (final task in state) {
+      if (task.status != ComicDownloadTaskStatus.retryWaiting) continue;
+      final retryAt = task.nextRetryAtMs;
+      if (retryAt != null && (nextRetryAt == null || retryAt < nextRetryAt)) {
+        nextRetryAt = retryAt;
+      }
+    }
+    if (nextRetryAt == null) return;
     final waitMs = max(0, nextRetryAt - _nowMs);
     _retryTimer = Timer(Duration(milliseconds: waitMs), _schedule);
   }

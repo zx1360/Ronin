@@ -712,10 +712,15 @@ func TestComicRepo(t *testing.T) {
 	if err != nil || len(manifest) != len(chapters) {
 		t.Fatalf("整本漫画查询不符: %d/%d err=%v", len(manifest), len(chapters), err)
 	}
+	var imagesInManifest int
 	for i, chapter := range manifest {
 		if chapter.ID != chapters[i].ID || chapter.ImageCount != len(chapter.Images) {
 			t.Fatalf("章节顺序或图片数不一致: %+v", chapter)
 		}
+		imagesInManifest += chapter.ImageCount
+	}
+	if withChapters.ChapterCount != len(manifest) || withChapters.ImageCount != imagesInManifest {
+		t.Fatalf("漫画总览计数与下载清单不一致: %+v", withChapters)
 	}
 
 	// 管理字段写入（在副本上操作）

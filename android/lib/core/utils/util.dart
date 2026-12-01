@@ -7,13 +7,13 @@ String generateId() => uuid.v4();
 bool isSameDay(DateTime a, DateTime b) =>
     a.year == b.year && a.month == b.month && a.day == b.day;
 
-// 规整为"精确到天"的本地 DateTime（丢弃时分秒），保证比较/序列化语义一致
+// 日历日用本地零点，供日期比较和序列化。
 DateTime dateOnly(DateTime date) => DateTime(date.year, date.month, date.day);
 
-DateTime getTodayDate() {
-  final today = DateTime.now();
-  return DateTime(today.year, today.month, today.day);
-}
+DateTime getTodayDate() => dateOnly(DateTime.now());
+
+double progressFraction(num current, int total) =>
+    total > 0 ? current / total : 0;
 
 String getTodayDateString() {
   final today = getTodayDate();

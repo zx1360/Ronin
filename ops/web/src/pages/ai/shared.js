@@ -1,4 +1,7 @@
+import { computed, ref } from 'vue';
 import { api, assetUrl } from '../../api.js';
+import { useLatest } from '../../composables.js';
+import { useSelection } from '../../selection.js';
 import { state, toast } from '../../store.js';
 
 export function capabilityLabel(capabilities, name) {
@@ -11,7 +14,6 @@ export function num(value) {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
-/** 处理进度百分比（分母为媒体总数，避免将尚无产物重复计入）。 */
 export function progressPercent(done, total) {
   const all = num(total);
   if (all <= 0) return 0;
@@ -45,7 +47,6 @@ export function jobStatusKind(status) {
   return '';
 }
 
-/** 通过本机回环接口在资源管理器中定位媒体文件。 */
 export async function revealMedia(filePath) {
   const relative = String(filePath || '').replace(/\\/g, '/').replace(/^\/+/, '');
   if (!relative) {
@@ -65,4 +66,37 @@ export async function revealMedia(filePath) {
 
 export function thumbUrl(mediaId) {
   return mediaId ? assetUrl('/API/gallery/' + mediaId + '/thumb') : '';
+}
+
+export function useMediaPages(api, fetchPage) {
+  const request = useLatest();
+  const selection = useSelection();
+  const items = ref([]);
+  const total = ref(0);
+  const loading = ref(false);
+  const loaded = ref(false);
+  const error = ref('');
+  const hasMore = computed(() => items.value.length < total.value);
+  const ids = () => items.value.map((item) => item.id);
+
+  const load = async (more = false) => {
+    if (api.signal.aborted || (more && (loading.value || !hasMore.value))) return;
+    const { signal } = request.next();
+    loaded.value = true;
+    loading.value = true;
+    error.value = '';
+    try {
+      const page = await fetchPage(more ? items.value.length : 0, signal);
+      if (signal.aborted) return;
+      items.value = more ? items.value.concat(page.items) : page.items;
+      total.value = num(page.total);
+      selection.retain(ids());
+    } catch (err) {
+      if (!api.signal.aborted && !signal.aborted) error.value = err.message;
+    } finally {
+      if (!signal.aborted) loading.value = false;
+    }
+  };
+
+  return { ...selection, items, total, loading, loaded, error, hasMore, load, selectAll: () => selection.selectAll(ids()) };
 }

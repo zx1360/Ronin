@@ -32,15 +32,18 @@ void main() {
       ]);
     });
 
-    test('formatDuration handles sub-hour, multi-hour, and negative durations', () {
-      expect(formatDuration(Duration.zero), '00:00');
-      expect(formatDuration(const Duration(seconds: -5)), '00:00');
-      expect(formatDuration(const Duration(minutes: 4, seconds: 9)), '04:09');
-      expect(
-        formatDuration(const Duration(hours: 2, minutes: 3, seconds: 4)),
-        '2:03:04',
-      );
-    });
+    test(
+      'formatDuration handles sub-hour, multi-hour, and negative durations',
+      () {
+        expect(formatDuration(Duration.zero), '00:00');
+        expect(formatDuration(const Duration(seconds: -5)), '00:00');
+        expect(formatDuration(const Duration(minutes: 4, seconds: 9)), '04:09');
+        expect(
+          formatDuration(const Duration(hours: 2, minutes: 3, seconds: 4)),
+          '2:03:04',
+        );
+      },
+    );
   });
 
   group('ApiClient error mapping', () {
@@ -76,7 +79,10 @@ void main() {
       );
 
       expect(ApiClient.isTransientError(badRequest), isFalse);
-      expect(ApiClient.isTransientError(ApiClient.mapError(badRequest)), isFalse);
+      expect(
+        ApiClient.isTransientError(ApiClient.mapError(badRequest)),
+        isFalse,
+      );
       expect(ApiClient.isTransientError(serverErr), isTrue);
       expect(ApiClient.isTransientError(ApiClient.mapError(serverErr)), isTrue);
       expect(ApiClient.isTransientError(timeout), isTrue);
@@ -93,5 +99,36 @@ void main() {
         throwsA(isA<ApiException>()),
       );
     });
+
+    test(
+      'operation retries are bounded and stop on rejection or cancellation',
+      () async {
+        final faults = [
+          (const ApiException('忙', statusCode: 503), [1, 2]),
+          (const ApiException('冲突', statusCode: 409), <int>[]),
+          (const ApiException('取消', isCanceled: true), <int>[]),
+        ];
+        for (final (error, expectedRetries) in faults) {
+          final delays = <int>[];
+          var attempts = 0;
+          await expectLater(
+            ApiClient.retryTransient<void>(
+              () async {
+                attempts++;
+                throw error;
+              },
+              retries: 2,
+              delay: (retry) {
+                delays.add(retry);
+                return Duration.zero;
+              },
+            ),
+            throwsA(same(error)),
+          );
+          expect(delays, expectedRetries);
+          expect(attempts, expectedRetries.length + 1);
+        }
+      },
+    );
   });
 }

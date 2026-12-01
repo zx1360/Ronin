@@ -479,16 +479,15 @@ def recover_running_tasks(comic_id: int | None = None) -> int:
 # 图片记录（供 Go/Flutter 系统读取图片路径与宽高）
 
 
-def set_cover_image(comic_id: int, cover_path: str) -> None:
-    """写入漫画封面路径（仅在原值为空时）。cover_path 为存储根相对路径。"""
+def set_cover_image(comic_id: int, cover_path: str, *, force: bool = False) -> None:
     with connect() as conn:
         conn.execute(
             f"""
             UPDATE comics
             SET cover_image = ?, updated_at = {_NOW}
-            WHERE id = ? AND cover_image = ''
+            WHERE id = ? AND cover_image IS NOT ? AND (? OR cover_image = '')
             """,
-            (cover_path, comic_id),
+            (cover_path, comic_id, cover_path, force),
         )
 
 
@@ -499,22 +498,6 @@ def get_cover_image(comic_id: int) -> str:
             "SELECT cover_image FROM comics WHERE id = ?", (comic_id,)
         ).fetchone()
     return row["cover_image"] if row else ""
-
-
-def repair_cover_image(comic_id: int, cover_path: str) -> tuple[str, str]:
-    """强制校正封面路径，返回 (旧值, 新值)。"""
-    with transaction() as conn:
-        row = conn.execute(
-            "SELECT cover_image FROM comics WHERE id = ?", (comic_id,)
-        ).fetchone()
-        old = row["cover_image"] if row else ""
-        if old == cover_path:
-            return old, old
-        conn.execute(
-            f"UPDATE comics SET cover_image = ?, updated_at = {_NOW} WHERE id = ?",
-            (cover_path, comic_id),
-        )
-    return old, cover_path
 
 
 def first_images_by_comic(comic_id: Optional[int] = None) -> dict[int, str]:

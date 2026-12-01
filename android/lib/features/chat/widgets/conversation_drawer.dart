@@ -22,8 +22,10 @@ class ChatConversationDrawer extends ConsumerWidget {
               padding: const EdgeInsets.fromLTRB(16, 12, 8, 4),
               child: Row(
                 children: [
-                  const Text('对话记录',
-                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+                  const Text(
+                    '对话记录',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                  ),
                   const Spacer(),
                   IconButton(
                     tooltip: '清空全部',
@@ -39,8 +41,10 @@ class ChatConversationDrawer extends ConsumerWidget {
             Expanded(
               child: state.conversations.isEmpty
                   ? const Center(
-                      child: Text('暂无对话',
-                          style: TextStyle(color: AppTheme.onSurfaceVariant)),
+                      child: Text(
+                        '暂无对话',
+                        style: TextStyle(color: AppTheme.onSurfaceVariant),
+                      ),
                     )
                   : ListView.builder(
                       padding: const EdgeInsets.symmetric(vertical: 4),
@@ -69,27 +73,27 @@ class ChatConversationDrawer extends ConsumerWidget {
     BuildContext context,
     WidgetRef ref,
     ChatConversation conversation,
-  ) {
-    return showConfirmDialog(
+  ) async {
+    final confirmed = await showConfirmDialog(
       context: context,
       title: '删除对话',
       content: '删除「${conversation.title}」及其全部消息？该操作不可撤销。',
-      confirmFunc: () => ref
-          .read(chatControllerProvider.notifier)
-          .deleteConversation(conversation.id),
     );
+    if (!confirmed || !context.mounted) return;
+    await ref
+        .read(chatControllerProvider.notifier)
+        .deleteConversation(conversation.id);
   }
 
-  Future<void> _confirmClear(BuildContext context, WidgetRef ref) {
-    return showConfirmDialog(
+  Future<void> _confirmClear(BuildContext context, WidgetRef ref) async {
+    final confirmed = await showConfirmDialog(
       context: context,
       title: '清空全部对话',
       content: '将删除本机上的全部对话记录与图片，该操作不可撤销。',
-      confirmFunc: () async {
-        await ref.read(chatControllerProvider.notifier).clearAll();
-        if (context.mounted) Navigator.pop(context);
-      },
     );
+    if (!confirmed || !context.mounted) return;
+    await ref.read(chatControllerProvider.notifier).clearAll();
+    if (context.mounted) Navigator.pop(context);
   }
 }
 
@@ -137,9 +141,7 @@ class _ConversationTile extends StatelessWidget {
 String _formatTime(DateTime time) {
   final now = DateTime.now();
   String pad(int value) => value.toString().padLeft(2, '0');
-  if (time.year == now.year &&
-      time.month == now.month &&
-      time.day == now.day) {
+  if (time.year == now.year && time.month == now.month && time.day == now.day) {
     return '${pad(time.hour)}:${pad(time.minute)}';
   }
   return '${time.month}/${time.day}';

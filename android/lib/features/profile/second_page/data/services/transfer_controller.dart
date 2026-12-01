@@ -320,7 +320,7 @@ class TransferController extends _$TransferController {
         client: client,
         path:
             '/API/user-data/${target == TransferTarget.preferences ? 'backup' : 'sync'}/${target.name}',
-        jsonData: {'jsonData': jsonEncode(snapshot.data)},
+        jsonData: jsonEncode(snapshot.data),
         files: files,
       );
       _completeTransfer(
@@ -417,36 +417,36 @@ class TransferController extends _$TransferController {
     MapEntry<String, String> image,
     Directory directory,
   ) async {
-    for (var attempt = 0; ; attempt++) {
-      try {
-        final response = await client.getBinary(
-          Uri(path: '/static/${image.value}').toString(),
-        );
-        if (response.statusCode != 200 || response.data?.isEmpty != false) {
-          throw StateError('图片响应无效: ${response.statusCode}');
-        }
-        final file = File(IoService.safePath(directory, image.key));
-        await file.parent.create(recursive: true);
-        await file.writeAsBytes(response.data!, flush: true);
-        return null;
-      } catch (e) {
-        if (!ApiClient.isTransientError(e) || attempt >= _maxRetries) {
-          return FailedItem(
-            name: image.key,
-            path: image.value,
-            error: ApiClient.mapError(e).message,
-            retryCount: attempt,
+    try {
+      await ApiClient.retryTransient(
+        () async {
+          final response = await client.getBinary(
+            Uri(path: '/static/${image.value}').toString(),
           );
-        }
-        await Future<void>.delayed(_retryDelay);
-      }
+          if (response.statusCode != 200 || response.data?.isEmpty != false) {
+            throw StateError('图片响应无效: ${response.statusCode}');
+          }
+          final file = File(IoService.safePath(directory, image.key));
+          await file.parent.create(recursive: true);
+          await file.writeAsBytes(response.data!, flush: true);
+        },
+        retries: _maxRetries,
+        delay: (_) => _retryDelay,
+      );
+      return null;
+    } catch (error) {
+      return FailedItem(
+        name: image.key,
+        path: image.value,
+        error: ApiClient.mapError(error).message,
+      );
     }
   }
 
   Future<TransferResult> _uploadData({
     required ApiClient client,
     required String path,
-    required Map<String, dynamic> jsonData,
+    required String jsonData,
     required List<File> files,
   }) async {
     try {
@@ -457,9 +457,9 @@ class TransferController extends _$TransferController {
       );
 
       int uploadedCount = 0;
-      final resp = await client.post(
+      final resp = await client.postMultipart(
         path,
-        jsonData: jsonData,
+        fields: {'jsonData': jsonData},
         files: files,
         onSendProgress: (sent, total) {
           if (total > 0) {
@@ -593,7 +593,6 @@ class TransferController extends _$TransferController {
   }
 }
 
-/// TransferResult 扩展
 extension _TransferResultExtension on TransferResult {
   TransferResult _withElapsed(DateTime startTime, {String? message}) {
     return TransferResult(

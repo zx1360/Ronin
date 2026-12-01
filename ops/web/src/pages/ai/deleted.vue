@@ -1,14 +1,13 @@
 <script setup>
-import { ref, computed } from 'vue';
-import { useSelection } from '../../selection.js';
+import { computed } from 'vue';
 import { useApi } from '../../api.js';
-import { useAction, useLatest } from '../../composables.js';
+import { useAction } from '../../composables.js';
 import { toast } from '../../store.js';
 import Card from '../../components/Card.vue';
 import Placeholder from '../../components/Placeholder.vue';
 import MediaTile from '../../components/MediaTile.vue';
 import { formatTime } from '../../utils.js';
-import { baseName, num, revealMedia, thumbUrl } from './shared.js';
+import { baseName, revealMedia, thumbUrl, useMediaPages } from './shared.js';
 
 const PAGE_SIZE = 60;
 
@@ -16,53 +15,31 @@ defineProps({ aiDisabled: { type: Boolean, default: false } });
 
 const api = useApi();
 const { busy, run } = useAction(api);
-const req = useLatest();
-
-const items = ref([]);
-const total = ref(0);
-const loaded = ref(false);
-const loading = ref(false);
-const error = ref('');
-const { selected, toggle, isSelected, selectAll: select, clear: clearSelection, retain } = useSelection();
-
-const hasMore = computed(() => items.value.length < total.value);
-const allSelected = computed(() => items.value.length > 0 && selected.value.length === items.value.length);
-const unloadedCount = computed(() => Math.max(0, total.value - items.value.length));
-const rangeText = computed(() => `每批 ${PAGE_SIZE} 条 · 已加载 ${items.value.length} / 共 ${total.value} 项`);
-
-const load = async (more) => {
-  if (more && (loading.value || !hasMore.value)) return;
-  const controller = req.next();
-  loaded.value = true;
-  loading.value = true;
-  error.value = '';
-  const offset = more ? items.value.length : 0;
-  try {
-    const data = await api.get(
-      `/API/gallery/media?only_deleted=true&sort_by=captured_at&sort_order=desc&limit=${PAGE_SIZE}&offset=${offset}`,
-      { signal: controller.signal },
-    );
-    if (controller.signal.aborted) return;
-    const page = (Array.isArray(data?.media_assets) ? data.media_assets : []).map((item) => ({
+const {
+  items, total, loaded, loading, error, hasMore, load,
+  selected, toggle, isSelected, selectAll, clear: clearSelection,
+} = useMediaPages(api, async (offset, signal) => {
+  const data = await api.get(
+    `/API/gallery/media?only_deleted=true&sort_by=captured_at&sort_order=desc&limit=${PAGE_SIZE}&offset=${offset}`,
+    { signal },
+  );
+  const media = Array.isArray(data.media_assets) ? data.media_assets : [];
+  return {
+    total: data.total,
+    items: media.map((item) => ({
       id: item.id || '',
       filePath: item.file_path || '',
       name: baseName(item.file_path) || String(item.id || '').slice(0, 8),
       thumb: thumbUrl(item.id),
       captured: formatTime(item.captured_at, false),
       mimeType: item.mime_type || '',
-    }));
-    items.value = more ? items.value.concat(page) : page;
-    total.value = num(data?.total);
-    retain(items.value.map((item) => item.id));
-  } catch (err) {
-    if (api.signal.aborted || controller.signal.aborted) return;
-    error.value = err.message;
-  } finally {
-    if (!controller.signal.aborted) loading.value = false;
-  }
-};
+    })),
+  };
+});
 
-const selectAll = () => select(items.value.map((item) => item.id));
+const allSelected = computed(() => items.value.length > 0 && selected.value.length === items.value.length);
+const unloadedCount = computed(() => Math.max(0, total.value - items.value.length));
+const rangeText = computed(() => `每批 ${PAGE_SIZE} 条 · 已加载 ${items.value.length} / 共 ${total.value} 项`);
 
 const restore = (ids) => {
   if (!ids.length) return;

@@ -4,21 +4,29 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 class AsyncValueWidget<T> extends StatelessWidget {
   final AsyncValue<T> asyncValue;
   final Widget Function(T data) dataBuilder;
+  final String Function(Object error)? errorMessage;
   final VoidCallback? onRetry;
+  final bool skipLoadingOnRefresh;
 
   const AsyncValueWidget({
     super.key,
     required this.asyncValue,
     required this.dataBuilder,
+    this.errorMessage,
     this.onRetry,
+    this.skipLoadingOnRefresh = true,
   });
 
   @override
   Widget build(BuildContext context) {
     return asyncValue.when(
+      skipLoadingOnRefresh: skipLoadingOnRefresh,
       data: dataBuilder,
       loading: () => const Center(child: CircularProgressIndicator()),
-      error: (error, _) => ErrorView(message: '$error', onRetry: onRetry),
+      error: (error, _) => ErrorView(
+        message: errorMessage?.call(error) ?? '$error',
+        onRetry: onRetry,
+      ),
     );
   }
 }

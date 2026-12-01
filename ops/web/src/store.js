@@ -32,12 +32,13 @@ export const state = reactive({
   dialog: null,
 });
 
-/** 当前路由（形如 /dashboard，不含前导 #）。 */
 export function parseRoute() {
   const raw = window.location.hash.replace(/^#/, '');
   const path = raw.split('?')[0].trim();
   return path === '/logs' ? '/tasks' : path || '/dashboard';
 }
+
+export const routeQuery = () => new URLSearchParams(location.hash.split('?')[1]);
 
 export function navigate(path) {
   if (window.location.hash === `#${path}`) return;

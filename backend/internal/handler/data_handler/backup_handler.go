@@ -71,11 +71,7 @@ func backup(c *gin.Context, guarded bool) {
 	}
 	backupMu.Lock()
 	defer backupMu.Unlock()
-	files, err := newBackupFiles(filepath.Dir(imageDir))
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
+	files := backupFiles{parent: filepath.Dir(imageDir)}
 	defer files.close()
 	var uploads []*multipart.FileHeader
 	if c.Request.MultipartForm != nil {

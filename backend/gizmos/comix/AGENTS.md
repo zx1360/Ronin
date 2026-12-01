@@ -1,7 +1,6 @@
 # comix
 
-- CLI 参数与输出见[对接协议](docs/协议文档.md)。Monarch 注入 `MONARCH_DB_FILE` 和 `COMIC_STORAGE_ROOT`。独立运行读 `backend/.env`，本目录的 `.env` 只配置爬虫。
-- `comix/cli.py` 管参数和 JSON，`scheduler.py` 编排，`db.py` 持久化。计划任务 `scripts/check_updates.py` 复用 scheduler。手动写命令与 Monarch 托管写任务错开。
-- 多步写入用 `db.transaction()`，时间用 `db._NOW`。`insert_chapters` 处理章节占号和跨漫画重复 URL，下载取其返回的章节 ID。
-- 复用 `util/common.py` 的原子下载和 `util/image_size.py` 的宽高解析。校验图片后提交 `.downloading` 目录，再用同一事务写索引和完成状态。失败清理临时目录，重试可复用已落盘的有效图片。
-- 存储路径和 legacy 兼容见[漫画数据](../../references/db/comix.md)。下载维护 `cover_image`，`sync` 校正章节及封面。
+- CLI 参数与 JSON 见[对接协议](docs/协议文档.md)。Monarch 注入 `MONARCH_DB_FILE` 和 `COMIC_STORAGE_ROOT`。独立运行从 `backend/.env` 取库路径，本地 `.env` 只配爬虫。手动写入须与 Monarch 写任务错开。
+- 手动命令与 `scripts/check_updates.py` 共用 `scheduler.py`。多步写用 `db.transaction()`，时间用 `db._NOW`。章节占号及 URL 冲突由 `insert_chapters` 处理，下载使用返回的 ID。
+- 原子下载和宽高解析见 `util/`。校验后提交 `.downloading`，再同事务写图片索引和任务状态。失败清临时目录，重试复用有效原件。
+- 路径、封面与旧库兼容见[漫画数据](../../references/db/comix.md)。

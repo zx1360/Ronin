@@ -2,23 +2,17 @@
 
 先读[架构与数据权威](docs/architecture/instructions.md)，再读涉及端的 [Monarch](backend/AGENTS.md)、[Torrid](android/AGENTS.md) 或 [Northstar](ops/AGENTS.md) 指引。
 
+单用户自托管项目。优先简单、易读的实现。注释和指引只记录当前约束及非显而易见的意图。
+
+## 工作边界
+
+- 用 PowerShell 7。运行 Monarch 时在 `backend/` 执行 `go build ./cmd`，再启动生成的 `cmd.exe`，避免临时可执行文件触发防火墙。
+- `.env` 指向生产。先确认测试写入目标与生产隔离。生产测试和破坏性写入须显式备份及授权，日志和输出不得暴露明文密钥。
+- 后端空闲时保持低内存、近零 CPU，避免高频轮询与空转 goroutine。新增常驻组件须先说明用途和开销并获同意。
+- 验收后终止自启进程、释放端口，清理临时库和脚本。`git commit` 和 `git push` 须明确授权。
+
 ## 验证
 
-- 按实际影响验证。纯文档和注释核对差异；单端跑相关包的 `go test`、单文件 `flutter test --no-pub` 或局部静态检查；Ops 用 `npm.cmd test` 查逻辑、`npm.cmd run check:build` 查 Vue 编译。复用已覆盖同一风险的结果。
-- 改 [跨端契约](backend/data/contracts/README.md) 时跑受影响端用例。涉及迁移、删除或多步写入时，在临时库或只读快照副本上检查旧数据与失败回滚。
-- 整端或跨模块验收按需运行 `pwsh -File verify.ps1 -Scope backend|android|ops|contracts|all`。依赖安装、代码生成、构建和浏览器冒烟由改动或交付要求触发。
-- 验证结果简报一行，失败和关键未覆盖项单列。指引只随边界、契约或验证入口变动更新。
-
-## 项目原则与工程边界
-- **定位**：个人单用户自用项目。以可读性、可维护性和简单直白的实现为最高优先级；允许必要重构，严禁过度抽象、假设性扩展或堆砌工业级样板。若代码净增超出预期，先自查是否存在过度或低效设计。
-- **信噪比**：代码注释、`instructions.md` 与各 `AGENTS.md` 仅记录关键约束与非显而易见的意图，严禁流水账或修改历史式说明；文档仅在架构/契约确有变动时更新。
-- **运行环境**：
-  - 统一使用 `pwsh7`（禁用 PowerShell 5.1）。
-  - 后端编译运行统一使用 `go build ./cmd` 覆盖原 `.exe` 执行（避免 `go run` 触发防火墙拦截）；测试结束后必须终止自启进程并释放端口。
-  - 后端空闲时严禁高频轮询或空转 goroutine，保持低内存、近零 CPU 静默运行。
-  - 严禁未经同意新增常驻组件/守护进程；确需新增须先说明理由与资源占用。
-- **数据与密钥安全**：
-  - `.env` 指向生产环境，**严禁在未显式备份与授权的情况下对生产库执行测试或破坏性写入**，严禁在日志/输出中暴露明文密钥。
-  - 允许新建独立测试库（如 `*_test`）做验证，所有写入操作前必须确认当前连接目标非生产库。
-  - 验收用临时代码、测试库、一次性数据迁移脚本在任务结束后必须彻底清理。
-- **Git 规范**：除非明确要求，不要自动执行 `git commit` 或 `git push`。
+- 按影响验证。文档和注释核对差异。单端跑相关 `go test`、`flutter test --no-pub` 或局部静态检查。Ops 用 `npm.cmd test` 和 `npm.cmd run check:build`。
+- 改[跨端契约](backend/data/contracts/README.md)时跑受影响端用例。迁移、删除和多步写入在临时库或只读快照副本验收旧数据与失败回滚。
+- 整端验证用 `pwsh -File verify.ps1 -Scope <backend|android|ops|contracts|all>`。按需安装依赖、生成、构建和做浏览器冒烟。复用已有结果，单列失败与关键未覆盖项。

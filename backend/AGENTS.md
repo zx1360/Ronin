@@ -1,7 +1,7 @@
 # Monarch
 
-- 入口 `cmd/main.go`，路由 `internal/router/`。handler 处理 HTTP，service 处理业务和进程，repository 处理 SQL。须以 `backend/` 为工作目录启动（读取 `.env` 与 `cert/`）。
-- Gallery 入口 `gizmos/cmd/gallery/`（用 `<GALLERY_DIR>/.gallery.lock` 互斥并校验库绑定），漫画爬虫见 [comix 指引](gizmos/comix/AGENTS.md)。长任务共用 `service/taskengine/`，退出回收进程树。
-- 业务 API 与媒体用 `X-API-Key`，`api_key` 查询参数仅限本机读取。Ops 由 `LocalOnly` 校验回环 TCP、Host 和浏览器同源。配置和附件在 `DATA_DIR`；漫画图片从 `STATIC_DIR/comics` 提供，须与 `COMIC_STORAGE_ROOT` 一致。
-- SQLite 规则见[数据库指引](AGENTS_DB.md)，同步和回顾接口见[跨端契约](data/contracts/README.md)。
-- AI 禁用时不启动 worker；启用后单 `workerLoop` 执行，默认暂停（状态持久化在 `ops_web.json`）。侧车、向量索引和自拉 Ollama 空闲回收。前台对话可抢占后台标注与低价值清理，中断项退回队列且不扣减重试次数。VLM 传 `think=false` 与 `num_ctx`，候选来自 Ollama，所选模型消失时保持选择。产物语义见 [AI 数据](references/db/ai.md)。
+- 在 `backend/` 启动 `cmd/main.go` 的构建产物，配置和证书相对此目录。入口路由在 `internal/router/`，HTTP、业务进程和 SQL 分别在 handler、service、repository。
+- API 和媒体用 `X-API-Key`，`api_key` 只用于本机读取。`LocalOnly` 校验回环 TCP、Host 和同源。配置及附件在 `DATA_DIR`，`STATIC_DIR/comics` 须与 `COMIC_STORAGE_ROOT` 一致。
+- Gallery 入口 `gizmos/cmd/gallery/`，用 `<GALLERY_DIR>/.gallery.lock` 互斥并校验库绑定。Gallery 和 [comix](gizmos/comix/AGENTS.md) 任务共用 `taskengine`，退出回收进程树。
+- 改存储或接口先看[数据库指引](AGENTS_DB.md)及[跨端契约](data/contracts/README.md)。
+- AI 启用后单 worker，默认暂停，状态存 `ops_web.json`。前台对话抢占后台 VLM 或清理时，被抢占的任务回到队列并保留重试次数。侧车、索引和自拉 Ollama 空闲回收。VLM 传 `think=false`、`num_ctx`，候选由 Ollama 提供，模型不可用时保留选择。详见 [AI 数据](references/db/ai.md)。

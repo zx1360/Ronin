@@ -1,22 +1,8 @@
-/// 数据传输进度模型
-///
-/// 用于跟踪同步/备份操作的进度状态。
-library;
+import 'package:torrid/core/utils/util.dart';
 
-/// 传输操作类型
-enum TransferType {
-  sync, // 同步到本地
-  backup, // 备份到PC
-}
+enum TransferType { sync, backup }
 
-/// 传输目标类型
-enum TransferTarget {
-  all, // 所有数据
-  booklet, // 打卡数据
-  essay, // 随笔数据
-  trace,
-  preferences, // 偏好数据
-}
+enum TransferTarget { all, booklet, essay, trace, preferences }
 
 extension TransferTargetName on TransferTarget {
   String get displayName => switch (this) {
@@ -28,16 +14,8 @@ extension TransferTargetName on TransferTarget {
   };
 }
 
-/// 传输状态
-enum TransferStatus {
-  idle,
-  preparing,
-  inProgress,
-  success,
-  failed,
-}
+enum TransferStatus { idle, preparing, inProgress, success, failed }
 
-/// 传输进度
 class TransferProgress {
   final TransferType type;
   final TransferTarget target;
@@ -77,7 +55,7 @@ class TransferProgress {
   bool get isCompleted =>
       status == TransferStatus.success || status == TransferStatus.failed;
   bool get hasFailedItems => failedItems.isNotEmpty;
-  double get progress => total > 0 ? current / total : 0.0;
+  double get progress => progressFraction(current, total);
   int get progressPercent => (progress * 100).round();
 
   Duration? get elapsed {
@@ -117,22 +95,18 @@ class TransferProgress {
   }
 }
 
-/// 传输失败的项目
 class FailedItem {
   final String name;
   final String path;
   final String error;
-  final int retryCount;
 
   const FailedItem({
     required this.name,
     required this.path,
     required this.error,
-    this.retryCount = 0,
   });
 }
 
-/// 传输结果
 class TransferResult {
   final bool success;
   final String message;
@@ -177,7 +151,6 @@ class TransferResult {
   );
 }
 
-/// 传输操作配置
 class TransferAction {
   final TransferType type;
   final TransferTarget target;

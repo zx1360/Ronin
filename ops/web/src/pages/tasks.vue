@@ -1,15 +1,15 @@
 <script setup>
 import { ref, onMounted, onUnmounted } from 'vue';
-import { navigate } from '../store.js';
+import { navigate, routeQuery } from '../store.js';
 import TaskHistory from './logs.vue';
 import GalleryTasks from './gallery-tasks.vue';
 
-const params = () => new URLSearchParams(location.hash.split('?')[1]);
-const tab = ref(params().get('tab') === 'gallery' ? 'gallery' : 'history');
+const currentTab = () => routeQuery().get('tab') === 'gallery' ? 'gallery' : 'history';
+const tab = ref(currentTab());
 const form = ref({ mode: 'ingest', concurrency: 10, batch: 160, resizePreview: 0, resizeThumb: 0 });
-const syncTab = () => { tab.value = params().get('tab') === 'gallery' ? 'gallery' : 'history'; };
+const syncTab = () => { tab.value = currentTab(); };
 const selectTab = (value) => {
-  const query = params();
+  const query = routeQuery();
   if (value === 'gallery') query.set('tab', value); else query.delete('tab');
   navigate('/tasks' + (query.size ? '?' + query : ''));
 };

@@ -159,17 +159,14 @@ Stream<ChatStreamEvent> streamNdjsonEvents(
   required String failureLabel,
   Duration receiveTimeout = const Duration(minutes: 5),
 }) async* {
-  final Response<ResponseBody> response;
-  try {
-    response = await client.postStream(
+  final response = await ApiClient.guard(
+    () => client.postStream(
       path,
       data: data,
       cancelToken: cancelToken,
       receiveTimeout: receiveTimeout,
-    );
-  } catch (e) {
-    throw ApiClient.mapError(e);
-  }
+    ),
+  );
 
   final stream = response.data?.stream;
   if (stream == null) {

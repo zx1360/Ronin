@@ -21,6 +21,8 @@ import (
 	"monarch/internal/handler/gallery_handler"
 	"monarch/internal/handler/ops_handler"
 	"monarch/internal/handler/util_handler"
+	"monarch/internal/service/comix"
+	"monarch/internal/service/gallery"
 )
 
 func SetupRouter() *gin.Engine {
@@ -71,25 +73,19 @@ func SetupRouter() *gin.Engine {
 			comicGroup.GET("/download/:comic-id", comic_handler.DownloadComic)
 		}
 
-		// comix 漫画爬虫管理（需鉴权；异步任务由服务端管理生命周期）
 		comixGroup := api.Group("/comix")
 		{
-			// 配置与只读查询（同步）
 			comixGroup.GET("/config", comix_handler.GetConfig)
 			comixGroup.POST("/init", comix_handler.Init)
 			comixGroup.GET("/sites", comix_handler.Sites)
 			comixGroup.GET("/list", comix_handler.List)
 			comixGroup.GET("/chapters/:comic-id", comix_handler.Chapters)
-			// 爬虫操作（异步任务）
 			comixGroup.POST("/download-url", comix_handler.DownloadURL)
 			comixGroup.POST("/download", comix_handler.Download)
 			comixGroup.POST("/update-check", comix_handler.UpdateCheck)
 			comixGroup.POST("/delete", comix_handler.Delete)
 			comixGroup.POST("/clean", comix_handler.Clean)
-			// 任务生命周期
-			comixGroup.GET("/tasks", comix_handler.ListTasks)
-			comixGroup.GET("/tasks/:task-id", comix_handler.GetTask)
-			comixGroup.POST("/tasks/:task-id/stop", comix_handler.StopTask)
+			util_handler.RegisterTaskRoutes(comixGroup, comix.Manager)
 		}
 
 		galleryGroup := api.Group("/gallery", gallery_handler.CheckLibrary)
@@ -113,16 +109,13 @@ func SetupRouter() *gin.Engine {
 		api.GET("/test", util_handler.Test) // 免鉴权
 		api.GET("/ops/overview", util_handler.SystemOverview)
 
-		// 网页运维端的本机能力（仅回环可用）：路径定位、gallery 任务生命周期、偏好读写
 		opsLocal := api.Group("/ops/local", util_handler.LocalOnly())
 		{
 			opsLocal.GET("/bootstrap", ops_handler.Bootstrap)
 			opsLocal.PUT("/settings", ops_handler.UpdateSettings)
 			opsLocal.POST("/reveal", ops_handler.Reveal)
-			opsLocal.GET("/tasks", ops_handler.ListTasks)
+			util_handler.RegisterTaskRoutes(opsLocal, gallery.Manager)
 			opsLocal.POST("/tasks", ops_handler.StartTask)
-			opsLocal.GET("/tasks/:task-id", ops_handler.GetTask)
-			opsLocal.POST("/tasks/:task-id/stop", ops_handler.StopTask)
 		}
 
 		// AI 智能媒体处理层（运维 + 检索 + 组织）

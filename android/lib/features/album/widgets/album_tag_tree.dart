@@ -108,13 +108,11 @@ class _AlbumTagTreePanelState extends ConsumerState<AlbumTagTreePanel> {
             if (favorites.isNotEmpty) _buildFavoriteSection(favorites, filter),
             const Divider(height: 1),
             Expanded(
-              child: tagsAsync.when(
-                loading: () => const Center(child: CircularProgressIndicator()),
-                error: (error, _) => ErrorView(
-                  message: '标签加载失败: $error',
-                  onRetry: () => ref.invalidate(tagTreeProvider),
-                ),
-                data: (tags) {
+              child: AsyncValueWidget(
+                asyncValue: tagsAsync,
+                errorMessage: (error) => '标签加载失败: $error',
+                onRetry: () => ref.invalidate(tagTreeProvider),
+                dataBuilder: (tags) {
                   if (tags.isEmpty) {
                     return const Center(
                       child: Text(
@@ -219,8 +217,7 @@ class _AlbumTagTreePanelState extends ConsumerState<AlbumTagTreePanel> {
         borderRadius: BorderRadius.circular(8),
       ),
       child: InkWell(
-        onTap: () =>
-            ref.read(albumFilterProvider.notifier).toggleTag(tag.id),
+        onTap: () => ref.read(albumFilterProvider.notifier).toggleTag(tag.id),
         borderRadius: BorderRadius.circular(8),
         child: Padding(
           padding: const EdgeInsets.only(left: 4, right: 2, top: 2, bottom: 2),

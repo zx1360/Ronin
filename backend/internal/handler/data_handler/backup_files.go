@@ -10,6 +10,7 @@ import (
 
 // 文件先暂存；提交数据失败时恢复被覆盖的文件。
 type backupFiles struct {
+	parent  string
 	dir     string
 	entries []backupFile
 	targets map[string]bool
@@ -20,14 +21,6 @@ type backupFile struct {
 	installed              bool
 }
 
-func newBackupFiles(parent string) (*backupFiles, error) {
-	if err := os.MkdirAll(parent, 0o755); err != nil {
-		return nil, err
-	}
-	dir, err := os.MkdirTemp(parent, ".backup-")
-	return &backupFiles{dir: dir, targets: make(map[string]bool)}, err
-}
-
 func (b *backupFiles) contains(dest string) bool {
 	return b.targets[dest]
 }
@@ -35,6 +28,16 @@ func (b *backupFiles) contains(dest string) bool {
 func (b *backupFiles) add(dest string, save func(string) error) error {
 	if b.contains(dest) {
 		return fmt.Errorf("重复文件: %s", filepath.Base(dest))
+	}
+	if b.dir == "" {
+		if err := os.MkdirAll(b.parent, 0o755); err != nil {
+			return err
+		}
+		dir, err := os.MkdirTemp(b.parent, ".backup-")
+		if err != nil {
+			return err
+		}
+		b.dir, b.targets = dir, make(map[string]bool)
 	}
 	staged := filepath.Join(b.dir, fmt.Sprintf("%d.new", len(b.entries)))
 	if err := save(staged); err != nil {

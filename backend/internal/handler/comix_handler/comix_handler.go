@@ -1,9 +1,3 @@
-// Package comix_handler 提供 comix 漫画爬虫管理接口。
-//
-// 查询直接读库；爬虫操作由任务引擎托管，状态与日志经 /tasks 查询。
-//
-// 响应约定与 comix 协议一致：业务错误（ok=false，如多候选、未找到）返回
-// HTTP 200 并附带 candidates；仅传输/配置级故障返回 HTTP 500。
 package comix_handler
 
 import (
@@ -19,7 +13,6 @@ import (
 	"monarch/internal/config"
 	"monarch/internal/repository/comix_repo"
 	"monarch/internal/service/comix"
-	"monarch/internal/service/taskengine"
 )
 
 const syncTimeout = 90 * time.Second
@@ -164,7 +157,7 @@ func DownloadURL(c *gin.Context) {
 		if req.Latest != nil {
 			args = append(args, "--latest", strconv.Itoa(*req.Latest))
 		}
-		task, startErr := comix.Manager.Start("下载: "+raw, "add-url", args...)
+		task, startErr := comix.Start("下载: "+raw, "add-url", args...)
 		if startErr != nil {
 			tasks = append(tasks, urlTask{URL: raw, Site: siteCode, Error: startErr.Error()})
 			continue
@@ -242,31 +235,6 @@ func Clean(c *gin.Context) {
 	startTask(c, "孤儿回收 clean", "clean")
 }
 
-// ListTasks 返回不含日志的摘要，结果用于提交页更新状态。
-func ListTasks(c *gin.Context) {
-	c.JSON(http.StatusOK, gin.H{"ok": true, "data": gin.H{"tasks": comix.Manager.List()}})
-}
-
-// GetTask 获取任务详情（状态/日志/结果）。
-func GetTask(c *gin.Context) {
-	task, err := comix.Manager.Get(c.Param("task-id"))
-	if err != nil {
-		respondError(c, http.StatusNotFound, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"ok": true, "data": task})
-}
-
-// StopTask 中断运行中的任务。
-func StopTask(c *gin.Context) {
-	taskID := c.Param("task-id")
-	if err := comix.Manager.Stop(taskID); err != nil {
-		respondError(c, http.StatusBadRequest, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"ok": true, "data": gin.H{"task_id": taskID, "status": taskengine.StatusKilled}})
-}
-
 func respondError(c *gin.Context, status int, err error) {
 	c.JSON(status, gin.H{"ok": false, "error": err.Error()})
 }
@@ -284,7 +252,7 @@ func runSync(c *gin.Context, cmd string, rest ...string) {
 }
 
 func startTask(c *gin.Context, name, cmd string, rest ...string) {
-	task, err := comix.Manager.Start(name, cmd, rest...)
+	task, err := comix.Start(name, cmd, rest...)
 	if err != nil {
 		respondError(c, http.StatusInternalServerError, err)
 		return

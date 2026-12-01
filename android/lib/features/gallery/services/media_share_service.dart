@@ -8,6 +8,7 @@ import 'package:torrid/core/services/io/io_service.dart';
 import 'package:torrid/core/services/storage/cache_service.dart';
 import 'package:torrid/core/services/network/api_client.dart';
 import 'package:torrid/core/services/debug/logging_service.dart';
+import 'package:torrid/core/utils/util.dart';
 import 'package:torrid/features/gallery/models/media_asset.dart';
 import 'package:torrid/features/gallery/services/gallery_api_service.dart';
 
@@ -64,7 +65,7 @@ Future<void> shareMediaBatch(
         onReceiveProgress: (received, total) => onProgress?.call(
           i + 1,
           unique.length,
-          total > 0 ? (received / total).clamp(0.0, 1.0) : 0,
+          progressFraction(received, total).clamp(0.0, 1.0),
         ),
       );
       if (cancelToken.isCancelled) throw cancelToken.cancelError!;

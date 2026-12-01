@@ -179,17 +179,16 @@ class EssayContentWidget extends ConsumerWidget {
             ),
             if (isToday)
               IconButton(
-                onPressed: () => showConfirmDialog(
-                  context: context,
-                  title: "确认删除",
-                  content: "删除后随笔将无法恢复, 是否继续?",
-                  confirmFunc: () async {
-                    await ref.read(essayStoreProvider).deleteEssay(essay);
-                    if (context.mounted) {
-                      context.pop();
-                    }
-                  },
-                ),
+                onPressed: () async {
+                  final confirmed = await showConfirmDialog(
+                    context: context,
+                    title: "确认删除",
+                    content: "删除后随笔将无法恢复, 是否继续?",
+                  );
+                  if (!confirmed || !context.mounted) return;
+                  await ref.read(essayStoreProvider).deleteEssay(essay);
+                  if (context.mounted) context.pop();
+                },
                 icon: Icon(
                   const IconData(0xe649, fontFamily: "iconfont"),
                   color: AppTheme.outline,

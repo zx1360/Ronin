@@ -21,7 +21,7 @@ Future<bool> promptCreateTag(
     label: '标签名称',
     confirmText: '创建',
   );
-  if (name == null || name.isEmpty) return false;
+  if (!context.mounted || name == null || name.isEmpty) return false;
   try {
     await ref
         .read(tagTreeProvider.notifier)
@@ -45,7 +45,9 @@ Future<void> promptRenameTag(
     initial: tag.name,
     label: '标签名称',
   );
-  if (name == null || name.isEmpty || name == tag.name) return;
+  if (!context.mounted || name == null || name.isEmpty || name == tag.name) {
+    return;
+  }
   try {
     await ref
         .read(tagTreeProvider.notifier)
@@ -68,7 +70,7 @@ Future<bool> confirmDeleteTag(
     confirmText: '删除',
     danger: true,
   );
-  if (!confirmed) return false;
+  if (!confirmed || !context.mounted) return false;
   try {
     await ref
         .read(tagTreeProvider.notifier)

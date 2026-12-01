@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:torrid/core/modals/snack_bar.dart';
+import 'package:torrid/core/widgets/async_value_widget/async_value_widget.dart';
 import 'package:torrid/features/gallery/models/media_asset.dart';
 import 'package:torrid/features/gallery/models/tag.dart';
 import 'package:torrid/features/gallery/models/tag_tree.dart';
@@ -17,7 +18,7 @@ final _assignedTagsProvider = FutureProvider.autoDispose
       final assigned = await api.fetchAssignedTagIds(ids, cancelToken: token);
       final known = cached.where((tag) => assigned.contains(tag.id)).toList();
       if (known.length == assigned.length) return known;
-      final tags = await api.fetchTags();
+      final tags = await api.fetchTags(cancelToken: token);
       return tags.where((tag) => assigned.contains(tag.id)).toList();
     });
 
@@ -39,7 +40,6 @@ Future<void> editAlbumSelectionTags(
   );
   if (!context.mounted || tags == null || tags.isEmpty) return;
   final actions = ref.read(albumActionsProvider.notifier);
-  var message = '已$label';
   try {
     if (remove) {
       await actions.removeTags(ids, tags.toList());
@@ -48,12 +48,8 @@ Future<void> editAlbumSelectionTags(
     }
     if (context.mounted) onApplied();
   } catch (error) {
-    message = '$label失败：$error';
-    if (!context.mounted) return;
-    displaySnackBar(context, message);
+    if (context.mounted) displaySnackBar(context, '$label失败：$error');
   }
-  // if (!context.mounted) return;
-  // displaySnackBar(context, message);
 }
 
 Future<Set<String>?> showAlbumTagPicker(
@@ -97,17 +93,10 @@ class _TagPickerSheet extends ConsumerStatefulWidget {
 class _TagPickerSheetState extends ConsumerState<_TagPickerSheet> {
   late final Set<String> _checked = {...widget.initialChecked};
   final Set<String> _expanded = {};
-  final TextEditingController _searchController = TextEditingController();
   String _query = '';
   bool _expandInitialized = false;
 
   bool get _removing => widget.removeFrom.isNotEmpty;
-
-  @override
-  void dispose() {
-    _searchController.dispose();
-    super.dispose();
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -153,7 +142,6 @@ class _TagPickerSheetState extends ConsumerState<_TagPickerSheet> {
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                 child: TextField(
-                  controller: _searchController,
                   decoration: InputDecoration(
                     hintText: '搜索标签名或路径',
                     prefixIcon: const Icon(Icons.search, size: 18),
@@ -170,23 +158,12 @@ class _TagPickerSheetState extends ConsumerState<_TagPickerSheet> {
               ),
               const Divider(height: 1),
               Expanded(
-                child: tagsAsync.when(
+                child: AsyncValueWidget(
+                  asyncValue: tagsAsync,
                   skipLoadingOnRefresh: false,
-                  loading: () =>
-                      const Center(child: CircularProgressIndicator()),
-                  error: (error, stack) => Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text('标签加载失败：$error', textAlign: TextAlign.center),
-                        TextButton(
-                          onPressed: () => ref.invalidate(provider),
-                          child: const Text('重试'),
-                        ),
-                      ],
-                    ),
-                  ),
-                  data: (tags) {
+                  errorMessage: (error) => '标签加载失败：$error',
+                  onRetry: () => ref.invalidate(provider),
+                  dataBuilder: (tags) {
                     if (tags.isEmpty) {
                       return Center(
                         child: Text(_removing ? '所选媒体没有标签' : '暂无标签'),

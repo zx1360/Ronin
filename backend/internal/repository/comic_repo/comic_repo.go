@@ -1,7 +1,4 @@
-// Package comic_repo 提供 Android 端"漫画"模块的只读查询与管理字段写入。
-//
-// 数据对象为 comix 侧由爬虫维护的表（comics / comic_chapters / comic_images）；
-// 本包不做爬虫操作，投影与类型转换在 SQL 表达式与 Go 侧完成。
+// Package comic_repo 提供 Torrid 的漫画书库查询和管理字段写入。
 package comic_repo
 
 import (
@@ -19,18 +16,15 @@ import (
 
 var ErrInvalidID = errors.New("漫画或章节 ID 必须为正整数")
 
-// GetAllComicInfos 获取所有漫画的总览信息（章节数/图片数实时聚合）。
 func GetAllComicInfos() ([]model.ComicInfo, error) {
 	return db.WithRead(func(ctx context.Context, conn *sql.DB) ([]model.ComicInfo, error) {
 		rows, err := conn.QueryContext(ctx, `
 			SELECT
 				CAST(b.id AS TEXT), b.title, b.cover_image, b.is_public, b.readed,
-				COUNT(DISTINCT ch.id) AS chapter_count,
-				COUNT(img.id)         AS image_count
+				(SELECT COUNT(*) FROM comic_chapters WHERE comic_id = b.id),
+				(SELECT COUNT(*) FROM comic_chapters ch
+				 JOIN comic_images img ON img.chapter_id = ch.id WHERE ch.comic_id = b.id)
 			FROM comics b
-			LEFT JOIN comic_chapters ch ON ch.comic_id = b.id
-			LEFT JOIN comic_images img ON img.chapter_id = ch.id
-			GROUP BY b.id, b.title, b.cover_image, b.is_public, b.readed
 			ORDER BY b.title
 		`)
 		if err != nil {
@@ -55,7 +49,6 @@ func GetAllComicInfos() ([]model.ComicInfo, error) {
 	})
 }
 
-// GetChaptersWithComicId 获取指定漫画的章节列表（含每章图片数）。
 func GetChaptersWithComicId(comicId string) ([]model.ChapterInfo, error) {
 	id, err := parseComicID(comicId)
 	if err != nil {
@@ -93,7 +86,6 @@ func GetChaptersWithComicId(comicId string) ([]model.ChapterInfo, error) {
 	})
 }
 
-// GetImagesWithChapterId 获取指定章节下的图片清单。
 func GetImagesWithChapterId(chapterId string) ([]model.ImageInfo, error) {
 	id, err := parseComicID(chapterId)
 	if err != nil {
@@ -125,7 +117,6 @@ func GetImagesWithChapterId(chapterId string) ([]model.ImageInfo, error) {
 	})
 }
 
-// GetComicAllChaptersAndImages 获取整部漫画的章节与图片（按章节号、图片序号升序）。
 func GetComicAllChaptersAndImages(comicId string) ([]model.ChapterInfo, error) {
 	id, err := parseComicID(comicId)
 	if err != nil {
@@ -229,7 +220,6 @@ func UpdateComicMeta(comicId string, req model.UpdateComicRequest) error {
 	return nil
 }
 
-// parseComicID 把客户端传来的漫画/章节 ID（字符串）解析为整数主键。
 func parseComicID(raw string) (int64, error) {
 	id, err := strconv.ParseInt(strings.TrimSpace(raw), 10, 64)
 	if err != nil || id <= 0 {

@@ -158,20 +158,9 @@ class GalleryWriteBuffer {
   }
 }
 
-Future<T> retryServerWrite<T>(
-  Future<T> Function() action, {
-  int attempts = 3,
-  Duration firstDelay = const Duration(milliseconds: 400),
-}) async {
-  Object? lastError;
-  for (var i = 0; i < attempts; i++) {
-    try {
-      return await action();
-    } catch (e) {
-      lastError = e;
-      if (!ApiClient.isTransientError(e) || i >= attempts - 1) rethrow;
-      await Future.delayed(firstDelay * (i + 1));
-    }
-  }
-  throw lastError!;
-}
+Future<T> retryServerWrite<T>(Future<T> Function() action) =>
+    ApiClient.retryTransient(
+      action,
+      retries: 2,
+      delay: (retry) => Duration(milliseconds: 400 * retry),
+    );

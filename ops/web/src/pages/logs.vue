@@ -1,22 +1,20 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue';
 import { useApi } from '../api.js';
-import { state, toast, confirmAction, navigate } from '../store.js';
+import { state, toast, confirmAction, navigate, routeQuery } from '../store.js';
 import Card from '../components/Card.vue';
 import Placeholder from '../components/Placeholder.vue';
-import { useAction, usePolling } from '../composables.js';
+import { useAction, useLatest, usePolling } from '../composables.js';
+import { fetchTasks, taskPath, taskSources } from '../tasks.js';
 import { formatClock, formatTime, taskActive } from '../utils.js';
 import { taskSummary, comixStatusText, comixStatusKind } from './comix/helpers.js';
 
-const SOURCES = {
-  gallery: { label: '媒体库', path: '/API/ops/local/tasks' },
-  comix: { label: '漫画', path: '/API/comix/tasks' },
-};
-
 const api = useApi();
 const { busy: stopping, run: runStop } = useAction(api);
+const detailReq = useLatest();
 const tasks = ref([]);
-const selectedKey = ref(new URLSearchParams(window.location.hash.split('?')[1]).get('task') || '');
+const routeTask = () => routeQuery().get('task') || '';
+const selectedKey = ref(routeTask());
 const detail = ref(null);
 const keyword = ref('');
 const autoScroll = ref(true);
@@ -29,42 +27,41 @@ const selected = computed(() => tasks.value.find((item) => item.key === selected
 const summary = computed(() => taskSummary(detail.value));
 
 const collect = async (signal) => {
-  const results = await Promise.allSettled(Object.entries(SOURCES).map(async ([source, { path }]) => {
-    const response = await api.get(path, { signal });
-    return (response?.data?.tasks || []).map((task) => ({ ...task, source, key: `${source}:${task.id}` }));
-  }));
+  const sources = Object.keys(taskSources);
+  const results = await Promise.allSettled(sources.map((source) => fetchTasks(api, source, signal)));
   if (signal.aborted) return;
 
-  const sources = Object.keys(SOURCES);
-  const merged = results.flatMap((result, i) => (
-    result.status === 'fulfilled' ? result.value : tasks.value.filter((item) => item.source === sources[i])
-  ));
-  listError.value = results.flatMap((result, i) => (
-    result.status === 'rejected' ? [`${SOURCES[sources[i]].label}: ${result.reason.message}`] : []
-  )).join('；');
-  merged.sort((a, b) => new Date(b.started_at) - new Date(a.started_at));
-  tasks.value = merged;
-  if (!selectedKey.value && merged.length) {
-    selectedKey.value = merged[0]?.key || '';
-    detail.value = null;
+  const errors = [];
+  tasks.value = results.flatMap((result, index) => {
+    const source = sources[index];
+    if (result.status === 'fulfilled') {
+      return result.value.map((task) => ({ ...task, source, key: `${source}:${task.id}` }));
+    }
+    errors.push(`${taskSources[source].label}: ${result.reason.message}`);
+    return tasks.value.filter((task) => task.source === source);
+  }).sort((a, b) => new Date(b.started_at) - new Date(a.started_at));
+  listError.value = errors.join('；');
+  if (!selectedKey.value && tasks.value.length) {
+    setSelection(tasks.value[0].key);
     history.replaceState(null, '', '#/tasks?task=' + encodeURIComponent(selectedKey.value));
   }
 };
 
-const loadDetail = async (signal) => {
+const loadDetail = async () => {
   const task = selected.value;
   detailError.value = '';
   if (!task) {
     detail.value = null;
     return;
   }
+  const { signal } = detailReq.next();
   try {
-    const data = await api.get(`${SOURCES[task.source].path}/${encodeURIComponent(task.id)}`, { signal });
-    if (signal.aborted || task.key !== selectedKey.value) return;
+    const data = await api.get(taskPath(task.source, task.id), { signal });
+    if (signal.aborted) return;
     detail.value = data?.data || null;
   } catch (err) {
-    if (api.signal.aborted) return;
-    if (!signal.aborted && task.key === selectedKey.value) detailError.value = err.message;
+    if (api.signal.aborted || signal.aborted) return;
+    detailError.value = err.message;
   }
   if (autoScroll.value) {
     await nextTick();
@@ -76,15 +73,19 @@ const runningSelected = computed(() => taskActive(selected.value?.status));
 const activeCount = computed(() => tasks.value.filter((item) => taskActive(item.status)).length);
 const { trigger: refresh } = usePolling(async (signal) => {
   await collect(signal);
-  if (!signal.aborted) await loadDetail(signal);
+  if (!signal.aborted) await loadDetail();
 }, { interval: () => 2, enabled: () => activeCount.value > 0 });
 
+const setSelection = (key) => {
+  detailReq.cancel();
+  selectedKey.value = key;
+  detail.value = null;
+  detailError.value = '';
+};
 const syncSelection = () => {
-  const key = new URLSearchParams(location.hash.split('?')[1]).get('task') || '';
+  const key = routeTask();
   if (key !== selectedKey.value) {
-    selectedKey.value = key;
-    detail.value = null;
-    detailError.value = '';
+    setSelection(key);
     refresh();
   }
 };
@@ -92,12 +93,11 @@ onMounted(() => { refresh(); window.addEventListener('hashchange', syncSelection
 onUnmounted(() => window.removeEventListener('hashchange', syncSelection));
 
 const selectTask = async (key) => {
-  selectedKey.value = key;
-  detail.value = null;
-  detailError.value = '';
+  setSelection(key);
   navigate('/tasks?task=' + encodeURIComponent(key));
   await refresh();
   await nextTick();
+  if (key !== selectedKey.value) return;
   outputRef.value?.scrollIntoView({
     behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
     block: 'nearest',
@@ -108,7 +108,7 @@ const stop = async () => {
   const task = selected.value;
   if (!task || stopping.value || !await confirmAction(`取消或中断「${task.name}」？`, { danger: true })) return;
   await runStop(async () => {
-    await api.post(`${SOURCES[task.source].path}/${encodeURIComponent(task.id)}/stop`);
+    await api.post(`${taskPath(task.source, task.id)}/stop`);
     await refresh();
     toast('已发送取消或中断请求', 'success');
   });
@@ -161,7 +161,7 @@ const copyAll = async () => {
           <thead><tr><th>来源</th><th>任务</th><th>状态</th><th>提交时间</th><th></th></tr></thead>
           <tbody>
             <tr v-for="task in tasks" :key="task.key" :class="{ 'selected-row': selectedKey === task.key }">
-              <td>{{ SOURCES[task.source].label }}</td>
+              <td>{{ taskSources[task.source].label }}</td>
               <td>{{ task.name }}</td>
               <td><span class="badge" :class="comixStatusKind(task)">{{ comixStatusText(task) }}</span></td>
               <td>{{ formatTime(task.started_at) }}</td>

@@ -61,26 +61,23 @@ class EssayLabelsPage extends ConsumerWidget {
                           child: const Text('删除未使用标签'),
                         ),
                     ],
-                    onSelected: (action) {
+                    onSelected: (action) async {
                       if (action == 'edit') {
                         showLabelEditor(context, ref, label: label);
                       } else if (action == 'add') {
                         showLabelEditor(context, ref, parentId: label.id);
                       } else {
-                        showConfirmDialog(
+                        final confirmed = await showConfirmDialog(
                           context: context,
                           title: '删除标签',
                           content: '仅可删除未被使用且没有子标签的标签。确认删除“${label.name}”？',
-                          confirmFunc: () async {
-                            try {
-                              await ref
-                                  .read(essayStoreProvider)
-                                  .deleteLabel(label);
-                            } catch (e) {
-                              if (context.mounted) displaySnackBar(context, '$e');
-                            }
-                          },
                         );
+                        if (!confirmed || !context.mounted) return;
+                        try {
+                          await ref.read(essayStoreProvider).deleteLabel(label);
+                        } catch (e) {
+                          if (context.mounted) displaySnackBar(context, '$e');
+                        }
                       }
                     },
                   ),

@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
-import 'package:torrid/core/services/network/cert_trust.dart';
+import 'package:torrid/core/services/network/api_client.dart';
 import 'package:torrid/core/services/network/mdns_discovery.dart';
 import 'package:torrid/core/services/storage/prefs_service.dart';
 import 'package:torrid/core/utils/util.dart';
@@ -269,31 +269,24 @@ class NetworkConfigManager extends _$NetworkConfigManager {
   }
 }
 
-/// 单个服务器地址的连通性探测（"host:port" 为键）
-///
-/// keepAlive 保证页面重建不会反复重测；
-/// 也可通过 `ref.invalidate(serverReachableProvider(address))` 手动刷新.
+/// 按地址缓存探测结果，避免列表重建时重复发请求。
 @Riverpod(keepAlive: true)
 Future<bool> serverReachable(Ref ref, String address) async {
   final token = CancelToken();
-  final dio = CertTrust.createDio(
-    options: BaseOptions(
-      baseUrl: 'https://$address',
-      connectTimeout: const Duration(seconds: 5),
-      receiveTimeout: const Duration(seconds: 8),
-    ),
+  final client = ApiClient(
+    baseUrl: 'https://$address',
+    connectTimeout: const Duration(seconds: 5),
+    receiveTimeout: const Duration(seconds: 8),
+    retryConnections: false,
   );
-  ref.onDispose(() {
-    token.cancel();
-    dio.close();
-  });
+  ref.onDispose(token.cancel);
 
   try {
-    final resp = await dio.get('/API/test', cancelToken: token);
+    final resp = await client.get('/API/test', cancelToken: token);
     return resp.statusCode == 200;
   } catch (_) {
     return false;
   } finally {
-    dio.close();
+    client.close();
   }
 }

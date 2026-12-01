@@ -2,6 +2,7 @@ import { ref, computed, onMounted } from 'vue';
 import { useApi, assetUrl } from '../../api.js';
 import { state, toast, confirmAction } from '../../store.js';
 import { useAction, useLatest, usePolling } from '../../composables.js';
+import { fetchTasks } from '../../tasks.js';
 import { taskActive } from '../../utils.js';
 import {
   chapterStatusKind,
@@ -18,6 +19,7 @@ export function useComixBoard() {
   const api = useApi();
   const { busy, run: runAction } = useAction(api);
   const chaptersReq = useLatest();
+  const comicsReq = useLatest();
   const unwrap = (payload) => payload.data;
 
   const config = ref(null);
@@ -73,9 +75,8 @@ export function useComixBoard() {
 
   const loadTasks = async (signal) => {
     try {
-      const data = unwrap(await api.get('/API/comix/tasks', { signal }));
+      const list = await fetchTasks(api, 'comix', signal);
       if (signal.aborted) return;
-      const list = Array.isArray(data.tasks) ? data.tasks : [];
       tasks.value = list;
       tasksError.value = '';
       const ids = new Set(list.map((item) => item.id));
@@ -86,8 +87,7 @@ export function useComixBoard() {
     }
   };
 
-  const runningCount = computed(() => tasks.value.filter((item) => taskActive(item.status)).length);
-  const hasWork = computed(() => runningCount.value > 0 || pendingIds.value.length > 0);
+  const hasWork = computed(() => pendingIds.value.length > 0 || tasks.value.some((item) => taskActive(item.status)));
 
   const poller = usePolling(async (signal) => {
     await loadTasks(signal);
@@ -174,16 +174,19 @@ export function useComixBoard() {
   const chapterKeyword = ref('');
 
   const loadComics = async () => {
+    if (api.signal.aborted) return;
+    const { signal } = comicsReq.next();
     comicsLoading.value = true;
     try {
-      const data = unwrap(await api.get('/API/comix/list'));
+      const data = unwrap(await api.get('/API/comix/list', { signal }));
+      if (signal.aborted) return;
       comics.value = Array.isArray(data.comics) ? data.comics : [];
       comicsError.value = '';
     } catch (err) {
-      if (api.signal.aborted) return;
+      if (api.signal.aborted || signal.aborted) return;
       comicsError.value = err.message;
     } finally {
-      comicsLoading.value = false;
+      if (!signal.aborted) comicsLoading.value = false;
     }
   };
 

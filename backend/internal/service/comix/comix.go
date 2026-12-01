@@ -1,9 +1,4 @@
-// Package comix 提供对 comix 漫画下载管理系统的集成调用。
-//
-// 对接协议见 comix 项目 docs/协议文档.md：
-// Go 服务以子进程方式调用 `python -m comix.cli --json <command>`，
-// 每次调用独立进程/独立数据库连接（无状态）；stdout 单行 JSON，
-// 进度日志走 stderr；退出码 0 成功 / 2 业务错误 / 1 意外异常。
+// Package comix 通过子进程调用漫画 CLI。stdout 为单行 JSON，进度走 stderr。
 package comix
 
 import (
@@ -37,7 +32,7 @@ type Result struct {
 var (
 	pythonOnce sync.Once
 	pythonPath string
-	MutationMu taskengine.Gate // 下载、初始化和删除共用漫画库写门禁。
+	MutationMu taskengine.Gate // Go 侧删除与 CLI 共用漫画库写门禁。
 )
 
 // PythonExecutable 返回 python 解释器路径（首次解析后缓存）。
@@ -91,15 +86,9 @@ func RunSync(ctx context.Context, cmd string, rest ...string) (*Result, error) {
 		return nil, errors.New(msg)
 	}
 
-	full := BuildArgs(cmd, rest...)
-	process := exec.CommandContext(ctx, PythonExecutable(), full...)
+	process := exec.CommandContext(ctx, PythonExecutable(), BuildArgs(cmd, rest...)...)
 	process.Dir = config.ComixConf.Root
-	// 数据库文件与漫画存储根由 backend/.env 统一持有（单一真源），
-	// 调用子进程时注入环境变量，comix 侧无需重复维护。
-	process.Env = append(os.Environ(),
-		"MONARCH_DB_FILE="+dbAbsPath(),
-		"COMIC_STORAGE_ROOT="+config.ComixConf.StorageRoot,
-	)
+	process.Env = append(os.Environ(), cliEnv()...)
 
 	var stdout, stderr strings.Builder
 	process.Stdout = &stdout
@@ -111,6 +100,10 @@ func RunSync(ctx context.Context, cmd string, rest ...string) (*Result, error) {
 		exitCode = process.ProcessState.ExitCode()
 	}
 	return parseOutput(stdout.String(), stderr.String(), exitCode, runErr)
+}
+
+func cliEnv() []string {
+	return []string{"MONARCH_DB_FILE=" + dbAbsPath(), "COMIC_STORAGE_ROOT=" + config.ComixConf.StorageRoot}
 }
 
 // parseOutput 保留退出码 2 的业务结果，意外退出按任务失败处理。

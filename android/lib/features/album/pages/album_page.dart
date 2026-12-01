@@ -1,8 +1,9 @@
-import 'package:torrid/core/modals/snack_bar.dart';
-import 'package:torrid/core/modals/text_input_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:torrid/app/theme/theme_book.dart';
+import 'package:torrid/core/modals/snack_bar.dart';
+import 'package:torrid/core/modals/text_input_dialog.dart';
+import 'package:torrid/core/widgets/async_value_widget/async_value_widget.dart';
 import 'package:torrid/features/gallery/models/media_asset.dart';
 import 'package:torrid/features/gallery/models/tag.dart';
 import 'package:torrid/features/gallery/providers/gallery_providers.dart';
@@ -394,8 +395,6 @@ class _AlbumPageState extends ConsumerState<AlbumPage>
     );
   }
 
-  // 主体
-
   Widget _buildBody(
     AsyncValue<AlbumMediaPage> mediaAsync,
     AlbumMediaPage? page,
@@ -404,29 +403,11 @@ class _AlbumPageState extends ConsumerState<AlbumPage>
     bool busy,
   ) {
     if (page == null) {
-      return mediaAsync.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (error, stack) => Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 24),
-                child: Text(
-                  '加载失败: $error',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(fontSize: 13),
-                ),
-              ),
-              const SizedBox(height: 8),
-              TextButton(
-                onPressed: () => ref.invalidate(albumMediaProvider),
-                child: const Text('重试'),
-              ),
-            ],
-          ),
-        ),
-        data: (_) => const SizedBox.shrink(),
+      return AsyncValueWidget(
+        asyncValue: mediaAsync,
+        errorMessage: (error) => '加载失败: $error',
+        onRetry: () => ref.invalidate(albumMediaProvider),
+        dataBuilder: (_) => const SizedBox.shrink(),
       );
     }
 
@@ -624,12 +605,7 @@ class _AlbumPageState extends ConsumerState<AlbumPage>
   }
 
   Future<void> _bundleSelection(List<MediaAsset> selected) =>
-      bundleAlbumSelection(
-        context,
-        ref,
-        selected,
-        onSuccess: _clearSelection,
-      );
+      bundleAlbumSelection(context, ref, selected, onSuccess: _clearSelection);
 
   Future<void> _unbundleSelection(List<MediaAsset> selected) =>
       unbundleAlbumSelection(

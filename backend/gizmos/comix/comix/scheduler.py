@@ -411,36 +411,26 @@ def _ensure_cover_image(comic_id: int) -> str:
 
 
 def repair_covers(comic_id: Optional[int] = None) -> dict:
-    """批量校正封面：
-
-    - cover_image 为空但有已下载章节 → 取第一章第一图补上；
-    - cover_image 指向磁盘上不存在的文件 → 重算并覆盖；
-    - 无任何已下载章节 → 清空（避免下游引用失效路径）。
-
-    返回 {"checked": n, "fixed": k, "cleared": j, "items": [...]}。
-    磁盘存在性以 COMIC_STORAGE_ROOT 为根判断（与 /static 暴露路径一致）。
-    """
-    comics = db.list_comics()
-    if comic_id is not None:
-        comics = [c for c in comics if c["id"] == comic_id]
+    """保留有效封面，否则改用已下载章节的首图。"""
+    if comic_id is None:
+        comics = db.list_comics()
+    else:
+        comic = db.get_comic(comic_id)
+        comics = [comic] if comic else []
     first_images = db.first_images_by_comic(comic_id)
 
     fixed: list[dict] = []
     cleared: list[dict] = []
-    checked = 0
     for comic in comics:
-        checked += 1
         old = comic.get("cover_image") or ""
         new = first_images.get(comic["id"], "")
-        if old and old != new and _cover_file_exists(old):
-            continue  # 现有封面有效，不打扰
-        if old == new:
+        if old == new or (old and _cover_file_exists(old)):
             continue
-        db.repair_cover_image(comic["id"], new)
+        db.set_cover_image(comic["id"], new, force=True)
         item = {"comic_id": comic["id"], "title": comic["title"],
                 "old": old, "new": new}
         (fixed if new else cleared).append(item)
-    return {"checked": checked, "fixed": len(fixed), "cleared": len(cleared),
+    return {"checked": len(comics), "fixed": len(fixed), "cleared": len(cleared),
             "items": fixed + cleared}
 
 

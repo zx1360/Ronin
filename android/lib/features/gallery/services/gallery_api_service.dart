@@ -142,12 +142,12 @@ class GalleryApiService {
     }
   });
 
-  // 标签
-
-  /// 获取完整标签树（含收藏标记与媒体数）
-  Future<List<Tag>> fetchTags() {
+  Future<List<Tag>> fetchTags({CancelToken? cancelToken}) {
     return ApiClient.guard(() async {
-      final resp = await _client.get(path('/API/gallery/tags'));
+      final resp = await _client.get(
+        path('/API/gallery/tags'),
+        cancelToken: cancelToken,
+      );
       final data = resp.data as Map<String, dynamic>;
       return _parseList(data['tags'], Tag.fromJson);
     });
