@@ -209,7 +209,7 @@ func (e *Engine) executeBatch(parent context.Context, capability string, claimed
 		case model.CapEmbed:
 			e.runEmbed(batchCtx, items, spec.InputSig, succeeded, failed)
 		case model.CapFace:
-			e.runFace(batchCtx, items, spec.InputSig, succeeded, failed)
+			e.runFace(batchCtx, items, spec.InputSig, jobByMedia, succeeded, failed)
 		case model.CapOCR:
 			e.runOCR(batchCtx, items, spec.InputSig, succeeded, failed)
 		case model.CapVLM:
@@ -349,7 +349,7 @@ type facePayload struct {
 	} `json:"faces"`
 }
 
-func (e *Engine) runFace(ctx context.Context, items []MediaItem, inputSig string, succeeded map[string]bool, failed map[string]string) {
+func (e *Engine) runFace(ctx context.Context, items []MediaItem, inputSig string, jobs map[string]int64, succeeded map[string]bool, failed map[string]string) {
 	results, err := e.face.RunBatch(ctx, nil, toSidecarItems(items))
 	if err != nil {
 		failAllItems(items, failed, err)
@@ -401,7 +401,7 @@ func (e *Engine) runFace(ctx context.Context, items []MediaItem, inputSig string
 			})
 		}
 
-		added, hadAssignments, err := ai_repo.ReplaceFaces(mediaID, writes, inputSig)
+		added, hadAssignments, err := ai_repo.ReplaceFaces(jobs[res.ID], mediaID, writes, inputSig)
 		if err != nil {
 			failed[res.ID] = err.Error()
 			continue

@@ -75,6 +75,7 @@ func (p *Pipeline) RunExecution(ctx context.Context, pruneMissing bool) (stats *
 	log.Println("========== 开始执行流水线 ==========")
 
 	stats = &Stats{}
+	dirs := make(touchedDirs)
 
 	if err := os.MkdirAll(p.config.DeletedDir, 0755); err != nil {
 		return nil, fmt.Errorf("创建删除目录失败: %w", err)
@@ -147,7 +148,11 @@ func (p *Pipeline) RunExecution(ctx context.Context, pruneMissing bool) (stats *
 	deleteCommitted = true
 	stats.DeletedFiles = int64(len(deleting))
 	for _, asset := range deleting {
-		p.removeAssetDerivatives(asset)
+		if rel, ok := galleryfs.RelativePath(asset.FilePath); ok {
+			dirs.add(p.config.MediaDir, rel)
+		}
+		p.removeDerivedFiles(asset, dirs)
+		p.removeAIDerived(asset, dirs)
 	}
 
 	// 处理编辑
@@ -166,7 +171,7 @@ func (p *Pipeline) RunExecution(ctx context.Context, pruneMissing bool) (stats *
 			default:
 			}
 
-			if err := p.processEditedAsset(ctx, asset); err != nil {
+			if err := p.processEditedAsset(ctx, asset, dirs); err != nil {
 				log.Printf("处理编辑资产失败 [%s]: %v", asset.ID, err)
 				atomic.AddInt64(&stats.FailedFiles, 1)
 			} else {
@@ -176,7 +181,7 @@ func (p *Pipeline) RunExecution(ctx context.Context, pruneMissing bool) (stats *
 		}
 	}
 
-	p.cleanEmptyDirs()
+	dirs.prune()
 	if stats.FailedFiles > 0 {
 		return stats, fmt.Errorf("%d 项未能完成，请查看任务日志", stats.FailedFiles)
 	}
@@ -188,7 +193,7 @@ func (p *Pipeline) RunExecution(ctx context.Context, pruneMissing bool) (stats *
 	return stats, nil
 }
 
-func (p *Pipeline) processEditedAsset(ctx context.Context, asset *model.MediaAsset) (err error) {
+func (p *Pipeline) processEditedAsset(ctx context.Context, asset *model.MediaAsset, dirs touchedDirs) (err error) {
 	if asset.EditParams == nil {
 		return fmt.Errorf("编辑参数为空")
 	}
@@ -295,7 +300,7 @@ func (p *Pipeline) processEditedAsset(ctx context.Context, asset *model.MediaAss
 	extLower := strings.ToLower(filepath.Ext(baseName))
 	newMime := model.GetMimeType(extLower)
 
-	p.removeDerivedFiles(asset)
+	p.removeDerivedFiles(asset, dirs)
 
 	fileInfo := &model.FileInfo{
 		FileName:   baseName,
@@ -327,7 +332,7 @@ func (p *Pipeline) processEditedAsset(ctx context.Context, asset *model.MediaAss
 	if err := p.repository.UpdateAssetAfterEdit(dbCtx, asset, &original); err != nil {
 		return fmt.Errorf("更新数据库失败: %w", err)
 	}
-	p.removeAIDerived(&original)
+	p.removeAIDerived(&original, dirs)
 
 	return nil
 }
@@ -394,30 +399,18 @@ func (p *Pipeline) restoreDeletedAssets(assets []*model.MediaAsset) (err error) 
 	return err
 }
 
-func (p *Pipeline) removeAssetDerivatives(asset *model.MediaAsset) {
-	p.removeDerivedFiles(asset)
-	p.removeAIDerived(asset)
-}
-
-func (p *Pipeline) removeDerivedFiles(asset *model.MediaAsset) {
+func (p *Pipeline) removeDerivedFiles(asset *model.MediaAsset, dirs touchedDirs) {
 	for _, derived := range []struct {
 		dir  string
 		path *string
 	}{{p.config.ThumbsDir, asset.ThumbPath}, {p.config.PreviewDir, asset.PreviewPath}} {
-		if derived.path == nil {
-			continue
-		}
-		rel, ok := galleryfs.RelativePath(*derived.path)
-		if !ok {
-			continue
-		}
-		if err := os.Remove(filepath.Join(derived.dir, rel)); err != nil && !os.IsNotExist(err) {
-			log.Printf("删除派生图失败: %v", err)
+		if derived.path != nil {
+			dirs.removeDerived(derived.dir, *derived.path)
 		}
 	}
 }
 
-func (p *Pipeline) removeAIDerived(asset *model.MediaAsset) {
+func (p *Pipeline) removeAIDerived(asset *model.MediaAsset, dirs touchedDirs) {
 	if p.config.AIDir == "" {
 		return
 	}
@@ -430,11 +423,8 @@ func (p *Pipeline) removeAIDerived(asset *model.MediaAsset) {
 	}
 	candidates = append(candidates, asset.FilePath)
 	aiPath := galleryfs.AIDerivedPath(filepath.Dir(p.config.AIDir), candidates...)
-	if aiPath == "" {
-		return
-	}
-	if err := os.Remove(aiPath); err != nil && !os.IsNotExist(err) {
-		log.Printf("删除 AI 派生图失败: %v", err)
+	if rel, err := filepath.Rel(p.config.AIDir, aiPath); aiPath != "" && err == nil {
+		dirs.removeDerived(p.config.AIDir, rel)
 	}
 }
 
@@ -451,11 +441,50 @@ func (p *Pipeline) moveToDeleted(filePath string) error {
 	return moveFile(filePath, dst)
 }
 
-func (p *Pipeline) cleanEmptyDirs() {
-	for _, dir := range []string{p.config.MediaDir, p.config.ThumbsDir, p.config.PreviewDir, p.config.AIDir} {
-		if dir != "" {
-			p.cleanEmptyDirsRecursive(dir)
+type touchedDirs map[string]map[string]struct{}
+
+func (dirs touchedDirs) add(base, relFile string) {
+	dir := filepath.Dir(relFile)
+	if dir == "." {
+		return
+	}
+	if dirs[base] == nil {
+		dirs[base] = make(map[string]struct{})
+	}
+	dirs[base][dir] = struct{}{}
+}
+
+func (dirs touchedDirs) removeDerived(base, path string) {
+	rel, ok := galleryfs.RelativePath(path)
+	if !ok {
+		return
+	}
+	if err := os.Remove(filepath.Join(base, rel)); err == nil {
+		dirs.add(base, rel)
+	} else if !os.IsNotExist(err) {
+		log.Printf("删除派生图失败: %v", err)
+	}
+}
+
+func (dirs touchedDirs) prune() {
+	for base, candidates := range dirs {
+		root, err := os.OpenRoot(base)
+		if err != nil {
+			continue
 		}
+		for candidate := range candidates {
+			for dir := candidate; dir != "."; dir = filepath.Dir(dir) {
+				info, err := root.Lstat(dir)
+				if os.IsNotExist(err) {
+					continue
+				}
+				if err != nil || !info.IsDir() || root.Remove(dir) != nil {
+					break
+				}
+				log.Printf("清理空目录: %s", filepath.Join(base, dir))
+			}
+		}
+		root.Close()
 	}
 }
 

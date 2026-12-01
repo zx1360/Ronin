@@ -9,6 +9,7 @@ import (
 
 	"monarch/gizmos/internal/gallery/model"
 	"monarch/internal/dbutil"
+	"monarch/internal/repository/ai_repo"
 	"monarch/internal/service/db"
 )
 
@@ -150,6 +151,10 @@ func (r *Repository) BatchDeleteAssetRecords(ctx context.Context, assets []*mode
 			}
 			ids = append(ids, asset.ID)
 		}
+		personIDs, err := ai_repo.PersonIDsForMedia(ctx, tx, ids)
+		if err != nil {
+			return err
+		}
 		for start := 0; start < len(ids); start += queryChunk {
 			chunk := ids[start:min(start+queryChunk, len(ids))]
 			if _, err := tx.ExecContext(ctx,
@@ -158,7 +163,7 @@ func (r *Repository) BatchDeleteAssetRecords(ctx context.Context, assets []*mode
 				return err
 			}
 		}
-		return refreshPersonsAfterFaceDelete(ctx, tx)
+		return ai_repo.RefreshPersonsAfterFaceRemoval(ctx, tx, personIDs)
 	})
 }
 
@@ -240,32 +245,16 @@ func (r *Repository) UpdateAssetAfterEdit(ctx context.Context, asset, original *
 			`DELETE FROM embeddings WHERE media_id = ?`,
 			`DELETE FROM jobs WHERE media_id = ?`,
 			`DELETE FROM deletion_candidates WHERE media_id = ?`,
+			`DELETE FROM faces WHERE media_id = ? AND person_id IS NULL`,
 		} {
 			if _, err := tx.ExecContext(ctx, stmt, asset.ID); err != nil {
 				return err
 			}
 		}
-		faceRes, err := tx.ExecContext(ctx, `DELETE FROM faces WHERE media_id = ?`, asset.ID)
-		if err != nil {
-			return err
-		}
-		if n, _ := faceRes.RowsAffected(); n > 0 {
-			return refreshPersonsAfterFaceDelete(ctx, tx)
-		}
-		return nil
-	})
-}
-
-func refreshPersonsAfterFaceDelete(ctx context.Context, tx *sql.Tx) error {
-	if _, err := tx.ExecContext(ctx, `
-		UPDATE persons SET
-			face_count = (SELECT COUNT(*) FROM faces f WHERE f.person_id = persons.id),
-			cover_face_id = (SELECT f.id FROM faces f WHERE f.person_id = persons.id
-			                 ORDER BY f.quality DESC, f.det_score DESC LIMIT 1)`); err != nil {
+		// 保留已归组人脸的特征与归属，旧坐标等待重检替换。
+		_, err = tx.ExecContext(ctx, `UPDATE faces SET bbox = '[]' WHERE media_id = ?`, asset.ID)
 		return err
-	}
-	_, err := tx.ExecContext(ctx, `DELETE FROM persons WHERE face_count = 0`)
-	return err
+	})
 }
 
 // ClearEditParams 仅清除指定资产的 edit_params（用于"无操作编辑"场景，不触碰任何文件）

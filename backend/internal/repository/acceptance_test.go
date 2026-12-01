@@ -177,7 +177,15 @@ func TestAiWrites(t *testing.T) {
 	}
 
 	// 人脸写入（bbox 走 JSON 文本）
-	if _, _, err := ai_repo.ReplaceFaces(mediaID, []ai_repo.FaceWrite{{
+	var faceJobID int64
+	if err := db.Tx(t.Context(), func(tx *sql.Tx) error {
+		return tx.QueryRowContext(t.Context(), `INSERT INTO jobs (media_id, capability, status) VALUES (?, 'face', 'running')
+			ON CONFLICT(capability, media_id) DO UPDATE SET status = 'running' RETURNING id`, mediaID).Scan(&faceJobID)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = db.Exec(context.Background(), `DELETE FROM jobs WHERE id = ?`, faceJobID) })
+	if _, _, err := ai_repo.ReplaceFaces(faceJobID, mediaID, []ai_repo.FaceWrite{{
 		ID: uuid.New(), MediaID: mediaID, Box: []float32{0.1, 0.2, 0.3, 0.4},
 		DetScore: 0.9, Quality: 0.8, Embedding: make([]byte, 2048),
 	}}, "ai1024|insightface-buffalo_l"); err != nil {

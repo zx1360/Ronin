@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 
 	"github.com/google/uuid"
 
@@ -23,8 +25,14 @@ type FaceWrite struct {
 	Embedding []byte // 512 × float32
 }
 
-// ReplaceFaces 保留同一位置的人脸 ID 与人工归属，并返回需要归组的新检测。
-func ReplaceFaces(mediaID uuid.UUID, faces []FaceWrite, inputSig string) ([]FaceWrite, bool, error) {
+type storedFace struct {
+	id     uuid.UUID
+	box    []float64
+	vector []float32
+}
+
+// ReplaceFaces 保留可匹配的人脸 ID 与归属，并返回需要归组的新检测。
+func ReplaceFaces(jobID int64, mediaID uuid.UUID, faces []FaceWrite, inputSig string) ([]FaceWrite, bool, error) {
 	ctx, cancel := db.GetLongCtx()
 	defer cancel()
 
@@ -33,13 +41,20 @@ func ReplaceFaces(mediaID uuid.UUID, faces []FaceWrite, inputSig string) ([]Face
 	err := db.Tx(ctx, func(tx *sql.Tx) error {
 		added = added[:0]
 		changed = false
-		type detection struct {
-			id  uuid.UUID
-			box []float64
+		var running bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM jobs
+			WHERE id = ? AND media_id = ? AND capability = ? AND status = 'running')`,
+			jobID, mediaID, model.CapFace).Scan(&running); err != nil {
+			return err
 		}
-		var old []detection
-		people := make(map[uuid.UUID]bool)
-		rows, err := tx.QueryContext(ctx, `SELECT id, bbox, person_id FROM faces WHERE media_id = ? ORDER BY id`, mediaID)
+		if !running {
+			return fmt.Errorf("人脸任务已失效: %d", jobID)
+		}
+		var old []storedFace
+		people := make(map[uuid.UUID]struct{})
+		rows, err := tx.QueryContext(ctx, `SELECT id, bbox, person_id,
+			CASE WHEN bbox = '[]' AND person_id IS NOT NULL THEN embedding END
+			FROM faces WHERE media_id = ? ORDER BY id`, mediaID)
 		if err != nil {
 			return err
 		}
@@ -47,13 +62,14 @@ func ReplaceFaces(mediaID uuid.UUID, faces []FaceWrite, inputSig string) ([]Face
 			var faceID uuid.UUID
 			var box string
 			var person uuid.NullUUID
-			if err := rows.Scan(&faceID, &box, &person); err != nil {
+			var raw []byte
+			if err := rows.Scan(&faceID, &box, &person, &raw); err != nil {
 				rows.Close()
 				return err
 			}
-			old = append(old, detection{id: faceID, box: decodeBox(box)})
+			old = append(old, storedFace{id: faceID, box: decodeBox(box), vector: DecodeFloat32(raw)})
 			if person.Valid {
-				people[person.UUID] = true
+				people[person.UUID] = struct{}{}
 			}
 		}
 		rows.Close()
@@ -70,16 +86,7 @@ func ReplaceFaces(mediaID uuid.UUID, faces []FaceWrite, inputSig string) ([]Face
 		}
 		defer stmt.Close()
 		for _, f := range faces {
-			best, overlap := -1, 0.6
-			for i, previous := range old {
-				if previous.id == uuid.Nil {
-					continue
-				}
-				if score := faceBoxOverlap(f.Box, previous.box); score > overlap {
-					best, overlap = i, score
-				}
-			}
-			if best >= 0 {
+			if best := matchStoredFace(f, old); best >= 0 {
 				f.ID = old[best].id
 				old[best].id = uuid.Nil
 			} else {
@@ -98,13 +105,50 @@ func ReplaceFaces(mediaID uuid.UUID, faces []FaceWrite, inputSig string) ([]Face
 			}
 		}
 		changed = len(people) > 0
-		ids := make([]uuid.UUID, 0, len(people))
-		for id := range people {
-			ids = append(ids, id)
-		}
-		return refreshPersonStats(ctx, tx, ids)
+		return RefreshPersonsAfterFaceRemoval(ctx, tx, slices.Collect(maps.Keys(people)))
 	})
 	return added, changed, err
+}
+
+func matchStoredFace(face FaceWrite, old []storedFace) int {
+	best, overlap := -1, 0.6
+	for i, previous := range old {
+		if previous.id != uuid.Nil {
+			if score := faceBoxOverlap(face.Box, previous.box); score > overlap {
+				best, overlap = i, score
+			}
+		}
+	}
+	if best >= 0 {
+		return best
+	}
+	// 编辑使旧坐标失效，只有足够明确的特征匹配才沿用归属。
+	var vector []float32
+	first, second := float32(-1), float32(-1)
+	for i, previous := range old {
+		if previous.id == uuid.Nil || len(previous.vector) == 0 {
+			continue
+		}
+		if vector == nil {
+			vector = DecodeFloat32(face.Embedding)
+		}
+		if len(vector) != len(previous.vector) {
+			continue
+		}
+		var score float32
+		for j, value := range vector {
+			score += value * previous.vector[j]
+		}
+		if score > first {
+			best, first, second = i, score, first
+		} else if score > second {
+			second = score
+		}
+	}
+	if first < 0.6 || first-second < 0.04 {
+		return -1
+	}
+	return best
 }
 
 func faceBoxOverlap(a []float32, b []float64) float64 {
@@ -330,7 +374,7 @@ func ReassignFaces(faceIDs []uuid.UUID, personID *uuid.UUID) error {
 		if _, err := tx.ExecContext(ctx, refreshPersonStatsSQL); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, `DELETE FROM persons WHERE face_count = 0`)
+		_, err := tx.ExecContext(ctx, `DELETE FROM persons WHERE `+emptyUnnamedPerson)
 		return err
 	})
 }
@@ -396,6 +440,46 @@ const refreshPersonStatsSQL = `
 		face_count = (SELECT COUNT(*) FROM faces f WHERE f.person_id = persons.id),
 		cover_face_id = (SELECT f.id FROM faces f WHERE f.person_id = persons.id
 		                 ORDER BY f.quality DESC, f.det_score DESC LIMIT 1)`
+
+const emptyUnnamedPerson = `face_count = 0 AND TRIM(COALESCE(name, '')) = ''`
+
+// PersonIDsForMedia 需在级联删除人脸之前读取归属。
+func PersonIDsForMedia(ctx context.Context, tx *sql.Tx, mediaIDs []uuid.UUID) ([]uuid.UUID, error) {
+	people := make(map[uuid.UUID]struct{})
+	for chunk := range slices.Chunk(mediaIDs, insertChunk) {
+		rows, err := tx.QueryContext(ctx, `SELECT DISTINCT person_id FROM faces
+			WHERE media_id IN (`+dbutil.Placeholders(len(chunk))+`) AND person_id IS NOT NULL`, dbutil.Args(chunk)...)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var id uuid.UUID
+			if err := rows.Scan(&id); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			people[id] = struct{}{}
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+	}
+	return slices.Collect(maps.Keys(people)), nil
+}
+
+func RefreshPersonsAfterFaceRemoval(ctx context.Context, tx *sql.Tx, personIDs []uuid.UUID) error {
+	if err := refreshPersonStats(ctx, tx, personIDs); err != nil {
+		return err
+	}
+	for chunk := range slices.Chunk(personIDs, insertChunk) {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM persons WHERE `+emptyUnnamedPerson+
+			` AND id IN (`+dbutil.Placeholders(len(chunk))+`)`, dbutil.Args(chunk)...); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
 func refreshPersonStats(ctx context.Context, q querier, personIDs []uuid.UUID) error {
 	for start := 0; start < len(personIDs); start += insertChunk {

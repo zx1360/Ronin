@@ -3,7 +3,6 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:torrid/core/services/io/io_service.dart';
 
-/// 按相对路径加载本地用户图片，缓存 Future 避免每次 build 重复查盘。
 class FileImageBuilder extends StatefulWidget {
   final String relativeImagePath;
   final bool isOriginScale;
@@ -32,19 +31,29 @@ class FileImageBuilder extends StatefulWidget {
 
 class _FileImageBuilderState extends State<FileImageBuilder> {
   late Future<File?> _fileFuture;
+  bool _missing = false;
 
   @override
   void initState() {
     super.initState();
-    _fileFuture = IoService.getImageFile(widget.relativeImagePath);
+    _loadFile();
   }
 
   @override
   void didUpdateWidget(covariant FileImageBuilder oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.relativeImagePath != widget.relativeImagePath) {
-      _fileFuture = IoService.getImageFile(widget.relativeImagePath);
+    if (oldWidget.relativeImagePath != widget.relativeImagePath || _missing) {
+      _loadFile();
     }
+  }
+
+  void _loadFile() {
+    _missing = false;
+    final future = IoService.getImageFile(widget.relativeImagePath);
+    _fileFuture = future;
+    future.then((file) {
+      if (identical(_fileFuture, future)) _missing = file == null;
+    });
   }
 
   @override

@@ -31,7 +31,7 @@ class TraceHistory extends StatefulWidget {
 
 class _TraceHistoryState extends State<TraceHistory>
     with AutomaticKeepAliveClientMixin {
-  _Period _period = _Period.all;
+  _Period _period = _Period.week;
   DateTimeRange? _custom;
   TraceFilters _filters = _emptyFilters;
   bool _expanded = false;

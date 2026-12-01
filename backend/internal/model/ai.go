@@ -96,7 +96,7 @@ type AiFace struct {
 	ID        uuid.UUID `json:"id"`
 	MediaID   uuid.UUID `json:"media_id"`
 	PersonID  *string   `json:"person_id"`
-	Box       []float64 `json:"bbox"` // 归一化 x1,y1,x2,y2
+	Box       []float64 `json:"bbox"` // 归一化 x1,y1,x2,y2，空数组表示等待重检
 	DetScore  float64   `json:"det_score"`
 	Quality   float64   `json:"quality"`
 	CreatedAt FlexTime  `json:"created_at"`
