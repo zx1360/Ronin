@@ -1,3 +1,5 @@
+// Gallery 离线整理主页面：单张媒体全屏浏览、手势旋转、快速拖拽打标、分组进入与软删除。
+
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -5,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:torrid/core/modals/snack_bar.dart';
 import 'package:torrid/core/utils/util.dart';
+import 'package:torrid/features/gallery/models/image_edit.dart';
 import 'package:torrid/features/gallery/models/media_asset.dart';
 import 'package:torrid/features/gallery/models/media_orientation.dart';
 import 'package:torrid/features/gallery/models/tag.dart';
@@ -22,36 +25,34 @@ import 'package:torrid/features/gallery/widgets/tag_drag_overlay.dart';
 String? _editSummary(MediaAsset media) {
   final params = media.editParams;
   if (params == null) return null;
+  final imageEdit = ImageEdit.parse(params);
+  if (imageEdit.rotation != 0 || imageEdit.crop != null) {
+    return [
+      if (imageEdit.rotation != 0) '旋转${imageEdit.rotation}°',
+      if (imageEdit.crop != null) '已裁切',
+    ].join(' · ');
+  }
   try {
     final json = jsonDecode(params) as Map<String, dynamic>;
-    final type = json['type'] as String?;
-    if (type == 'image') {
-      final rot = json['rotation'] as int? ?? 0;
-      final hasCrop = json['crop_left'] != null;
-      final parts = <String>[];
-      if (rot != 0) parts.add('旋转$rot°');
-      if (hasCrop) parts.add('已裁切');
-      return parts.isEmpty ? null : parts.join(' · ');
-    } else if (type == 'video') {
+    if (json['type'] == 'video') {
       final start = (json['trim_start_sec'] as num?)?.toDouble();
       final end = (json['trim_end_sec'] as num?)?.toDouble();
-      final parts = <String>[];
-      if (start != null && start > 0) parts.add(_formatSeconds(start));
-      if (end != null && end > 0) parts.add(_formatSeconds(end));
+      final parts = [
+        if (start != null && start > 0)
+          formatDuration(Duration(seconds: start.floor())),
+        if (end != null && end > 0)
+          formatDuration(Duration(seconds: end.floor())),
+      ];
       return parts.isEmpty ? null : '剪辑 ${parts.join(' → ')}';
     }
   } catch (_) {}
   return null;
 }
 
-String _formatSeconds(double sec) {
-  final m = (sec / 60).floor();
-  final s = (sec % 60).floor();
-  return '${m.toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')}';
-}
-
-/// Gallery 模块主页面
-/// 媒体文件队列排序规则: 按照 media_assets 表的 captured_at 时间升序排列
+/// Gallery 离线整理主页面。
+///
+/// 主队列按 `gallery_assets` 表的 `(group_id IS NULL, captured_at, id)` 升序排列；
+/// 处于组内浏览时由 [PopScope] 优先拦截返回键退回主队列。
 class GalleryPage extends ConsumerStatefulWidget {
   const GalleryPage({super.key});
 
@@ -66,13 +67,14 @@ class _GalleryPageState extends ConsumerState<GalleryPage> {
 
   bool _barsVisible = true;
 
-  /// 旋转角度 (0, 1, 2, 3 表示 0°, 90°, 180°, 270°)
+  /// 视图方向步数：仅在 0（竖屏 0°）与 1（横屏顺时针 90°）间切换。
   int _quarterTurns = 0;
   String? _ratioMediaId;
   double? _aspectRatio;
+  /// 手动旋转过的当前媒体 ID，在切换到其他媒体前屏蔽自动方向匹配。
   String? _manualMediaId;
 
-  /// 拖拽打标签浮层控制器（由"标签"按钮手势驱动）
+  /// 拖拽打标签浮层控制器（由底部「标签」按钮手势驱动）。
   final GlobalKey<TagDragOverlayState> _tagDragKey = GlobalKey();
 
   @override
@@ -223,7 +225,6 @@ class _GalleryPageState extends ConsumerState<GalleryPage> {
     );
   }
 
-  /// 构建标签栏
   Widget _buildTagBar(List<Tag> tags) {
     if (tags.isEmpty) {
       return const SizedBox(
@@ -265,7 +266,6 @@ class _GalleryPageState extends ConsumerState<GalleryPage> {
     );
   }
 
-  /// 构建底部导航栏
   Widget _buildBottomBar(
     BuildContext context,
     MediaAsset? currentMedia,
@@ -506,12 +506,10 @@ class _GalleryPageState extends ConsumerState<GalleryPage> {
     }
   }
 
-  /// 跳转到上一张（自动跳过已删除）
   void _goToPrevious() {
     ref.read(currentMediaAssetProvider.notifier).previous();
   }
 
-  /// 跳转到下一张（自动跳过已删除）
   void _goToNext() {
     ref.read(currentMediaAssetProvider.notifier).next();
   }

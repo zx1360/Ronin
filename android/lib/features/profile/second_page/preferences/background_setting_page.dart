@@ -1,3 +1,5 @@
+// 背景图片设置页：通过双 Tab 管理主页背景与侧边栏背景图库，支持多图导入与确认删除。
+
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -12,8 +14,10 @@ import 'package:torrid/core/modals/snack_bar.dart';
 import 'package:torrid/core/utils/util.dart';
 import 'package:torrid/providers/personalization/personalization_providers.dart';
 
+/// 本页管理的两种背景图分组（仅覆盖主页与侧边栏双 Tab，区别于含头像的 `PersonalizationImageType`）。
 enum ImageCategory { background, sidebar }
 
+/// 主页与侧边栏背景图片管理页面。
 class BackgroundSettingPage extends ConsumerStatefulWidget {
   const BackgroundSettingPage({super.key});
 

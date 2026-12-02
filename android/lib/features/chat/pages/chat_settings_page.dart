@@ -1,3 +1,5 @@
+// 对话设置页：管理模型选择与预热启动、上下文窗口、深度思考、采样温度及卸载超时。
+
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,7 +9,7 @@ import 'package:torrid/features/chat/models/chat_options.dart';
 import 'package:torrid/features/chat/providers/chat_providers.dart';
 import 'package:torrid/features/chat/services/chat_api_service.dart';
 
-/// 对话设置：上下文大小、思考深度、采样温度、模型卸载超时。
+/// 对话设置：模型选择与预热启动、上下文大小、思考深度、采样温度、模型卸载超时。
 ///
 /// "卸载超时"提供开关：关闭时用后端设定的默认值，打开时用输入框里的秒数。
 class ChatSettingsPage extends ConsumerStatefulWidget {

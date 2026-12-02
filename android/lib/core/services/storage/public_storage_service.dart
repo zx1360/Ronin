@@ -1,3 +1,5 @@
+// 公共相册媒体导出桥接：通过 MethodChannel 将本机或下载媒体安全写入系统 Pictures/Movies 目录。
+
 import 'dart:io';
 import 'dart:math';
 
@@ -8,6 +10,7 @@ import 'package:torrid/core/services/debug/logging_service.dart';
 import 'package:torrid/core/services/io/io_service.dart';
 import 'package:torrid/core/utils/util.dart';
 
+/// 导出至系统公共媒体库后的位置描述。
 class SavedMedia {
   final Uri uri;
   final String location;
@@ -15,15 +18,15 @@ class SavedMedia {
   const SavedMedia({required this.uri, required this.location});
 }
 
+/// 通过原生 `torrid/public_media` 通道导出图片与视频到系统公共目录（Android Q+ 走 MediaStore）。
 class PublicStorageService {
   PublicStorageService._();
 
   static const _channel = MethodChannel('torrid/public_media');
   static const dirComic = 'comic';
   static const dirGallery = 'gallery';
-  static const dirApi = 'api';
-  static const dirBing = 'bing';
 
+  /// 将内存字节先落到应用临时目录，再交给原生侧安全复制到系统相册。
   static Future<SavedMedia?> saveBytes({
     required String subDir,
     required String fileName,
@@ -41,6 +44,7 @@ class PublicStorageService {
     );
   }
 
+  /// 提供隔离临时路径执行下载，完成后导出至系统公共目录并清理临时文件。
   static Future<SavedMedia?> saveDownload({
     required String subDir,
     required String fileName,
@@ -67,6 +71,7 @@ class PublicStorageService {
     }
   }
 
+  /// 复制应用私有目录内的媒体文件到公共相册；Android Q 以下缺权限时自动请求一次存储权限。
   static Future<SavedMedia?> copyFile({
     required String subDir,
     required String sourceFilePath,
@@ -110,12 +115,10 @@ class PublicStorageService {
   static String _sanitize(String input) =>
       input.replaceAll(' ', '_').replaceAll(_invalidDirChars, '');
 
+  /// 生成带日期、十六进制时间戳与随机后缀的防重名导出文件名。
   static String generateUniqueFileName(String baseName, String extension) {
     final ts = DateTime.now().millisecondsSinceEpoch.toRadixString(16);
     final rnd = Random().nextInt(0x10000).toRadixString(16).padLeft(4, '0');
     return '${_sanitize(baseName)}_${getTodayDateString()}_$ts$rnd.$extension';
   }
-
-  static String generateDateFileName(String baseName, String extension) =>
-      '${_sanitize(baseName)}_${getTodayDateString()}.$extension';
 }

@@ -1,3 +1,5 @@
+// 对话底部输入栏：支持多行输入、选图压缩入本地目录、附件预览及页面退出时清理未发送图片。
+
 import 'dart:async';
 import 'dart:io';
 
@@ -11,6 +13,7 @@ import 'package:torrid/core/services/debug/logging_service.dart';
 import 'package:torrid/core/services/io/io_service.dart';
 import 'package:torrid/core/widgets/file_img_builder/file_img_builder.dart';
 import 'package:torrid/features/chat/models/chat_models.dart';
+import 'package:torrid/features/gallery/services/gallery_api_service.dart';
 import 'package:torrid/providers/api_client/api_client_provider.dart';
 
 /// 输入栏：图片附件预览 + 多行输入 + 发送/停止。
@@ -252,7 +255,7 @@ class _ChatComposerState extends ConsumerState<ChatComposer> {
     }
     final api = ref.read(apiClientManagerProvider);
     return CachedNetworkImage(
-      imageUrl: '${api.baseUrl}/API/gallery/${item.mediaId}/thumb',
+      imageUrl: galleryMediaUrlById(api.baseUrl, item.mediaId ?? ''),
       httpHeaders: api.headers,
       fit: BoxFit.cover,
       errorWidget: (_, __, ___) => const ColoredBox(

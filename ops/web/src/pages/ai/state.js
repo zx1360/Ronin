@@ -1,4 +1,6 @@
-/** 将轻量进度合入诊断快照，保留就绪信息、候选模型与媒体统计。 */
+// AI 页面纯状态合并函数（无 Vue 依赖，供 Node 契约单测直接导入）。
+// 将轻量 `/API/ai/progress` 轮询结果合入既有诊断快照，保留就绪信息、候选模型与媒体统计。
+
 export function mergeProgress(previous, progress) {
   const queue = new Map((progress.queue || []).map((item) => [item.capability, item]));
   const sidecars = new Map((progress.sidecars || []).map((item) => [item.capability, item]));

@@ -1,34 +1,38 @@
+// 书卷风亮色主题定义：集中管理配色 token、AppBar 动作/标签栏辅助样式与 Material 3 ThemeData。
+
 import 'package:flutter/material.dart';
 
+/// 应用视觉主题与语义色板。
 class AppTheme {
-  static const Color primary = Color(0xFF8B5A2B); // 主色调：温暖棕褐色
-  static const Color onPrimary = Color(0xFFFFFFFF); // 主色上的文本色
-  static const Color primaryContainer = Color(0xFFE8E2D3); // 主色容器
-  static const Color onPrimaryContainer = Color(0xFF3A2E2F); // 主色容器上的文本色
+  static const Color primary = Color(0xFF8B5A2B); // 暖棕褐色主调
+  static const Color onPrimary = Color(0xFFFFFFFF);
+  static const Color primaryContainer = Color(0xFFE8E2D3);
+  static const Color onPrimaryContainer = Color(0xFF3A2E2F);
 
-  static const Color secondary = Color(0xFFA3D9A5); // 辅助色：柔和绿色
-  static const Color onSecondary = Color(0xFF2D4E30); // 辅助色上的文本色
-  static const Color secondaryContainer = Color(0xFFD9F0DB); // 辅助色容器
-  static const Color onSecondaryContainer = Color(0xFF2D4E30); // 辅助色容器上的文本色
+  static const Color secondary = Color(0xFFA3D9A5); // 柔和绿辅助调
+  static const Color onSecondary = Color(0xFF2D4E30);
+  static const Color secondaryContainer = Color(0xFFD9F0DB);
+  static const Color onSecondaryContainer = Color(0xFF2D4E30);
 
-  static const Color error = Color(0xFFB3261E); // 错误提示
-  static const Color errorVivid = Color(0xFFD32F2F); // 鲜明的错误色（危险操作确认）
-  static const Color onError = Color(0xFFFFFFFF); // 错误色上的文本色
-  static const Color errorContainer = Color(0xFFFEECEB); // 错误色容器
-  static const Color onErrorContainer = Color(0xFF7A2724); // 错误色容器上的文本色
+  static const Color error = Color(0xFFB3261E);
+  static const Color errorVivid = Color(0xFFD32F2F); // 危险操作确认强调色
+  static const Color onError = Color(0xFFFFFFFF);
+  static const Color errorContainer = Color(0xFFFEECEB);
+  static const Color onErrorContainer = Color(0xFF7A2724);
 
-  static const Color surface = Color(0xFFFCFAF7); // 表面色：极浅米色
-  static const Color surfaceWarm = Color(0xFFF5F0E1); // 温暖的表层色
-  static const Color onSurface = Color(0xFF3A2E2F); // 表面上的文本色
-  static const Color surfaceContainer = Color(0xFFFFFFFF); // 表面容器色
-  static const Color surfaceContainerHighest = Color(0xFFE8E2D3); // 最高层级表面容器
-  static const Color onSurfaceVariant = Color(0xFF745E46); // 次要文字
-  static const Color outline = Color(0xFFD4C8B0); // 轮廓色
-  static const Color mediaOverlay = Color(0xB8000000);
+  static const Color surface = Color(0xFFFCFAF7); // 极浅米白纸面底色
+  static const Color surfaceWarm = Color(0xFFF5F0E1); // 温暖次级卡片底色
+  static const Color onSurface = Color(0xFF3A2E2F);
+  static const Color surfaceContainer = Color(0xFFFFFFFF);
+  static const Color surfaceContainerHighest = Color(0xFFE8E2D3);
+  static const Color onSurfaceVariant = Color(0xFF745E46); // 次要说明文字
+  static const Color outline = Color(0xFFD4C8B0);
+  static const Color mediaOverlay = Color(0xB8000000); // 媒体预览浮层半透明底色
 
-  static const Color background = Color(0xFFFCFAF7); // 背景色
-  static const Color onBackground = Color(0xFF3A2E2F); // 背景上的文本色
+  static const Color background = Color(0xFFFCFAF7);
+  static const Color onBackground = Color(0xFF3A2E2F);
 
+  /// 深色主调 AppBar 上的高对比反白填充按钮样式。
   static ButtonStyle appBarActionStyle(ColorScheme colors) =>
       FilledButton.styleFrom(
         backgroundColor: colors.onPrimary,
@@ -39,6 +43,7 @@ class AppTheme {
         textStyle: const TextStyle(fontWeight: FontWeight.w700),
       );
 
+  /// 适配主色 AppBar 背景的统一 `TabBar` 工厂。
   static TabBar appBarTabs(
     ColorScheme colors, {
     TabController? controller,
@@ -57,6 +62,7 @@ class AppTheme {
     tabs: tabs,
   );
 
+  /// 构建全应用 Material 3 书卷亮色主题。
   static ThemeData bookTheme() {
     final colorScheme = ColorScheme.light(
       primary: primary,
@@ -156,7 +162,6 @@ class AppTheme {
         ),
       ),
 
-      // AppBar 样式
       appBarTheme: AppBarTheme(
         backgroundColor: colorScheme.primary,
         foregroundColor: colorScheme.onPrimary,
@@ -242,8 +247,6 @@ class AppTheme {
         inactiveTrackColor: colorScheme.surfaceContainerHighest,
         thumbColor: colorScheme.primary,
         overlayColor: colorScheme.primary.withAlpha(51),
-        
-        
         valueIndicatorColor: colorScheme.primary,
         valueIndicatorTextStyle: TextStyle(
           color: colorScheme.onPrimary,

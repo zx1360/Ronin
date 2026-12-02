@@ -1,3 +1,5 @@
+// 服务端近期回顾 API（`/API/ai/review*`）：含随笔 schema 校验、NDJSON 回顾流与预设读写。
+
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:torrid/core/services/network/api_client.dart';
@@ -11,12 +13,13 @@ final reviewApiProvider = Provider<ReviewApiService>((ref) {
   return ReviewApiService(ref.watch(apiClientManagerProvider));
 });
 
+/// 封装近期回顾流式生成与服务端权威预设的读写接口。
 class ReviewApiService {
   ReviewApiService(this._client);
 
   final ApiClient _client;
 
-  /// 生成一次回顾：NDJSON 流，正文之前先来一条 `stats` 事件（本次依据的确定性统计）。
+  /// 生成一次回顾：先校验随笔 schema 版本兼容性，再订阅 NDJSON 流（首事件通常为 `stats` 统计）。
   Stream<ChatStreamEvent> generate({
     required Map<String, dynamic> request,
     CancelToken? cancelToken,

@@ -1,8 +1,10 @@
+// 随笔与积微 v2 增量同步合并纯逻辑，与 Monarch/Torrid 跨端契约（backend/data/contracts/user_data.json）严格对齐。
+
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 export const syncVersion = 2;
 export const syncCollections = (module) => module === 'essay' ? ['labels', 'essays'] : ['styles', 'records'];
 
-// 在完整应用增量前，调用方持有的快照和游标都不变。
+// 整批校验通过后才返回新快照；after === 0 为全量替换（清空旧缓存），墓碑仅在时间戳不早于现存行时生效。
 export function applySyncDelta(module, current, payload, after) {
   const names = syncCollections(module);
   if (payload?.sync_version !== syncVersion) throw new Error('请先更新后端以支持增量合并');

@@ -1,14 +1,8 @@
-/// Booklet 模块 Providers 统一导出
+/// Booklet 模块 Riverpod Provider 统一出口。
 library;
 
-// 数据源层
 export 'data_source_provider.dart';
-
-// Style 相关
-export 'style_provider.dart';
-
-// Record 相关
+export 'history_provider.dart';
 export 'record_provider.dart';
-
-// 业务服务
 export 'routine_service_provider.dart';
+export 'style_provider.dart';

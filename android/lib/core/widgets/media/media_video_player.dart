@@ -1,10 +1,14 @@
+// 通用网络视频播放器组件：统一管理前后台/路由可见性播放决策、手势与进度条控制及旋转全屏。
+
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:torrid/core/services/debug/logging_service.dart';
+import 'package:torrid/core/utils/util.dart';
 import 'package:video_player/video_player.dart';
 
+/// 面向画廊等场景的网络视频播放器，支持自定义请求头、画面旋转（[quarterTurns]）、全屏切换及前后台自动暂停恢复。
 class MediaVideoPlayer extends StatefulWidget {
   const MediaVideoPlayer({
     super.key,
@@ -46,6 +50,7 @@ class _MediaVideoPlayerState extends State<MediaVideoPlayer>
   bool _wantsPlayback = false;
   bool _scrubbing = false;
 
+  // 播放唯一决策点：仅在前台、当前页激活、路由可见（或处于自身全屏路由）、用户意图播放且未拖动进度条时播放。
   bool get _shouldPlay =>
       _foreground &&
       widget.active &&
@@ -125,7 +130,7 @@ class _MediaVideoPlayerState extends State<MediaVideoPlayer>
     final controller = VideoPlayerController.networkUrl(
       uri,
       httpHeaders: widget.headers,
-      // 可见性与前后台共用一次播放决策。
+      // 关闭插件自带的前后台自动暂停，使可见性与前后台统一由 _shouldPlay 决策。
       videoPlayerOptions: VideoPlayerOptions(allowBackgroundPlayback: true),
     );
     _controller = controller;
@@ -135,6 +140,7 @@ class _MediaVideoPlayerState extends State<MediaVideoPlayer>
     unawaited(_initialize(controller));
   }
 
+  // 异步操作恢复后校验控制器归属，防止切源或销毁后的过期回调污染状态。
   bool _owns(VideoPlayerController controller) =>
       mounted && identical(controller, _controller);
 
@@ -181,6 +187,7 @@ class _MediaVideoPlayerState extends State<MediaVideoPlayer>
     if (controller.value.isPlaying == play) return;
     try {
       if (play) {
+        // 非循环视频停在末尾后再次触发播放时先归零重播。
         if (controller.value.position == controller.value.duration &&
             controller.value.duration > Duration.zero) {
           await controller.seekTo(Duration.zero);
@@ -222,6 +229,7 @@ class _MediaVideoPlayerState extends State<MediaVideoPlayer>
     _syncPlayback();
   }
 
+  // 全屏路由复用同一 VideoPlayerController 避免重新缓冲；全屏页内重试通过 pop(true) 回传给主状态重载。
   Future<void> _openFullscreen(VideoPlayerController controller) async {
     if (!_owns(controller) || _fullscreenRoute != null) return;
     final route = MaterialPageRoute<bool>(
@@ -263,9 +271,11 @@ class _MediaVideoPlayerState extends State<MediaVideoPlayer>
     return ValueListenableBuilder(
       valueListenable: controller,
       builder: (context, value, _) {
+        // 全屏模式下横屏视频自动旋转 90° 以贴合竖屏手持方向。
         final turns = fullscreen
             ? (value.aspectRatio > 1 ? 1 : 0)
             : widget.quarterTurns;
+        // 全屏打开期间内嵌位让出 VideoPlayer 渲染面，避免同一控制器纹理被两个路由同时挂载。
         final showVideo =
             value.isInitialized && (fullscreen || _fullscreenRoute == null);
         return _layout(
@@ -312,6 +322,7 @@ class _MediaVideoPlayerState extends State<MediaVideoPlayer>
     );
   }
 
+  // 父容器高度无界时按视频宽高比（未初始化前取 16:9）收敛高度，避免在滚动容器中布局溢出。
   Widget _layout(Widget child, int turns, {double aspectRatio = 16 / 9}) {
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -504,7 +515,7 @@ class _VideoControlsState extends State<_VideoControls> {
                       }),
                       Expanded(
                         child: Text(
-                          '${_format(Duration(milliseconds: position.round()))} / ${_format(value.duration)}',
+                          '${formatDuration(Duration(milliseconds: position.round()))} / ${formatDuration(value.duration)}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
@@ -557,8 +568,4 @@ class _VideoControlsState extends State<_VideoControls> {
           action();
         },
       );
-
-  String _format(Duration duration) =>
-      '${duration.inMinutes.toString().padLeft(2, '0')}:'
-      '${(duration.inSeconds % 60).toString().padLeft(2, '0')}';
 }

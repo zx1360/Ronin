@@ -1,5 +1,7 @@
 package db
 
+// 验证 SQLite 连接池复用、共享初始化增量迁移与失败回滚行为。
+
 import (
 	"database/sql"
 	"os"

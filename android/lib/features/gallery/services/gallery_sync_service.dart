@@ -1,3 +1,5 @@
+// 画廊批次下载与标记已处理同步协调器，负责写锁串行化、缺失文件补齐与后台缓存清理。
+
 import 'dart:io';
 import 'dart:isolate';
 
@@ -16,6 +18,7 @@ part 'gallery_sync_service.g.dart';
 
 enum SyncStatus { idle, downloading, uploading, success, error }
 
+/// 画廊下载或回传清理过程的进度快照。
 class SyncProgress {
   final SyncStatus status;
   final int current;
@@ -67,7 +70,10 @@ class GallerySyncService extends _$GallerySyncService {
     _cancelToken?.cancel('用户取消');
   }
 
-  /// 下载一批媒体记录及缩略图、预览图。
+  /// 下载未缓存批次媒体元数据，并以 4 路并发补齐缺失的缩略图与预览图。
+  ///
+  /// 并发/协议约束：执行期间通过 `keepAlive` 与 `buffer.confirmAndLock()` 冻结离线编辑并
+  /// 先确认待回传队列；若存在未完成的 `processed` 确认记录则拒绝拉新批次。
   Future<bool> downloadBatch({int limit = 50}) async {
     if (state.status == SyncStatus.downloading ||
         state.status == SyncStatus.uploading) {
@@ -135,7 +141,7 @@ class GallerySyncService extends _$GallerySyncService {
         if (asset.thumbPath != null &&
             await storage.getThumbFile(asset.thumbPath!) == null) {
           files.add((
-            route: '/API/gallery/${asset.id}/thumb',
+            route: galleryMediaPathById(asset.id, type: 'thumb'),
             path: asset.thumbPath!,
             thumb: true,
           ));
@@ -143,7 +149,7 @@ class GallerySyncService extends _$GallerySyncService {
         if (asset.previewPath != null &&
             await storage.getPreviewFile(asset.previewPath!) == null) {
           files.add((
-            route: '/API/gallery/${asset.id}/preview',
+            route: galleryMediaPathById(asset.id, type: 'preview'),
             path: asset.previewPath!,
             thumb: false,
           ));
@@ -242,7 +248,10 @@ class GallerySyncService extends _$GallerySyncService {
     }
   }
 
-  /// 校验回传结果后推进服务端游标，再清理已处理的本地工作副本。
+  /// 校验全部回传结果后向服务端提交 `processed`，确认后再清理数据库与缓存文件。
+  ///
+  /// 幂等约束：`processed` 记录携带固定 `request_id` 先落盘后发送；若上次发送中断，重试时
+  /// 复用已落盘的 `saved` 记录及固定 `media_ids`，避免重复推进游标或遗漏清理。
   Future<bool> markProcessedAndClean() async {
     if (state.status == SyncStatus.downloading ||
         state.status == SyncStatus.uploading) {

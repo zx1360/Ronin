@@ -1,4 +1,8 @@
-"""配置优先级为环境变量、backend/.env、comix/.env。"""
+"""运行配置加载与漫画存储路径解析。
+
+配置优先级为进程环境变量 > backend/.env > comix/.env；相对路径统一按 backend/ 解析。
+"""
+
 from __future__ import annotations
 
 import os
@@ -19,6 +23,7 @@ def _resolve(raw: str, default: Path) -> str:
     if not path.is_absolute():
         path = BACKEND_ROOT / path
     return str(path.resolve())
+
 
 DB_FILE = _resolve(
     os.getenv("MONARCH_DB_FILE") or os.getenv("DB_FILE", ""),
@@ -43,12 +48,12 @@ CHAPTER_RETRY_TIMES = int(os.getenv("CHAPTER_RETRY_TIMES", "2"))
 
 
 def storage_path(rel_dir: str) -> str:
-    """把 DB 中的 rel_dir（形如 `comics/{comic_id}/{chapter_id}`）解析为绝对路径。
+    """将 DB 中的相对路径（形如 `comics/{comic_id}/{chapter_id}` 或文件）解析为存储根内绝对路径。
 
-    `comics/` 前缀与 /static 服务路径保持一致，对应存储根下的目录。
+    `comics/` 前缀与 /static 服务路径保持一致；拒绝根目录本身及越界路径。
     """
-    relative = rel_dir[7:] if rel_dir.startswith("comics/") else rel_dir
-    root = Path(COMIC_STORAGE_ROOT)
+    relative = rel_dir.removeprefix("comics/")
+    root = Path(COMIC_STORAGE_ROOT).resolve()
     path = (root / relative).resolve()
     if path == root or not path.is_relative_to(root):
         raise ValueError(f"漫画存储路径无效: {rel_dir!r}")

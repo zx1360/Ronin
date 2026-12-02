@@ -1,3 +1,7 @@
+-- 时迹（Trace）域本地表结构：维护场景、事项、标签目录与计时会话。
+-- 所有时间字段均为 Unix 毫秒时间戳（ms）；多端同步由手机端按 version 与删除策略合并。
+
+-- 计时场景目录：deletion 为 NULL 表示正常，'keep' 软删并把历史记录归入「其他」，'erase' 级联软删关联会话。
 CREATE TABLE trace_scenes (
   id TEXT NOT NULL PRIMARY KEY,
   name TEXT NOT NULL,
@@ -7,6 +11,7 @@ CREATE TABLE trace_scenes (
   deletion TEXT CHECK (deletion IN ('keep', 'erase'))
 );
 
+-- 场景下属细分事项：deletion 语义同 trace_scenes（'keep' 清空历史会话 item_id，'erase' 级联软删关联会话）。
 CREATE TABLE trace_items (
   id TEXT NOT NULL PRIMARY KEY,
   scene_id TEXT NOT NULL REFERENCES trace_scenes(id),
@@ -16,6 +21,7 @@ CREATE TABLE trace_items (
   deletion TEXT CHECK (deletion IN ('keep', 'erase'))
 );
 
+-- 跨场景复用的计时标签，仅支持归档而不删除，避免破坏历史会话引用。
 CREATE TABLE trace_tags (
   id TEXT NOT NULL PRIMARY KEY,
   name TEXT NOT NULL,
@@ -23,6 +29,8 @@ CREATE TABLE trace_tags (
   version INTEGER NOT NULL
 );
 
+-- 计时会话表：ended_ms 为 NULL 且 deleted = FALSE 表示进行中；deleted = TRUE 为墓碑行，用于备份合并传播删除。
+-- boot_key / anchor_* 为本机单调时钟锚点，仅在当前设备有效，序列化到远端备份快照时会被剥离。
 CREATE TABLE trace_sessions (
   id TEXT NOT NULL PRIMARY KEY,
   scene_id TEXT NOT NULL REFERENCES trace_scenes(id),
@@ -39,5 +47,7 @@ CREATE TABLE trace_sessions (
   anchor_wall_ms INTEGER
 );
 
+-- 部分索引（非唯一）：加速按 scene_id 查询进行中会话；单场景单计时由 TraceStore.start 事务保证，
+-- 刻意不设 UNIQUE，以允许备份合并导入其他设备同时存在的未结束会话再交由恢复弹窗处理。
 CREATE INDEX trace_sessions_running ON trace_sessions (scene_id)
   WHERE ended_ms IS NULL AND deleted = FALSE;

@@ -1,5 +1,4 @@
-/// 对话的可调参数与服务端默认值。
-library;
+// 对话推理参数（上下文窗口、思考链、温度、卸载超时、模型选择）及本地持久化读写。
 
 import 'package:torrid/core/services/storage/prefs_service.dart';
 
@@ -78,6 +77,7 @@ ChatOptions loadChatOptions() {
   final prefs = PrefsService().prefs;
   final savedCtx = prefs.getInt(ChatPrefsKeys.numCtx) ?? 0;
   return ChatOptions(
+    // 8K 档位不在可选列表内，读取时自动提升至最小有效档 16K
     numCtx: savedCtx == 8192 ? 16384 : savedCtx,
     think: prefs.getBool(ChatPrefsKeys.think) ?? false,
     // 以 0.1 为步长存整数，避免浮点持久化的精度烦恼

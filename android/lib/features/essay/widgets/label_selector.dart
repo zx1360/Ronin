@@ -1,8 +1,11 @@
+// 随笔树形标签选择器：支持按名称/路径搜索、层级展开收起、已选芯片栏与自定义行尾操作。
 import 'package:flutter/material.dart';
 import 'package:torrid/features/essay/models/label.dart';
 import 'package:torrid/features/essay/models/label_tree.dart';
 import 'package:torrid/features/essay/widgets/label_style.dart';
 
+/// 通用层级标签选择组件，初始化时自动展开已选标签的祖先链；
+/// 传入 [trailingBuilder] 可替换默认的复选框以复用为标签管理列表。
 class LabelSelector extends StatefulWidget {
   final List<Label> labels;
   final List<String> selectedLabels;

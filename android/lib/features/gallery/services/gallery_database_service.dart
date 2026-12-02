@@ -1,3 +1,5 @@
+// 画廊离线工作副本 Drift 数据访问层，负责媒体/标签镜像、图库绑定、游标定位与已处理范围计算。
+
 import 'dart:convert';
 
 import 'package:drift/drift.dart';
@@ -8,6 +10,12 @@ import 'package:torrid/features/gallery/models/tag.dart';
 
 part 'gallery_operation_store.dart';
 
+/// 画廊本地工作副本仓储。
+///
+/// 不变量：
+/// - 所有媒体查询通过 `INNER JOIN gallery_library` 注入 `localLibraryId`，未绑定时返回空；
+/// - 主队列与分组查询均按 `(captured_at ASC, id ASC)` 稳定排序；
+/// - 写操作队列的入队、本地生效与确认清理见扩展 [GalleryOperationStore]。
 class GalleryDatabaseService {
   GalleryDatabaseService(this.db);
 
@@ -119,6 +127,10 @@ class GalleryDatabaseService {
         },
       );
 
+  /// 在单事务内写入下载批次，并返回因同哈希换 ID 被替换的旧缓存资产列表。
+  ///
+  /// 约束：存在同 `hash` 换 `id` 时仅在无未回传操作前提下删旧换新；未下载到本机的主文件
+  /// 不会写入 `group_id` 以满足外键约束；完成后尝试保持当前浏览主文件位置不跳变。
   Future<List<MediaAsset>> storeBatch(BatchData data) =>
       db.transaction(() async {
         await _requireBinding();
@@ -172,7 +184,9 @@ class GalleryDatabaseService {
         return replaced;
       });
 
-  /// 在线写入只覆盖已缓存的媒体。
+  /// 在线相册修改后的本地镜像回写，仅覆盖已缓存媒体。
+  ///
+  /// [expectedLibraryId] 防止跨图库误写；[preserveOperations] 为 true 且存在队列操作时跳过回写。
   Future<void> updateMediaAssetsLocal(
     List<MediaAsset> assets, {
     bool preserveOperations = false,
@@ -281,6 +295,7 @@ class GalleryDatabaseService {
     return row == null ? null : _tag(row);
   }
 
+  /// 全量同步本机标签树缓存；[preserveOperations] 为 true 且存在队列操作时跳过以免冲掉离线修改。
   Future<void> syncTagsCache(
     List<Tag> tags, {
     bool preserveOperations = true,
@@ -385,6 +400,7 @@ class GalleryDatabaseService {
   Future<String?> libraryId() async =>
       (await db.select(db.galleryLibrary).getSingleOrNull())?.id;
 
+  /// 绑定本机工作副本到指定图库；已绑定其他图库时拒绝切换并保留本地数据。
   Future<void> bindLibrary(String id) => db.transaction(() async {
     final current = await libraryId();
     if (current == id) return;
@@ -421,6 +437,8 @@ class GalleryDatabaseService {
     batch.deleteAll(db.galleryLibrary);
   });
 
+  // 已处理主文件边界取“当前浏览游标”与“未清理操作触及的最远主文件位置”二者较大值，
+  // 防止用户跳过浏览或反向编辑后漏掉待确认媒体。
   static const _processedQueue = r"""
     WITH ranked AS (
       SELECT id, ROW_NUMBER() OVER (ORDER BY captured_at, id) - 1 AS position

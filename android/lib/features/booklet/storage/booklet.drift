@@ -1,5 +1,9 @@
+-- Booklet（积微）域本机 SQLite 表结构：管理打卡样式与每日打卡记录。
+-- 统计汇总字段（validCheckIn/fullyDone/连续天数）不入库，由记录表实时派生。
 import '../../../core/services/storage/storage_types.dart';
 
+-- 打卡样式定义表：start_date 存 YYYY-MM-DD，tasks 存 Task 列表 JSON，
+-- updated_at 存微秒级时间戳用于同步版本裁决。
 CREATE TABLE booklet_styles (
   id TEXT NOT NULL PRIMARY KEY,
   start_date TEXT NOT NULL,
@@ -7,6 +11,8 @@ CREATE TABLE booklet_styles (
   updated_at INTEGER MAPPED BY `const EpochMicros()` NOT NULL
 );
 
+-- 每日打卡记录表：延迟外键允许同事务内先删后写或乱序合并并在提交时校验引用；
+-- UNIQUE (style_id, date) 约束同一样式在同一自然日至多一条记录。
 CREATE TABLE booklet_records (
   id TEXT NOT NULL PRIMARY KEY,
   style_id TEXT NOT NULL REFERENCES booklet_styles (id) DEFERRABLE INITIALLY DEFERRED,
@@ -18,4 +24,5 @@ CREATE TABLE booklet_records (
   UNIQUE (style_id, date)
 );
 
+-- 加速当日数据检测与按日期倒序加载全部打卡记录。
 CREATE INDEX booklet_records_date ON booklet_records (date);

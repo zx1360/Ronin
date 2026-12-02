@@ -1,5 +1,7 @@
 package ai_repo
 
+// 基于 AI 产物与图库元数据的结构化检索、文本命中来源标注及相关媒体证据读取。
+
 import (
 	"context"
 	"fmt"
@@ -38,12 +40,12 @@ func containsPattern(text string) string {
 	return "%" + likeEscaper.Replace(text) + "%"
 }
 
-// BuildSearchWhere 生成 WHERE 片段与参数（供候选集查询与计数复用）。
+// BuildSearchWhere 生成媒体检索的 WHERE 片段与绑定参数（供内部候选集查询、计数及外部复用）。
 //
 // 一律写成 `m.id IN (子查询)` 而非 `EXISTS(...)`：让 SQLite 从索引侧的表
 // （media_ai / media_tag_links / faces）驱动，避免对 7 万行媒体逐行回表探测。
-// TagIDs 必须已包含子孙标签（见 [SearchMediaIDs]）：SQLite 无法高效地把相关
-// 子查询里的递归 CTE 提前求值，展开统一在 Go 侧完成。
+// 调用方传入前须已将 f.TagIDs 展开为含子孙标签的集合（见 [SearchMediaIDs] / [SearchText]）：
+// SQLite 无法高效地把相关子查询里的递归 CTE 提前求值，展开统一在 Go 侧完成。
 func BuildSearchWhere(f SearchFilters) (string, []any) {
 	conditions := []string{}
 	args := []any{}
@@ -184,6 +186,7 @@ func SearchMediaIDs(ctx context.Context, f SearchFilters) ([]uuid.UUID, int, err
 	return ids, total, rows.Err()
 }
 
+// TextSearchPage 表示一次文本检索的分页结果，含命中媒体 ID、各媒体命中来源（ocr/caption/vlm_tag）及总数。
 type TextSearchPage struct {
 	IDs     []uuid.UUID
 	Sources map[uuid.UUID][]string
@@ -263,6 +266,7 @@ func SearchText(ctx context.Context, f SearchFilters) (TextSearchPage, error) {
 	return page, rows.Err()
 }
 
+// RelatedMediaEvidence 表示关联媒体候选的特征向量、分组关系与描述摘要，供相似推荐与归组判定使用。
 type RelatedMediaEvidence struct {
 	EmbeddingRow
 	Bundled    bool

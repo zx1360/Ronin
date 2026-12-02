@@ -1,5 +1,7 @@
 package ai
 
+// Python AI 侧车进程生命周期管理、NDJSON 批处理通信协议与依赖探测缓存。
+
 import (
 	"bufio"
 	"context"
@@ -110,6 +112,7 @@ type Sidecar struct {
 	probe *probeCache
 }
 
+// NewSidecar 为单个能力创建侧车实例，使用独立的依赖探测缓存。
 func NewSidecar(capability string, cfg config.AiConfig, getCfg func() config.AiConfig) *Sidecar {
 	return newSidecarWithProbe(capability, cfg, getCfg, &probeCache{})
 }
@@ -496,7 +499,7 @@ func (s *Sidecar) clearProcRef(proc *exec.Cmd) {
 	s.stateMu.Unlock()
 }
 
-// SidecarState 侧车运行状态。
+// SidecarProcessState 描述侧车进程的轻量运行与空闲状态快照。
 type SidecarProcessState struct {
 	Capability   string     `json:"capability"`
 	Running      bool       `json:"running"`
@@ -507,6 +510,7 @@ type SidecarProcessState struct {
 	IdleTimeoutS int        `json:"idle_timeout_seconds"`
 }
 
+// SidecarState 在进程状态之上叠加 Python 环境探测与缺失模型信息。
 type SidecarState struct {
 	SidecarProcessState
 	Python        string   `json:"python"`
@@ -535,6 +539,7 @@ func (s *Sidecar) ProcessState() SidecarProcessState {
 	return state
 }
 
+// State 汇总侧车进程快照与 Python 依赖探测结果（复用 5 分钟探测缓存）。
 func (s *Sidecar) State(ctx context.Context) SidecarState {
 	state := SidecarState{SidecarProcessState: s.ProcessState(), Python: s.resolvePython()}
 	if probe := s.Probe(ctx); probe != nil {

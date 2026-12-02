@@ -1,3 +1,4 @@
+// Package model 定义服务端领域模型、API 请求响应结构及跨层复用的时间与年份编解码类型。
 package model
 
 import (
@@ -13,14 +14,13 @@ import (
 // FlexTime 包装 time.Time，JSON 侧兼容多种时间格式（客户端序列化格式不统一）。
 type FlexTime time.Time
 
-// UnmarshalJSON 实现 JSON 反序列化，支持多种时间格式
+// UnmarshalJSON 解析多种客户端时间格式；空串与 null 保持零值。
 func (ft *FlexTime) UnmarshalJSON(data []byte) error {
 	s := strings.Trim(string(data), "\"")
 	if s == "null" || s == "" {
 		return nil
 	}
 
-	// 尝试多种时间格式
 	formats := []string{
 		time.RFC3339Nano,
 		time.RFC3339,
@@ -43,7 +43,6 @@ func (ft *FlexTime) UnmarshalJSON(data []byte) error {
 	return err
 }
 
-// MarshalJSON 实现 JSON 序列化
 func (ft FlexTime) MarshalJSON() ([]byte, error) {
 	t := time.Time(ft)
 	if t.IsZero() {
@@ -52,7 +51,7 @@ func (ft FlexTime) MarshalJSON() ([]byte, error) {
 	return []byte("\"" + t.Format(time.RFC3339Nano) + "\""), nil
 }
 
-// Scan 实现 sql.Scanner 接口，用于从数据库读取（SQLite 时间列为本地时间文本）。
+// Scan 从 SQLite 本地时间文本或 time.Time 读取时间。
 func (ft *FlexTime) Scan(value interface{}) error {
 	switch v := value.(type) {
 	case nil:
@@ -75,10 +74,9 @@ func (ft *FlexTime) Scan(value interface{}) error {
 	return nil
 }
 
-// Time 返回底层 time.Time。
 func (ft FlexTime) Time() time.Time { return time.Time(ft) }
 
-// Value 实现 driver.Valuer 接口，写入为本地时间存储文本。
+// Value 将时间序列化为 SQLite 本地时间文本；零值写 NULL。
 func (ft FlexTime) Value() (interface{}, error) {
 	t := time.Time(ft)
 	if t.IsZero() {
@@ -115,45 +113,45 @@ type Tag struct {
 	ParentID   *uuid.UUID `json:"parent_id"`
 	FullPath   string     `json:"full_path"`
 	IsFavorite bool       `json:"is_favorite"`
-	// MediaCount 该标签直接关联的未删除媒体数；仅 GET /api/gallery/tags 统计填充
+	// MediaCount 该标签直接关联的未删除媒体数；仅 GET /API/gallery/tags 统计填充。
 	MediaCount int `json:"media_count"`
 }
 
-// MediaTagLink 对应数据库的 media_tag_links 表
+// MediaTagLink 对应数据库的 media_tag_links 表。
 type MediaTagLink struct {
 	MediaID uuid.UUID `json:"media_id"`
 	TagID   uuid.UUID `json:"tag_id"`
 }
 
-// GalleryBatchResponse /api/gallery/batch 响应结构
+// BatchData 对应 GET /API/gallery/batch 的响应体。
 type BatchData struct {
 	MediaAssets   []MediaAsset   `json:"media_assets"`
 	Tags          []Tag          `json:"tags"`
 	MediaTagLinks []MediaTagLink `json:"media_tag_links"`
 }
 
-// TagCreateRequest POST /api/gallery/tags 请求结构
+// TagCreateRequest 对应 POST /API/gallery/tags 请求体。
 type TagCreateRequest struct {
 	ID       *uuid.UUID `json:"id"`
 	Name     string     `json:"name"`
 	ParentID *uuid.UUID `json:"parent_id"`
 }
 
-// TagUpdateRequest PUT /api/gallery/tags/:id 请求结构
+// TagUpdateRequest 对应 PUT /API/gallery/tags/:id 请求体。
 //
-// 字段为"缺省即不修改"：ParentID 显式传 null 表示移动到根级。
+// 字段缺省即不修改；ParentID 显式传 null 表示移动到根级。
 type TagUpdateRequest struct {
 	Name       *string         `json:"name"`
 	ParentID   json.RawMessage `json:"parent_id"`
 	IsFavorite *bool           `json:"is_favorite"`
 }
 
-// TagDeleteResponse DELETE /api/gallery/tags/:id 响应结构（含被级联删除的子孙）
+// TagDeleteResponse 对应 DELETE /API/gallery/tags/:id 响应体（含被级联删除的子孙标签）。
 type TagDeleteResponse struct {
 	DeletedIDs []uuid.UUID `json:"deleted_ids"`
 }
 
-// MediaQueryParams GET /api/gallery/media 查询参数
+// MediaQueryParams 对应 GET /API/gallery/media 查询参数。
 type MediaQueryParams struct {
 	TagIDs             string `form:"tag_ids"`             // 逗号分隔的标签 ID, 任一命中
 	IncludeDescendants bool   `form:"include_descendants"` // 标签筛选是否包含子孙标签
@@ -170,32 +168,32 @@ type MediaQueryParams struct {
 	Offset             int    `form:"offset"`
 }
 
-// MediaQueryResponse GET /api/gallery/media 响应结构
+// MediaQueryResponse 对应 GET /API/gallery/media 响应体。
 type MediaQueryResponse struct {
 	MediaAssets   []MediaAsset   `json:"media_assets"`
 	MediaTagLinks []MediaTagLink `json:"media_tag_links"`
 	Total         int            `json:"total"`
 }
 
-// MediaTagsRequest PUT /api/gallery/media/:id/tags 请求结构（全量替换该媒体的标签集合）
+// MediaTagsRequest 对应 PUT /API/gallery/media/:id/tags 请求体（全量替换该媒体的标签集合）。
 type MediaTagsRequest struct {
 	TagIDs []uuid.UUID `json:"tag_ids"`
 }
 
-// MediaTagsResponse PUT /api/gallery/media/:id/tags 响应结构
+// MediaTagsResponse 对应 PUT /API/gallery/media/:id/tags 响应体。
 type MediaTagsResponse struct {
 	MediaID uuid.UUID   `json:"media_id"`
 	TagIDs  []uuid.UUID `json:"tag_ids"`
 }
 
-// MediaTagsBatchRequest POST /api/gallery/media/tags 请求结构（多媒体的标签增删）
+// MediaTagsBatchRequest 对应 POST /API/gallery/media/tags 请求体（多媒体的标签批量增删）。
 type MediaTagsBatchRequest struct {
 	MediaIDs     []uuid.UUID `json:"media_ids"`
 	AddTagIDs    []uuid.UUID `json:"add_tag_ids"`
 	RemoveTagIDs []uuid.UUID `json:"remove_tag_ids"`
 }
 
-// MediaPatchRequest PATCH /api/gallery/media 请求结构
+// MediaPatchRequest 对应 PATCH /API/gallery/media 请求体。
 //
 // 除 MediaIDs 外均为"缺省即不修改"：
 //   - Message 传空串表示清空（落库为 NULL）
@@ -213,13 +211,13 @@ type MediaPatchRequest struct {
 	MarkProcessed bool            `json:"mark_processed"`
 }
 
-// MediaPatchResponse PATCH /api/gallery/media 响应结构（返回更新后的行, 供客户端刷新缓存）
+// MediaPatchResponse 对应 PATCH /API/gallery/media 响应体（返回更新后的行，供客户端刷新缓存）。
 type MediaPatchResponse struct {
 	MediaAssets []MediaAsset `json:"media_assets"`
 	RequestID   *uuid.UUID   `json:"request_id,omitempty"`
 }
 
-// GalleryOverview  /api/gallery/overview 响应结构
+// GalleryOverview 对应 GET /API/gallery/overview 响应体。
 type GalleryOverview struct {
 	TotalMedia int            `json:"total_media"`
 	ImageCount int            `json:"image_count"`
@@ -236,18 +234,20 @@ type GalleryOverview struct {
 	YearStats  []YearStatItem `json:"year_stats"`
 }
 
+// SyncStatsData 汇总画廊媒体的处理次数（sync_count）分布。
 type SyncStatsData struct {
 	MinSyncCount int     `json:"min_sync_count"`
 	MaxSyncCount int     `json:"max_sync_count"`
 	AvgSyncCount float64 `json:"avg_sync_count"`
 }
 
+// YearStatItem 表示单个拍摄年份的媒体计数。
 type YearStatItem struct {
 	Year       int `json:"year"`
 	MediaCount int `json:"media_count"`
 }
 
-// BatchQueryParams /api/gallery/batch 查询参数
+// BatchQueryParams 对应 GET /API/gallery/batch 查询参数。
 type BatchQueryParams struct {
 	Limit         int    `form:"limit" json:"limit"`
 	Offset        int    `form:"offset" json:"offset"`

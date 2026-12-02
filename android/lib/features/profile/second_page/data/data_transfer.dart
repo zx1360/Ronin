@@ -1,3 +1,5 @@
+// 数据同步与备份子模块桶文件：统一导出模型、传输控制器、页面与进度/操作组件。
+
 library;
 
 export 'models/transfer_progress.dart';

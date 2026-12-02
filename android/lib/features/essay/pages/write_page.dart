@@ -1,3 +1,4 @@
+// 随笔新建与编辑页：防抖自动落盘本机草稿、监听生命周期与返回拦截，并在保存时原子迁入草稿图片。
 import 'dart:async';
 import 'dart:io';
 
@@ -19,6 +20,7 @@ import 'package:torrid/features/essay/widgets/label_selector.dart';
 import 'package:torrid/features/essay/widgets/label_editor.dart';
 import 'package:torrid/features/essay/widgets/write/image_preview.dart';
 
+/// 随笔编辑器；传入 [draft] 续写草稿，传入 [original] 编辑已有随笔，均为空则新建。
 class EssayWritePage extends ConsumerStatefulWidget {
   final EssayDraft? draft;
   final Essay? original;
@@ -100,6 +102,7 @@ class _EssayWritePageState extends ConsumerState<EssayWritePage>
 
   Future<bool> _persist() async {
     _autosave?.cancel();
+    // 递增修订号，避免较早完成的异步写盘覆盖较新的状态文案。
     final revision = ++_revision;
     _draft = _snapshot();
     try {
@@ -123,6 +126,7 @@ class _EssayWritePageState extends ConsumerState<EssayWritePage>
 
   Future<void> _close() async {
     if (!mounted) return;
+    // 先放行 PopScope 再等本帧结束，确保 Navigator.pop 不被再次拦截。
     setState(() => _allowPop = true);
     await WidgetsBinding.instance.endOfFrame;
     if (mounted) Navigator.pop(context);

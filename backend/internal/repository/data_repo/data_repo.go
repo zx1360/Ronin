@@ -1,8 +1,9 @@
-// Package data_repo 提供随笔(essay)与打卡(booklet)的读写。
+// Package data_repo 提供随笔（essay）、打卡（booklet）与时迹（trace）备份的数据访问。
 //
-// 写入按 updated_at 逐行合并，删除使用持久化 tombstone。
-// 数组/对象列统一存 JSON 文本，读写整列。
+// 随笔与打卡写入按 updated_at 逐行合并，删除使用持久化 tombstone；数组与对象列统一存 JSON 文本。
 package data_repo
+
+// 本文件负责随笔与打卡的全量读取，以及附件图片引用集合的收集。
 
 import (
 	"encoding/json"
@@ -14,11 +15,7 @@ import (
 	"monarch/internal/service/db"
 )
 
-// ============================================================================
-// 读取
-// ============================================================================
-
-// FetchAllEssayArticles 获取所有随笔
+// FetchAllEssayArticles 按日期倒序读取全部随笔，解码 JSON 数组与留言列。
 func FetchAllEssayArticles() ([]model.EssayArticle, error) {
 	ctx, cancel := db.GetDefaultCtx()
 	defer cancel()
@@ -56,7 +53,7 @@ func FetchAllEssayArticles() ([]model.EssayArticle, error) {
 	return articles, rows.Err()
 }
 
-// FetchAllEssayLabels 获取所有随笔标签
+// FetchAllEssayLabels 按文章数倒序读取全部随笔标签，并确保内置隐藏标签存在。
 func FetchAllEssayLabels() ([]model.EssayLabel, error) {
 	ctx, cancel := db.GetDefaultCtx()
 	defer cancel()
@@ -79,7 +76,7 @@ func FetchAllEssayLabels() ([]model.EssayLabel, error) {
 	return model.EnsureHiddenEssayLabel(labels), rows.Err()
 }
 
-// FetchAllEssayYearSummaries 获取所有年度汇总
+// FetchAllEssayYearSummaries 按年份倒序读取随笔年度汇总。
 func FetchAllEssayYearSummaries() ([]model.EssayYearSummary, error) {
 	ctx, cancel := db.GetDefaultCtx()
 	defer cancel()
@@ -106,7 +103,7 @@ func FetchAllEssayYearSummaries() ([]model.EssayYearSummary, error) {
 	return summaries, rows.Err()
 }
 
-// FetchAllBookletStyles 获取所有打卡样式
+// FetchAllBookletStyles 按开始日期与更新时间倒序读取全部打卡样式。
 func FetchAllBookletStyles() ([]model.BookletStyle, error) {
 	ctx, cancel := db.GetDefaultCtx()
 	defer cancel()
@@ -140,7 +137,7 @@ func FetchAllBookletStyles() ([]model.BookletStyle, error) {
 	return styles, rows.Err()
 }
 
-// FetchAllBookletRecords 获取所有打卡记录
+// FetchAllBookletRecords 按日期倒序读取全部打卡记录，并按日历日解析 date 字段。
 func FetchAllBookletRecords() ([]model.BookletRecord, error) {
 	ctx, cancel := db.GetDefaultCtx()
 	defer cancel()
@@ -176,7 +173,7 @@ func FetchAllBookletRecords() ([]model.BookletRecord, error) {
 	return records, rows.Err()
 }
 
-// CollectEssayReferencedImages 收集随笔引用的图片文件名（仅文件名，不含路径）
+// CollectEssayReferencedImages 收集随笔引用的图片文件名集合（仅基名，不含路径），用于附件清理比对。
 func CollectEssayReferencedImages() (map[string]bool, error) {
 	ctx, cancel := db.GetDefaultCtx()
 	defer cancel()
@@ -202,7 +199,7 @@ func CollectEssayReferencedImages() (map[string]bool, error) {
 	return refs, rows.Err()
 }
 
-// CollectBookletReferencedImages 收集打卡任务引用的图片文件名
+// CollectBookletReferencedImages 收集打卡样式任务引用的图片文件名集合（仅基名，不含路径）。
 func CollectBookletReferencedImages() (map[string]bool, error) {
 	ctx, cancel := db.GetDefaultCtx()
 	defer cancel()

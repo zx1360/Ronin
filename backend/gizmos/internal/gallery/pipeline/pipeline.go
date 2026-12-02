@@ -1,4 +1,4 @@
-// Package pipeline 实现媒体文件的摄入和执行流水线
+// Package pipeline 实现画廊媒体的摄入（ingest）与删除/编辑执行（execute）流水线。
 package pipeline
 
 import (
@@ -24,6 +24,7 @@ import (
 	"monarch/internal/service/db"
 )
 
+// Config 定义流水线的目录布局、并发度与批量入库大小。
 type Config struct {
 	RawDir      string
 	MediaDir    string
@@ -35,6 +36,7 @@ type Config struct {
 	BatchSize   int
 }
 
+// Pipeline 串联扫描、派生图处理与数据库写入，负责摄入与执行阶段编排。
 type Pipeline struct {
 	config     Config
 	scanner    *scanner.Scanner
@@ -42,6 +44,7 @@ type Pipeline struct {
 	repository *repository.Repository
 }
 
+// Stats 汇总一次流水线运行的文件处理统计。
 type Stats struct {
 	TotalFiles     int64
 	ProcessedFiles int64
@@ -51,6 +54,7 @@ type Stats struct {
 	EditedFiles    int64
 }
 
+// NewPipeline 创建流水线并填充默认的并发度、批大小及 AI 派生图目录。
 func NewPipeline(config Config) *Pipeline {
 	if config.Concurrency <= 0 {
 		config.Concurrency = 4
@@ -70,7 +74,7 @@ func NewPipeline(config Config) *Pipeline {
 	}
 }
 
-// RunExecution 先处理软删除，再应用编辑并更新派生图。
+// RunExecution 先执行软删除归档与删库，再应用待处理编辑并更新派生图；pruneMissing 允许清理原件缺失的已删除记录。
 func (p *Pipeline) RunExecution(ctx context.Context, pruneMissing bool) (stats *Stats, err error) {
 	log.Println("========== 开始执行流水线 ==========")
 
@@ -81,7 +85,7 @@ func (p *Pipeline) RunExecution(ctx context.Context, pruneMissing bool) (stats *
 		return nil, fmt.Errorf("创建删除目录失败: %w", err)
 	}
 
-	// 处理删除
+	// Phase A：先将软删除资产及同组捆绑成员移入回收目录，再统一删库；删库失败时由 defer 恢复原件。
 	log.Println("--- Phase A: 处理删除 ---")
 
 	dbCtx, cancel := db.GetLongCtx()
@@ -155,7 +159,7 @@ func (p *Pipeline) RunExecution(ctx context.Context, pruneMissing bool) (stats *
 		p.removeAIDerived(asset, dirs)
 	}
 
-	// 处理编辑
+	// Phase B：逐个处理仍存活且带有 edit_params 的资产；单项失败计入错误数，不阻断其余项。
 	log.Println("--- Phase B: 处理编辑 ---")
 
 	editedAssets, err := p.repository.GetEditedAssets(dbCtx)
@@ -275,7 +279,7 @@ func (p *Pipeline) processEditedAsset(ctx context.Context, asset *model.MediaAss
 		}
 		restoreErr := processor.Generate(srcPath, thumb, preview, processor.GenerateRequest{
 			NeedThumb: thumb != "", NeedPreview: preview != "",
-		}, model.IsVideo(strings.ToLower(ext)), strings.EqualFold(ext, ".gif"))
+		}, galleryfs.IsVideoExt(ext), strings.EqualFold(ext, ".gif"))
 		if restoreErr != nil {
 			err = errors.Join(err, fmt.Errorf("原图已恢复，派生图重建失败: %w", restoreErr))
 		}
@@ -298,15 +302,15 @@ func (p *Pipeline) processEditedAsset(ctx context.Context, asset *model.MediaAss
 
 	baseName := filepath.Base(asset.FilePath)
 	extLower := strings.ToLower(filepath.Ext(baseName))
-	newMime := model.GetMimeType(extLower)
+	newMime := galleryfs.MimeTypeForExt(extLower)
 
 	p.removeDerivedFiles(asset, dirs)
 
 	fileInfo := &model.FileInfo{
 		FileName:   baseName,
 		Extension:  extLower,
-		IsVideo:    model.IsVideo(extLower),
-		IsAnimated: model.IsAnimatedImage(extLower),
+		IsVideo:    galleryfs.IsVideoExt(extLower),
+		IsAnimated: galleryfs.IsAnimatedExt(extLower),
 	}
 	processResult, err := p.processor.Process(fileInfo, srcPath, yearMonth)
 	if err != nil {
@@ -352,11 +356,11 @@ func (p *Pipeline) moveAssetToDeleted(asset *model.MediaAsset, pruneMissing bool
 	trashDir := filepath.Join(p.config.DeletedDir, "trash", yearMonth, asset.ID.String())
 	srcMedia := filepath.Join(p.config.MediaDir, relative)
 	dstMedia := filepath.Join(trashDir, filepath.Base(relative))
-	if info, err := os.Stat(srcMedia); os.IsNotExist(err) {
+	if info, err := os.Stat(srcMedia); errors.Is(err, os.ErrNotExist) {
 		trashed, err := os.Stat(dstMedia)
 		switch {
 		case err == nil && trashed.Mode().IsRegular():
-		case os.IsNotExist(err) && pruneMissing:
+		case errors.Is(err, os.ErrNotExist) && pruneMissing:
 			log.Printf("按显式选项清理缺失原件记录: %q", relative)
 		default:
 			return fmt.Errorf("找不到原件或对应回收文件: %q", relative)
@@ -383,7 +387,7 @@ func (p *Pipeline) restoreDeletedAssets(assets []*model.MediaAsset) (err error) 
 			continue
 		}
 		src := filepath.Join(p.config.MediaDir, relative)
-		if _, statErr := os.Stat(src); !os.IsNotExist(statErr) {
+		if _, statErr := os.Stat(src); !errors.Is(statErr, os.ErrNotExist) {
 			continue
 		}
 		yearMonth := filepath.Dir(relative)
@@ -391,7 +395,7 @@ func (p *Pipeline) restoreDeletedAssets(assets []*model.MediaAsset) (err error) 
 			yearMonth = "unknown"
 		}
 		trash := filepath.Join(p.config.DeletedDir, "trash", yearMonth, asset.ID.String(), filepath.Base(relative))
-		if _, statErr := os.Stat(trash); os.IsNotExist(statErr) {
+		if _, statErr := os.Stat(trash); errors.Is(statErr, os.ErrNotExist) {
 			continue
 		}
 		err = errors.Join(err, copyFileData(trash, src))
@@ -428,7 +432,7 @@ func (p *Pipeline) removeAIDerived(asset *model.MediaAsset, dirs touchedDirs) {
 	}
 }
 
-// moveToDeleted 移动文件到删除目录（处理重名）
+// moveToDeleted 将摄入阶段判重的源文件归档到 Deleted/duplicates（重名时追加序号后缀）。
 func (p *Pipeline) moveToDeleted(filePath string) error {
 	duplicatesDir := filepath.Join(p.config.DeletedDir, "duplicates")
 	if err := os.MkdirAll(duplicatesDir, 0755); err != nil {
@@ -461,7 +465,7 @@ func (dirs touchedDirs) removeDerived(base, path string) {
 	}
 	if err := os.Remove(filepath.Join(base, rel)); err == nil {
 		dirs.add(base, rel)
-	} else if !os.IsNotExist(err) {
+	} else if !errors.Is(err, os.ErrNotExist) {
 		log.Printf("删除派生图失败: %v", err)
 	}
 }
@@ -475,7 +479,7 @@ func (dirs touchedDirs) prune() {
 		for candidate := range candidates {
 			for dir := candidate; dir != "."; dir = filepath.Dir(dir) {
 				info, err := root.Lstat(dir)
-				if os.IsNotExist(err) {
+				if errors.Is(err, os.ErrNotExist) {
 					continue
 				}
 				if err != nil || !info.IsDir() || root.Remove(dir) != nil {
@@ -535,7 +539,7 @@ func generateUniqueFileName(dir, originalName string) string {
 
 	name := originalName
 	for counter := 1; ; counter++ {
-		if _, err := os.Stat(filepath.Join(dir, name)); os.IsNotExist(err) {
+		if _, err := os.Stat(filepath.Join(dir, name)); errors.Is(err, os.ErrNotExist) {
 			return name
 		}
 		name = fmt.Sprintf("%s_%d%s", baseName, counter, ext)
@@ -557,7 +561,7 @@ func moveFile(src, dst string) error {
 	return os.Remove(src)
 }
 
-// strPtr 字符串指针辅助函数（空串视为 nil）
+// strPtr 将非空字符串转为指针，空串返回 nil 以便数据库写入 NULL。
 func strPtr(s string) *string {
 	if s == "" {
 		return nil

@@ -1,9 +1,11 @@
+// 随笔随机重读抽选器：过滤隐藏标签子树与当日及之后条目，优先抽选往年同月同日。
 import 'dart:math';
 
 import 'package:torrid/features/essay/models/essay.dart';
 import 'package:torrid/features/essay/models/label.dart';
 import 'package:torrid/features/essay/models/label_tree.dart';
 
+/// 有状态的随机重读抽选器，同一轮内不重复抽选，轮尽重置时避免与上一篇连续重复。
 class EssayRereadPicker {
   final Random _random;
   final Set<String> _seen = {};
@@ -11,6 +13,7 @@ class EssayRereadPicker {
 
   EssayRereadPicker({Random? random}) : _random = random ?? Random();
 
+  /// 从 [now] 当日之前的可见随笔中抽取一篇；若存在未读过的往年同月同日条目则优先从中抽取。
   Essay? pick(Iterable<Essay> essays, Iterable<Label> labels, {DateTime? now}) {
     final today = now ?? DateTime.now();
     final day = DateTime(today.year, today.month, today.day);

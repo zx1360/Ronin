@@ -1,5 +1,7 @@
 package data_handler
 
+// 验证备份附件暂存目录按需创建，以及数据提交失败时的旧文件恢复与新增文件回滚。
+
 import (
 	"errors"
 	"os"

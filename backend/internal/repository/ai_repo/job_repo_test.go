@@ -1,5 +1,7 @@
 package ai_repo
 
+// 校验 SchemaReady 不缓存已取消上下文的瞬时错误，以及 ReleaseRunning 退回运行中任务并回退尝试计数。
+
 import (
 	"context"
 	"path/filepath"

@@ -13,6 +13,6 @@
 
 ## 验证
 
-- 按影响验证。文档和注释核对差异。单端跑相关 `go test`、`flutter test --no-pub` 或局部静态检查。Ops 用 `npm.cmd test` 和 `npm.cmd run check:build`。
+- 按影响验证。文档和注释核对差异。单端跑相关 `go test`、`flutter test --no-pub` 或局部静态检查。Ops 在 `ops/web/` 下用 `npm.cmd test` 和 `npm.cmd run check:build`。
 - 改[跨端契约](backend/data/contracts/README.md)时跑受影响端用例。迁移、删除和多步写入在临时库或只读快照副本验收旧数据与失败回滚。
 - 整端验证用 `pwsh -File verify.ps1 -Scope <backend|android|ops|contracts|all>`。按需安装依赖、生成、构建和做浏览器冒烟。复用已有结果，单列失败与关键未覆盖项。

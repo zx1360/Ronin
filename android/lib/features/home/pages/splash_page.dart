@@ -1,3 +1,5 @@
+// 启动初始化页：依次完成证书信任、偏好、本地库、下载队列与未结束计时恢复后进入首页。
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -16,7 +18,7 @@ import 'package:torrid/features/home/widgets/default_background.dart';
 import 'package:torrid/features/trace/trace_store.dart';
 import 'package:torrid/features/trace/trace_timing.dart';
 
-/// 启动初始化页：就绪后携随机背景图路径跳转首页。
+/// 应用冷启动初始化页面；失败时展示重试卡片而不清空已有本地数据。
 class SplashPage extends ConsumerStatefulWidget {
   const SplashPage({super.key});
 
@@ -51,13 +53,16 @@ class _SplashPageState extends ConsumerState<SplashPage> {
       try {
         await ref.read(appDatabaseProvider).initialize();
       } catch (_) {
+        // 丢弃半初始化实例，确保用户点击重试时重建数据库连接。
         if (mounted) ref.invalidate(appDatabaseProvider);
         rethrow;
       }
       await ref.read(comicDownloadTasksProvider.notifier).initialize();
+      // 过期缓存清理在后台异步执行，不阻塞首屏跳转。
       unawaited(const CacheService().performStartupCleanup());
 
       final backgroundPath = PersonalizationService().getRandomBackgroundImage();
+      // 进入首页前先确认本机未结束的时迹计时，避免用户遗漏跨启动会话。
       if (mounted) await recoverTrace(context, ref.read(traceStoreProvider));
       if (mounted) {
         context.replaceNamed(

@@ -1,5 +1,7 @@
 package ai
 
+// 感知哈希计算、汉明距离、星形去重簇拆分与 int8 向量反量化测试。
+
 import (
 	"encoding/base64"
 	"image"

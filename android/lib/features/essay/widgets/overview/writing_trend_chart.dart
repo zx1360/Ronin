@@ -1,8 +1,10 @@
+// 随笔写作趋势双指标柱点图：柱高表示周期字数、圆点高度表示篇数，年度视图溢出时可横向滚动。
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:torrid/features/essay/models/year_summary.dart';
 
+/// 按周期（月度或 [yearly] 年度）同时绘制字数柱状条与篇数散点，并支持长按/悬停 Tooltip 查看明细。
 class WritingTrendChart extends StatelessWidget {
   final List<MonthSummary> periods;
   final bool yearly;

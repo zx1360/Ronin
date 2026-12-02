@@ -1,3 +1,8 @@
+-- 画廊离线工作副本与待回传操作队列 Schema（单图库绑定模型）。
+-- 关键约束：
+-- - gallery_assets.group_id 与 gallery_tags.parent_id 均为延迟检查自引用外键，允许事务内乱序批量写入；
+-- - gallery_library 通过 CHECK (slot = 1) 强制单图库绑定，gallery_positions 级联跟随解绑清除。
+
 import '../../../../core/services/storage/storage_types.dart';
 
 CREATE TABLE gallery_assets (
@@ -8,6 +13,7 @@ CREATE TABLE gallery_assets (
   file_path TEXT NOT NULL,
   thumb_path TEXT,
   preview_path TEXT,
+  -- 内容哈希唯一；服务端重扫描换 ID 时，批次入库需先替换同 hash 旧行
   hash TEXT NOT NULL UNIQUE,
   size_bytes INTEGER NOT NULL,
   mime_type TEXT,
@@ -35,6 +41,7 @@ CREATE TABLE gallery_links (
   PRIMARY KEY (media_id, tag_id)
 );
 
+-- 按自增 seq 顺序回传；已确认(synced=true)记录保留至批次处理校验完成后统一删除
 CREATE TABLE gallery_operations (
   seq INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
   kind TEXT NOT NULL,
@@ -42,16 +49,19 @@ CREATE TABLE gallery_operations (
   synced BOOLEAN NOT NULL DEFAULT FALSE
 ) AS GalleryOperationRow;
 
+-- 单行槽位表，记录当前工作副本绑定的服务端 library_id
 CREATE TABLE gallery_library (
   slot INTEGER NOT NULL PRIMARY KEY CHECK (slot = 1),
   id TEXT NOT NULL
 ) AS GalleryBinding;
 
+-- 离线整理主队列当前浏览下标，跟随图库解绑级联删除
 CREATE TABLE gallery_positions (
   slot INTEGER NOT NULL PRIMARY KEY REFERENCES gallery_library (slot) ON DELETE CASCADE,
   current_index INTEGER NOT NULL DEFAULT 0
 );
 
+-- 支撑主队列稳定排序 (group_id IS NULL, captured_at, id) 与游标重算
 CREATE INDEX gallery_assets_order ON gallery_assets (group_id, captured_at, id);
 CREATE INDEX gallery_tags_parent ON gallery_tags (parent_id);
 CREATE INDEX gallery_links_tag ON gallery_links (tag_id);

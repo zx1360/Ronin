@@ -1,7 +1,9 @@
+// 随笔 AI 标题与标签整理接口封装，通过 ApiClient.guard 统一映射网络错误。
 import 'package:dio/dio.dart';
 import 'package:torrid/core/services/network/api_client.dart';
 import 'package:torrid/features/essay/models/essay.dart';
 
+/// 单篇随笔的 AI 整理建议结果：推荐标题、待增标签、待移标签与理由说明。
 typedef EssaySuggestions = ({
   String title,
   List<String> labels,
@@ -9,6 +11,7 @@ typedef EssaySuggestions = ({
   String reason,
 });
 
+/// 调用 `/API/ai/essay/suggestions` 为单篇随笔生成标题与标签建议；传入 [branch] 时限定在该标签子树内细化。
 Future<EssaySuggestions> suggestEssay({
   required ApiClient api,
   required String model,
@@ -16,7 +19,7 @@ Future<EssaySuggestions> suggestEssay({
   required Map<String, String> labelPaths,
   required CancelToken cancelToken,
   String? branch,
-}) async {
+}) => ApiClient.guard(() async {
   final response = await api.postJson(
     '/API/ai/essay/suggestions',
     cancelToken: cancelToken,
@@ -40,4 +43,4 @@ Future<EssaySuggestions> suggestEssay({
     removeLabels: (json['remove_labels'] as List).cast<String>(),
     reason: json['reason'] as String,
   );
-}
+});

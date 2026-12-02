@@ -1,50 +1,45 @@
-"""无状态命令行入口：python -m comix.cli <command> [options]
+"""无状态命令行入口：python -m comix.cli [--json] <command> [options]
 
 设计要点：
-- 每次调用独立进程、独立数据库连接，无任何会话状态；
-- 进度日志一律走 stderr，--json 模式下结果 JSON 走 stdout，
-  供本地 Go HTTP 服务直接捕获解析；
-- 业务性错误（未找到/多候选）返回 JSON error 与候选列表，退出码 2；
-  意外异常退出码 1；成功退出码 0。
+- 每次调用独立进程、独立数据库连接，无会话状态；
+- 进度与告警日志一律走 stderr，stdout 始终输出单行 UTF-8 JSON；
+  `--json` 用于非交互调用（如 Go 服务）：关闭多候选交互选择，并将意外异常转为 JSON 而非打印堆栈；
+- 退出码：0 成功，2 业务错误（未找到/需选择候选，stdout 返回 JSON error 与 candidates），1 意外异常。
 
-常用命令：
+可用命令：
     init                    建表并注册站点
+    sites                   列出可用站点
     search <名称>            全站搜索候选
     add <名称> [--site 站点] [--pick N] [--no-download] [--range 1-5,8] [--latest N]
+    add-url <站点> <URL> [--no-download] [--range 1-5,8] [--latest N]
     list                    列出已登记漫画
     chapters <comic_id>     查看漫画章节状态
     download <comic_id> [--range 1-5,8] [--latest N] [--no-retry-failed]
     update-check [--comic-id ID | --all] [--download] [--latest N]
     delete <comic_id> [--keep-files]
-    sites                   列出可用站点
+    clean                   回收中断残留（running 任务与 .downloading 临时目录）
+    sync [--comic-id ID | --all] [--no-covers] [--force-covers] [--no-register]
 """
+
 from __future__ import annotations
 
 import argparse
 import json
 import sys
-from datetime import date, datetime
 
 from . import db, scheduler
 from .scheduler import CandidateChoiceRequired, NotFound
 
 
-def _json_default(obj):
-    """datetime/date 序列化为 ISO 字符串，其余交给标准 JSON。"""
-    if isinstance(obj, (datetime, date)):
-        return obj.isoformat()
-    raise TypeError(f"Object of type {type(obj).__name__} is not JSON serializable")
-
-
 def emit_ok(data: dict) -> None:
-    print(json.dumps({"ok": True, "data": data}, ensure_ascii=False, default=_json_default))
+    print(json.dumps({"ok": True, "data": data}, ensure_ascii=False))
 
 
 def emit_error(message: str, extra: dict | None = None) -> None:
     payload: dict = {"ok": False, "error": message}
     if extra:
         payload.update(extra)
-    print(json.dumps(payload, ensure_ascii=False, default=_json_default))
+    print(json.dumps(payload, ensure_ascii=False))
 
 
 def configure_utf8_stdio() -> None:
@@ -61,17 +56,17 @@ def log(msg: str) -> None:
     print(msg, file=sys.stderr, flush=True)
 
 
-def cmd_init(args) -> None:
+def cmd_init(args: argparse.Namespace) -> None:
     db.init_db()
     scheduler.ensure_sites()
     emit_ok({"message": "数据库表已创建，站点已注册", "sites": db.list_sites()})
 
 
-def cmd_sites(args) -> None:
+def cmd_sites(args: argparse.Namespace) -> None:
     emit_ok({"sites": db.list_sites()})
 
 
-def cmd_search(args) -> None:
+def cmd_search(args: argparse.Namespace) -> None:
     result = scheduler.search_all(args.name)
     emit_ok({"keyword": args.name, **result})
 
@@ -91,7 +86,7 @@ def _pick_interactively(candidates: list[dict]) -> int:
         log("输入无效，请重新输入")
 
 
-def cmd_add(args) -> None:
+def cmd_add(args: argparse.Namespace) -> None:
     pick = args.pick
     try:
         result = scheduler.add_comic(
@@ -113,7 +108,7 @@ def cmd_add(args) -> None:
     emit_ok(result)
 
 
-def cmd_add_url(args) -> None:
+def cmd_add_url(args: argparse.Namespace) -> None:
     emit_ok(scheduler.add_by_url(
         site_code=args.site,
         detail_url=args.url,
@@ -123,15 +118,15 @@ def cmd_add_url(args) -> None:
     ))
 
 
-def cmd_list(args) -> None:
+def cmd_list(args: argparse.Namespace) -> None:
     emit_ok({"comics": scheduler.list_comics()})
 
 
-def cmd_chapters(args) -> None:
+def cmd_chapters(args: argparse.Namespace) -> None:
     emit_ok(scheduler.list_chapters(args.comic_id))
 
 
-def cmd_download(args) -> None:
+def cmd_download(args: argparse.Namespace) -> None:
     emit_ok(scheduler.download_comic(
         args.comic_id,
         range_spec=args.range,
@@ -140,7 +135,7 @@ def cmd_download(args) -> None:
     ))
 
 
-def cmd_update_check(args) -> None:
+def cmd_update_check(args: argparse.Namespace) -> None:
     emit_ok(scheduler.check_updates(
         comic_id=args.comic_id,
         all_comics=args.all,
@@ -149,21 +144,20 @@ def cmd_update_check(args) -> None:
     ))
 
 
-def cmd_delete(args) -> None:
+def cmd_delete(args: argparse.Namespace) -> None:
     emit_ok(scheduler.delete_comic(args.comic_id, keep_files=args.keep_files))
 
 
-def cmd_clean(args) -> None:
+def cmd_clean(args: argparse.Namespace) -> None:
     """回收中断残留：running 任务 + *.downloading 临时目录。"""
     result = scheduler.cleanup()
     emit_ok(result)
 
 
-def cmd_sync(args) -> None:
-    """维护命令：按站点章节列表补齐/重排本地章节，并可修复封面。
+def cmd_sync(args: argparse.Namespace) -> None:
+    """按站点章节列表补齐/重排本地章节，并可选校验修复封面。
 
-    典型用途：站点改版后本地 chapter_no 与站点顺序错位、或本地缺失章节时，
-    无需重新下载即可把登记数据校正到与站点一致（已下载章节的文件不受影响）。
+    站点章节排序变化或本地漏登记时，用于校正 chapter_no 与登记记录，已下载文件不受影响。
     """
     result = scheduler.sync_comics(
         comic_id=args.comic_id,
@@ -178,9 +172,13 @@ def cmd_sync(args) -> None:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="comix",
-        description="漫画下载管理系统（无状态 CLI，JSON 输入输出）",
+        description="漫画下载管理系统（无状态 CLI，stdout 输出 JSON）",
     )
-    parser.add_argument("--json", action="store_true", help="JSON 输出模式（供 Go 服务调用）")
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="非交互模式（供 Go 服务调用：禁用候选交互并将意外异常以 JSON 输出）",
+    )
     sub = parser.add_subparsers(dest="command", required=True)
 
     p = sub.add_parser("init", help="建表并注册站点")
@@ -243,8 +241,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--comic-id", type=int, help="只处理指定漫画")
     p.add_argument("--all", action="store_true", help="处理全部非 legacy 漫画")
     p.add_argument("--no-covers", action="store_true", help="跳过封面修复")
-    p.add_argument("--force-covers", action="store_true",
-                   help="用站点解析结果覆盖已有 cover_url（修复历史缺失/错误地址）")
+    p.add_argument(
+        "--force-covers",
+        action="store_true",
+        help="用站点解析结果强制覆盖已有 cover_url",
+    )
     p.add_argument("--no-register", action="store_true", help="只重排/修复，不新增登记章节")
     p.set_defaults(func=cmd_sync)
 
@@ -274,6 +275,7 @@ def main(argv: list[str] | None = None) -> int:
             traceback.print_exc()
         return 1
     return 0
+
 
 if __name__ == "__main__":
     sys.exit(main())

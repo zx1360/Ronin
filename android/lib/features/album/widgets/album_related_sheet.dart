@@ -1,7 +1,10 @@
+// 相关媒体底部弹窗：展示同捆绑组成员及拍摄时间/画面相近候选，支持一键加入当前捆绑组。
+
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:torrid/core/modals/confirm_modal.dart';
+import 'package:torrid/core/utils/util.dart';
 import 'package:torrid/features/album/models/ai_search_models.dart';
 import 'package:torrid/features/album/providers/album_providers.dart';
 import 'package:torrid/features/album/services/ai_api_service.dart';
@@ -9,6 +12,7 @@ import 'package:torrid/features/album/widgets/review_thumbnail.dart';
 import 'package:torrid/features/gallery/models/media_asset.dart';
 import 'package:torrid/features/gallery/widgets/media_viewer_page.dart';
 
+/// 打开 [asset] 的相关媒体与捆绑候选弹窗；仅允许未归属其他组的候选被勾选加入当前组。
 Future<void> showAlbumRelatedMedia(BuildContext context, MediaAsset asset) =>
     showModalBottomSheet<void>(
       context: context,
@@ -141,7 +145,7 @@ class _RelatedMediaSheetState extends ConsumerState<_RelatedMediaSheet> {
                       ),
                     ),
                     title: Text(
-                      mediaFileName(hit.asset.filePath),
+                      fileNameOf(hit.asset.filePath),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),

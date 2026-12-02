@@ -1,4 +1,6 @@
 <script setup>
+// 已软删除媒体恢复页：分页列出带软删除标记的画廊资产，支持目录定位与批量撤销软删除。
+
 import { computed } from 'vue';
 import { useApi } from '../../api.js';
 import { useAction } from '../../composables.js';
@@ -7,7 +9,7 @@ import Card from '../../components/Card.vue';
 import Placeholder from '../../components/Placeholder.vue';
 import MediaTile from '../../components/MediaTile.vue';
 import { formatTime } from '../../utils.js';
-import { baseName, revealMedia, thumbUrl, useMediaPages } from './shared.js';
+import { mediaDisplayName, revealMedia, thumbUrl, useMediaPages } from './shared.js';
 
 const PAGE_SIZE = 60;
 
@@ -29,7 +31,7 @@ const {
     items: media.map((item) => ({
       id: item.id || '',
       filePath: item.file_path || '',
-      name: baseName(item.file_path) || String(item.id || '').slice(0, 8),
+      name: mediaDisplayName(item),
       thumb: thumbUrl(item.id),
       captured: formatTime(item.captured_at, false),
       mimeType: item.mime_type || '',
@@ -109,7 +111,7 @@ const restore = (ids) => {
             <div class="small muted mono">{{ item.mimeType || '—' }}</div>
             <div class="row" style="margin-top: 4px">
               <button class="ghost sm" :disabled="busy || loading" @click.stop="restore([item.id])">取消软删除</button>
-              <button class="ghost sm" @click.stop="revealMedia(item.filePath)">打开目录</button>
+              <button class="ghost sm" @click.stop="revealMedia(item.filePath, api)">打开目录</button>
             </div>
           </MediaTile>
         </div>

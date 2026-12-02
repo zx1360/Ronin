@@ -1,5 +1,7 @@
-// 数据层验收默认使用独立测试数据；MONARCH_DB_SRC 可指定只读源库做快照兼容性验收。
 package repository_test
+
+// 数据层验收测试，覆盖 AI 产物/任务/检索、画廊标签与媒体变更、用户数据同步与漫画查询；
+// 默认使用临时种子库，设置 MONARCH_DB_SRC 时可复制只读源库做快照兼容性验收。
 
 import (
 	"context"
@@ -594,7 +596,7 @@ func TestGalleryMediaPatch(t *testing.T) {
 	}
 }
 
-// ---------- 用户数据全量替换 ----------
+// ---------- 用户数据同步合并 ----------
 
 func TestUserDataReplace(t *testing.T) {
 	articles, err := data_repo.FetchAllEssayArticles()

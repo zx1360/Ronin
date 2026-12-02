@@ -1,11 +1,11 @@
-/// 服务端画廊总览数据模型 - 对应 GET /API/gallery/overview 响应
-library;
+// 服务端画廊总览统计模型，对应 GET /API/gallery/overview 响应。
 
 import 'package:json_annotation/json_annotation.dart';
 import 'package:torrid/core/utils/util.dart';
 
 part 'gallery_overview.g.dart';
 
+/// 服务端图库全局规模、类型分布、同步次数与按年统计快照。
 @JsonSerializable()
 class GalleryOverview {
   @JsonKey(name: 'total_media')
@@ -54,16 +54,14 @@ class GalleryOverview {
   factory GalleryOverview.fromJson(Map<String, dynamic> json) =>
       _$GalleryOverviewFromJson(json);
 
-  /// 格式化总大小
   String get formattedSize => formatFileSize(totalSize);
 
-  /// 图片占比百分比
   String get imagePercent => '${(imageRatio * 100).toStringAsFixed(1)}%';
 
-  /// 视频占比百分比
   String get videoPercent => '${(videoRatio * 100).toStringAsFixed(1)}%';
 }
 
+/// 服务端媒体批次同步次数分布。
 @JsonSerializable()
 class SyncStatsData {
   @JsonKey(name: 'min_sync_count')
@@ -83,6 +81,7 @@ class SyncStatsData {
       _$SyncStatsDataFromJson(json);
 }
 
+/// 按拍摄年份聚合的媒体数量项。
 @JsonSerializable()
 class YearStatItem {
   final int year;

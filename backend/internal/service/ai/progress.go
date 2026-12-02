@@ -1,5 +1,7 @@
 package ai
 
+// 轻量运行进度轮询快照、对话模型元信息查询及诊断缓存刷新。
+
 import (
 	"context"
 
@@ -23,6 +25,7 @@ type Progress struct {
 	Ollama       OllamaProcessState       `json:"ollama"`
 }
 
+// Progress 返回面向高频轮询的轻量运行进度，仅读取队列统计与进程内存状态。
 func (e *Engine) Progress(ctx context.Context) *Progress {
 	cfg := e.Config()
 	state := &Progress{
@@ -46,6 +49,7 @@ func (e *Engine) Progress(ctx context.Context) *Progress {
 	return state
 }
 
+// ChatInfo 描述对话页所需的默认模型、活跃模型、候选列表与上下文配置。
 type ChatInfo struct {
 	Model            string              `json:"model"`
 	ActiveModel      string              `json:"active_model"`
@@ -55,6 +59,7 @@ type ChatInfo struct {
 	Ready            bool                `json:"ready"`
 }
 
+// ChatInfo 汇总当前对话可用模型候选、显存活跃模型与 Ollama 就绪状态。
 func (e *Engine) ChatInfo(ctx context.Context) ChatInfo {
 	cfg := e.Config()
 	info := ChatInfo{Model: e.VLMModel(), ActiveModel: e.ActiveModel(), NumCtx: cfg.OllamaVLMCTX,
@@ -66,6 +71,7 @@ func (e *Engine) ChatInfo(ctx context.Context) ChatInfo {
 	return info
 }
 
+// RefreshDiagnostics 清空 Ollama 模型列表缓存与 Python 侧车依赖探测缓存，供手动重新检测。
 func (e *Engine) RefreshDiagnostics() {
 	e.ollama.RefreshModels()
 	e.probe.clear()

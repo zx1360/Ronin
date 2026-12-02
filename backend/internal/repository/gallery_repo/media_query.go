@@ -1,4 +1,7 @@
+// Package gallery_repo 提供画廊媒体资产、标签树、标注变更及主库标识的数据访问。
 package gallery_repo
+
+// 本文件负责媒体资产的多维查询、/batch 筛选排序条件构造、存储统计与画廊总览聚合。
 
 import (
 	"context"
@@ -43,6 +46,7 @@ var mediaSortFields = map[string]bool{
 	"file_path":   true,
 }
 
+// IsValidSortField 判断排序字段是否位于媒体查询允许的白名单内。
 func IsValidSortField(field string) bool { return mediaSortFields[field] }
 
 func scanMediaAssets(rows *sql.Rows) ([]model.MediaAsset, error) {
@@ -86,6 +90,7 @@ type StorageStats struct {
 	DBError      string
 }
 
+// GetStorageStats 从 media_assets 聚合未删除与已软删除媒体的文件数与总字节数；异常时写入 DBError。
 func GetStorageStats(ctx context.Context) StorageStats {
 	var stats StorageStats
 	pool := db.Read()
@@ -107,7 +112,7 @@ func GetStorageStats(ctx context.Context) StorageStats {
 	return stats
 }
 
-// buildBatchWhereClause 构建 /batch 的 WHERE 条件；日期改用定宽文本区间以命中 captured_at 索引。
+// buildBatchWhereClause 构建 /batch 的 WHERE 条件；日期使用定宽文本区间以命中 captured_at 索引。
 func buildBatchWhereClause(params model.BatchQueryParams) (string, []any) {
 	conditions := []string{"is_deleted = 0"}
 	args := []any{}
@@ -163,6 +168,7 @@ func buildBatchOrderClause(params model.BatchQueryParams) string {
 	return strings.Join(append(keys, "id ASC"), ", ")
 }
 
+// FetchMediaAssetsWithParams 按 /batch 条件分页查询未删除媒体资产，供客户端批量整理与同步使用。
 func FetchMediaAssetsWithParams(params model.BatchQueryParams) ([]model.MediaAsset, error) {
 	ctx, cancel := db.GetDefaultCtx()
 	defer cancel()
@@ -180,6 +186,7 @@ func FetchMediaAssetsWithParams(params model.BatchQueryParams) ([]model.MediaAss
 	return scanMediaAssets(rows)
 }
 
+// FetchGalleryOverview 聚合画廊总览统计（媒体计数与类型占比、同步次数分布、标签计数与按年分布）。
 func FetchGalleryOverview() (*model.GalleryOverview, error) {
 	ctx, cancel := db.GetDefaultCtx()
 	defer cancel()
@@ -247,6 +254,7 @@ func FetchGalleryOverview() (*model.GalleryOverview, error) {
 	return overview, nil
 }
 
+// FetchMediaAssetByID 按 ID 查询单条媒体资产；未找到时返回 (nil, nil)。
 func FetchMediaAssetByID(id uuid.UUID) (*model.MediaAsset, error) {
 	assets, err := FetchMediaAssetsByIDs(context.Background(), []uuid.UUID{id})
 	if err != nil || len(assets) == 0 {
@@ -255,6 +263,7 @@ func FetchMediaAssetByID(id uuid.UUID) (*model.MediaAsset, error) {
 	return &assets[0], nil
 }
 
+// FetchMediaAssetsByIDs 批量按 ID 读取媒体资产，按 captured_at 升序返回。
 func FetchMediaAssetsByIDs(ctx context.Context, ids []uuid.UUID) ([]model.MediaAsset, error) {
 	if len(ids) == 0 {
 		return []model.MediaAsset{}, nil
@@ -285,6 +294,7 @@ func buildMediaOrderClause(params model.MediaQueryParams) string {
 	return fmt.Sprintf("%s %s, m.id ASC", field, order)
 }
 
+// FetchMediaAssetsByQuery 按多维条件分页查询媒体资产，同时返回当前页媒体的标签关联与命中总数。
 func FetchMediaAssetsByQuery(ctx context.Context, params model.MediaQueryParams) ([]model.MediaAsset, []model.MediaTagLink, int, error) {
 	conditions := []string{}
 	args := []any{}

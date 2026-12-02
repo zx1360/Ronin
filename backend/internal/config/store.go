@@ -1,7 +1,10 @@
 package config
 
+// 管理 AI 运行时可调参数的持久化存储（ai_config.json），并提供同包共享的原子 JSON 落盘与范围校验。
+
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -22,6 +25,7 @@ type RuntimeConfig struct {
 	VLMModel           *string   `json:"vlm_model,omitempty"`         // 标注/对话选定的模型；空 = 尚未选定
 }
 
+// ConfigStore 并发安全地读写 ai_config.json 中的 AI 运行时可调配置。
 type ConfigStore struct {
 	path     string
 	defaults AiConfig
@@ -56,7 +60,7 @@ func (s *ConfigStore) Load() error {
 
 	raw, err := os.ReadFile(s.path)
 	if err != nil {
-		if !os.IsNotExist(err) {
+		if !errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("读取 AI 配置文件失败: %w", err)
 		}
 		return s.saveLocked()
@@ -138,6 +142,7 @@ func saveJSON(path, label string, value any) error {
 	return nil
 }
 
+// Path 返回底层配置文件路径。
 func (s *ConfigStore) Path() string { return s.path }
 
 func defaultRuntime(cfg AiConfig) RuntimeConfig {

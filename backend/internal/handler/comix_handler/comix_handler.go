@@ -1,3 +1,5 @@
+// Package comix_handler 提供 comix 爬虫配置展示、站库查询与同步/异步任务触发的 HTTP 处理器；
+// 响应统一采用 {"ok": bool, "data"/"error"} 包络。
 package comix_handler
 
 import (
@@ -17,6 +19,7 @@ import (
 
 const syncTimeout = 90 * time.Second
 
+// DownloadRequest 增量下载指定漫画的请求体；Range 与 Latest 互斥。
 type DownloadRequest struct {
 	ComicID       int    `json:"comic_id"`
 	Range         string `json:"range,omitempty"`
@@ -24,6 +27,7 @@ type DownloadRequest struct {
 	NoRetryFailed bool   `json:"no_retry_failed,omitempty"`
 }
 
+// UpdateCheckRequest 连载追更检查请求体；ComicID 与 All 必须二选一。
 type UpdateCheckRequest struct {
 	ComicID  *int `json:"comic_id,omitempty" binding:"omitempty,gt=0"`
 	All      bool `json:"all,omitempty"`
@@ -31,12 +35,13 @@ type UpdateCheckRequest struct {
 	Latest   *int `json:"latest,omitempty" binding:"omitempty,gt=0"`
 }
 
+// DeleteRequest 删除漫画请求体；KeepFiles 为 true 时仅删除数据库记录而保留本地图片文件。
 type DeleteRequest struct {
 	ComicID   int  `json:"comic_id"`
 	KeepFiles bool `json:"keep_files,omitempty"`
 }
 
-// GetConfig 返回 comix 集成配置（只读展示用）。
+// GetConfig 返回 comix 集成配置与可用性诊断（只读展示用）。
 func GetConfig(c *gin.Context) {
 	available, message := comix.Available()
 	c.JSON(http.StatusOK, gin.H{
@@ -51,6 +56,7 @@ func GetConfig(c *gin.Context) {
 	})
 }
 
+// Init 同步执行 comix init 初始化站点配置与库元数据（限时 90 秒）。
 func Init(c *gin.Context) {
 	runSync(c, "init")
 }
@@ -75,7 +81,7 @@ func List(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"ok": true, "data": gin.H{"comics": comics}})
 }
 
-// Chapters 查看指定漫画的章节状态（直查库，精简列）。
+// Chapters 查看指定漫画的章节状态（直查库）；漫画不存在时按 comix 契约返回 200 与 ok=false。
 func Chapters(c *gin.Context) {
 	comicID, err := strconv.Atoi(c.Param("comic-id"))
 	if err != nil || comicID <= 0 {
@@ -97,7 +103,7 @@ func Chapters(c *gin.Context) {
 	})
 }
 
-// Delete 删除漫画（DB 级联 + 文件删除，可 keep-files）。
+// Delete 删除漫画（数据库级联删除，可选 keep_files 保留本地文件）；漫画不存在时返回 200 与 ok=false。
 func Delete(c *gin.Context) {
 	var req DeleteRequest
 	if err := c.ShouldBindJSON(&req); err != nil || req.ComicID <= 0 {

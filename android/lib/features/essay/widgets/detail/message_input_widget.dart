@@ -1,8 +1,10 @@
+// 随笔详情页底部追加留言输入框组件，带防重复提交状态保护。
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:torrid/core/modals/snack_bar.dart';
 import 'package:torrid/features/essay/providers/essay_data_provider.dart';
 
+/// 向指定 [essayId] 追加新留言的输入区域；提交中锁定只读以防重复写入。
 class MessageInputWidget extends ConsumerStatefulWidget {
   final String essayId;
   const MessageInputWidget({super.key, required this.essayId});

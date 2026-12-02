@@ -1,7 +1,6 @@
-// Package comix_repo 提供 comix 爬虫管理所需的直查库访问（毫秒级）。
+// Package comix_repo 提供 comix 爬虫管理所需的直查库访问与漫画删除。
 //
-// 职责边界：Go 端负责**所有查询 + 删除**（桌面端数据直查库），
-// 数据模型与 comix CLI 的 JSON 输出保持一致，客户端（桌面端）无需感知数据来源变化。
+// 职责边界：Go 端负责查询与删除，数据模型与 comix CLI 的 JSON 输出保持一致。
 package comix_repo
 
 import (
@@ -117,6 +116,7 @@ func supportedSiteNames(sites []Site) string {
 	return strings.Join(names, " / ")
 }
 
+// ListSites 按 ID 升序列出已登记的 comix 站点配置。
 func ListSites() ([]Site, error) {
 	return db.WithRead(func(ctx context.Context, conn *sql.DB) ([]Site, error) {
 		rows, err := conn.QueryContext(ctx, `
@@ -253,7 +253,7 @@ type DeletedComic struct {
 // DeleteComic 删除漫画（DB 级联 + 可选文件删除）。
 //
 // 安全顺序：① 解析存储路径 → ② 将目录改名（原子、可回滚）→ ③ 删除 DB 记录
-// （外键级联清理章节/图片/任务/别名）→ ④ DB 失败则改名回滚并返回错误 →
+// （外键级联清理章节/图片/任务）→ ④ DB 失败则改名回滚并返回错误 →
 // ⑤ 成功后移除改名目录（尽力而为，失败时报告残留路径）。
 // keepFiles=true 时只删 DB 记录，文件原样保留（便于可回退验收）。
 func DeleteComic(comicID int, keepFiles bool) (*DeletedComic, error) {
@@ -261,62 +261,64 @@ func DeleteComic(comicID int, keepFiles bool) (*DeletedComic, error) {
 		return nil, errors.New("漫画任务正在运行，请稍后重试")
 	}
 	defer comix.MutationMu.Unlock()
-	return db.WithRead(func(ctx context.Context, conn *sql.DB) (*DeletedComic, error) {
-		var title, relDir string
-		err := conn.QueryRowContext(ctx,
-			`SELECT title, rel_dir FROM comics WHERE id = ?`, comicID,
-		).Scan(&title, &relDir)
+
+	ctx, cancel := db.GetDefaultCtx()
+	defer cancel()
+
+	var title, relDir string
+	err := db.Read().QueryRowContext(ctx,
+		`SELECT title, rel_dir FROM comics WHERE id = ?`, comicID,
+	).Scan(&title, &relDir)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, fmt.Errorf("%w: %d", ErrComicNotFound, comicID)
+		}
+		return nil, fmt.Errorf("查询漫画失败: %w", err)
+	}
+
+	result := &DeletedComic{ComicID: comicID, Title: title}
+
+	// 先改名目录，保证后续 DB 删除失败时可原子回滚（keepFiles=true 时跳过）
+	renamed := ""
+	absDir := ""
+	if !keepFiles && relDir != "" {
+		absDir, err = comix.StoragePath(relDir)
 		if err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
-				return nil, fmt.Errorf("%w: %d", ErrComicNotFound, comicID)
-			}
-			return nil, fmt.Errorf("查询漫画失败: %w", err)
-		}
-
-		result := &DeletedComic{ComicID: comicID, Title: title}
-
-		// ① 文件目录改名（先于 DB 删除，保证可回滚；keep_files 跳过）
-		renamed := ""
-		absDir := ""
-		if !keepFiles && relDir != "" {
-			absDir, err = comix.StoragePath(relDir)
-			if err != nil {
-				return nil, err
-			}
-			fi, statErr := os.Lstat(absDir)
-			switch {
-			case errors.Is(statErr, os.ErrNotExist):
-			case statErr != nil:
-				return nil, fmt.Errorf("读取漫画目录失败: %w", statErr)
-			case !fi.IsDir():
-				return nil, fmt.Errorf("漫画目录无效: %s", absDir)
-			default:
-				renamed = absDir + ".deleting_" + strconv.FormatInt(time.Now().Unix(), 10)
-				if renameErr := os.Rename(absDir, renamed); renameErr != nil {
-					return nil, fmt.Errorf("重命名漫画目录失败: %w", renameErr)
-				}
-			}
-			result.FilesRemoved = true // 目录不存在时视为已清理
-		}
-
-		// ② 删除 DB 记录（外键级联）
-		if _, err := db.Exec(ctx, `DELETE FROM comics WHERE id = ?`, comicID); err != nil {
-			err = fmt.Errorf("删除漫画记录失败: %w", err)
-			if renamed != "" {
-				if restoreErr := os.Rename(renamed, absDir); restoreErr != nil {
-					err = errors.Join(err, fmt.Errorf("恢复漫画目录失败，文件保留在 %s: %w", renamed, restoreErr))
-				}
-			}
 			return nil, err
 		}
-
-		// ③ 移除改名目录（尽力而为）
-		if renamed != "" {
-			if removeErr := comix.RemoveDirSafely(renamed); removeErr != nil {
-				result.FilesRemoved = false
-				result.LeftoverPath = renamed
+		fi, statErr := os.Lstat(absDir)
+		switch {
+		case errors.Is(statErr, os.ErrNotExist):
+		case statErr != nil:
+			return nil, fmt.Errorf("读取漫画目录失败: %w", statErr)
+		case !fi.IsDir():
+			return nil, fmt.Errorf("漫画目录无效: %s", absDir)
+		default:
+			renamed = absDir + ".deleting_" + strconv.FormatInt(time.Now().Unix(), 10)
+			if renameErr := os.Rename(absDir, renamed); renameErr != nil {
+				return nil, fmt.Errorf("重命名漫画目录失败: %w", renameErr)
 			}
 		}
-		return result, nil
-	})
+		result.FilesRemoved = true // 目录不存在时视为已清理
+	}
+
+	// 删除 DB 记录（外键级联清理章节/图片/任务）；失败则还原已改名目录
+	if _, err := db.Exec(ctx, `DELETE FROM comics WHERE id = ?`, comicID); err != nil {
+		err = fmt.Errorf("删除漫画记录失败: %w", err)
+		if renamed != "" {
+			if restoreErr := os.Rename(renamed, absDir); restoreErr != nil {
+				err = errors.Join(err, fmt.Errorf("恢复漫画目录失败，文件保留在 %s: %w", renamed, restoreErr))
+			}
+		}
+		return nil, err
+	}
+
+	// DB 已提交，尽力移除改名目录；残留路径通过 LeftoverPath 上报
+	if renamed != "" {
+		if removeErr := comix.RemoveDirSafely(renamed); removeErr != nil {
+			result.FilesRemoved = false
+			result.LeftoverPath = renamed
+		}
+	}
+	return result, nil
 }

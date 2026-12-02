@@ -1,3 +1,5 @@
+// 近期回顾状态编排：管理服务端权威预设的本地镜像同步、历史流订阅与回顾 NDJSON 流式生成。
+
 import 'dart:async';
 
 import 'package:dio/dio.dart';
@@ -7,6 +9,7 @@ import 'package:torrid/core/services/network/api_client.dart';
 import 'package:torrid/features/chat/services/chat_store.dart';
 import 'package:torrid/features/chat/models/review_models.dart';
 import 'package:torrid/features/chat/providers/chat_providers.dart';
+import 'package:torrid/features/chat/services/chat_api_service.dart';
 import 'package:torrid/features/chat/services/review_api_service.dart';
 import 'package:torrid/features/essay/providers/essay_data_provider.dart';
 
@@ -91,11 +94,12 @@ class ReviewPresetsController extends _$ReviewPresetsController {
       [...items]..sort((a, b) => a.name.compareTo(b.name));
 }
 
+/// 监听本地保存的近期回顾历史列表（按生成时间倒序）。
 final reviewHistoryProvider = StreamProvider.autoDispose<List<ReviewRecord>>(
   (ref) => ref.watch(chatStoreProvider).watchHistory(),
 );
 
-/// 一次生成过程中的草稿状态（历史上限之外的内容不落库，只在本状态里）。
+/// 当前视图中的回顾草稿与展示状态（流式过程增量更新于此，完成后写入本地历史）。
 class ReviewDraftState {
   final String content;
 
@@ -137,7 +141,10 @@ class ReviewDraftState {
   }
 }
 
-/// 回顾生成控制器。
+/// 回顾生成控制器：拉取隐藏随笔排除清单、订阅回顾 NDJSON 流并在成功时落库历史。
+///
+/// 并发约束：通过 `identical(_cancelToken, cancelToken)` 防止被手动停止或切换历史后的旧流回写状态；
+/// 中断（`aborted`）、取消或空正文不写入历史表。
 @Riverpod(keepAlive: true)
 class ReviewDraftController extends _$ReviewDraftController {
   CancelToken? _cancelToken;
@@ -148,7 +155,7 @@ class ReviewDraftController extends _$ReviewDraftController {
     return const ReviewDraftState();
   }
 
-  /// 生成一次回顾；内容随流式增量更新，成功后才写入本地历史。
+  /// 生成一次回顾；自动排除隐藏标签子树下的随笔，成功后写入本地历史。
   Future<void> generate({
     required ReviewPreset preset,
     required ReviewScope scope,
@@ -158,7 +165,6 @@ class ReviewDraftController extends _$ReviewDraftController {
 
     final options = ref.read(chatOptionsControllerProvider);
     final today = DateTime.now();
-    final span = scope.resolve(today);
     final cancelToken = CancelToken();
     _cancelToken = cancelToken;
 
@@ -220,7 +226,7 @@ class ReviewDraftController extends _$ReviewDraftController {
           .addReview(
             ReviewRecord.create(
               presetName: preset.name,
-              span: '${span.from} ~ ${span.to}',
+              span: scope.describe(today),
               content: content,
               stats: stats,
             ),

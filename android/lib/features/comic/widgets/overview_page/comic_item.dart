@@ -1,8 +1,11 @@
+// 漫画总览网格卡片：展示封面、标题与章节数。
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:torrid/features/comic/models/comic_info.dart';
-import 'package:torrid/core/widgets/image_widget/common_image_widget.dart';
+import 'package:torrid/features/comic/widgets/comic_cover_image.dart';
 
+/// 单个漫画网格条目。
 class ComicItem extends ConsumerWidget {
   final ComicInfo comicInfo;
   final bool isLocal;
@@ -11,26 +14,28 @@ class ComicItem extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // 漫画封面
-          Expanded(child: CommonImageWidget(imageUrl: comicInfo.coverImage, isLocal: isLocal)),
-          const SizedBox(height: 5),
-          // 漫画标题（自动换行）
-          Text(
-            comicInfo.comicName,
-            style: const TextStyle(fontSize: 12),
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.center,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(
+          child: ComicCoverImage(
+            imageUrl: comicInfo.coverImage,
+            isLocal: isLocal,
           ),
-          // 章节数
-          Text(
-            '${comicInfo.chapterCount} 章',
-            style: const TextStyle(fontSize: 10, color: Colors.grey),
-            textAlign: TextAlign.center,
-          ),
-        ],
-      );
+        ),
+        const SizedBox(height: 5),
+        Text(
+          comicInfo.comicName,
+          style: const TextStyle(fontSize: 12),
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          textAlign: TextAlign.center,
+        ),
+        Text(
+          '${comicInfo.chapterCount} 章',
+          style: const TextStyle(fontSize: 10, color: Colors.grey),
+          textAlign: TextAlign.center,
+        ),
+      ],
+    );
   }
 }

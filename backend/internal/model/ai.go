@@ -1,5 +1,7 @@
 package model
 
+// AI 能力标识、任务队列、人脸人物、检索命中与近重复分组模型。
+
 import (
 	"github.com/google/uuid"
 )
@@ -80,7 +82,7 @@ type AiCapabilityStat struct {
 	Total      int    `json:"total"`
 }
 
-// AiPersonCount 人物分组条目。
+// AiPerson 人物分组条目。
 type AiPerson struct {
 	ID          uuid.UUID `json:"id"`
 	Name        *string   `json:"name"`

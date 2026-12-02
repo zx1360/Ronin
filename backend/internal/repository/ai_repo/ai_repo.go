@@ -13,7 +13,9 @@ import (
 )
 
 var (
+	// ErrSchemaMissing 表示 AI 侧数据表尚未初始化。
 	ErrSchemaMissing = errors.New("AI 数据表未初始化，请确认已执行 references/db/sqlite.sql")
+	// ErrPersonMissing 表示目标人物分组不存在。
 	ErrPersonMissing = errors.New("人物不存在")
 )
 
@@ -62,7 +64,7 @@ func ensureSchema(ctx context.Context) error {
 	return nil
 }
 
-// DecodeFloat32 把小端 BLOB 还原为 float32 切片。
+// DecodeFloat32 把小端 BLOB 还原为 float32 切片；字节长度非 4 的倍数时返回 nil。
 func DecodeFloat32(raw []byte) []float32 {
 	if len(raw)%4 != 0 {
 		return nil

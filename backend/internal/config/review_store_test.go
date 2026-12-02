@@ -1,5 +1,7 @@
 package config
 
+// 验证回顾预设存储的默认种子落盘、整体替换、非法输入拒绝与损坏文件报错行为。
+
 import (
 	"os"
 	"path/filepath"

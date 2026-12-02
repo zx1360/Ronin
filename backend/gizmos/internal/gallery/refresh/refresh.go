@@ -17,6 +17,7 @@ import (
 	"monarch/internal/galleryfs"
 )
 
+// Config 定义派生图刷新任务的目录布局、并发度与可选的重绘尺寸。
 type Config struct {
 	MediaDir      string
 	ThumbsDir     string
@@ -27,6 +28,7 @@ type Config struct {
 	ResizeThumb   int
 }
 
+// Stats 汇总一次派生图刷新的总记录数、缺失原件数、重建数与失败数。
 type Stats struct {
 	TotalRecords   int64
 	MissingSources int64
@@ -47,12 +49,14 @@ type regenerateRequest struct {
 	needPreview bool
 }
 
+// Refresher 并发扫描未删除媒体资产，补齐缺失的派生图或按指定尺寸全量重绘。
 type Refresher struct {
 	config     Config
 	sizePlan   sizePlan
 	repository *repository.Repository
 }
 
+// NewRefresher 校验目录与尺寸参数并构造刷新执行器。
 func NewRefresher(cfg Config) (*Refresher, error) {
 	if cfg.Concurrency <= 0 {
 		cfg.Concurrency = 4
@@ -73,6 +77,7 @@ func NewRefresher(cfg Config) (*Refresher, error) {
 	}, nil
 }
 
+// Run 遍历全部未删除媒体并并发修复或重绘派生图，成功后同步回写数据库中的派生图路径。
 func (r *Refresher) Run(ctx context.Context) (*Stats, error) {
 	assets, err := r.repository.GetActiveAssets(ctx)
 	if err != nil {
@@ -181,7 +186,7 @@ func (r *Refresher) regenerateAsset(ctx context.Context, asset *model.MediaAsset
 		NeedPreview: req.needPreview,
 		ThumbSize:   r.sizePlan.thumbSize,
 		PreviewSize: r.sizePlan.previewSize,
-	}, model.IsVideo(ext), isGIF)
+	}, galleryfs.IsVideoExt(ext), isGIF)
 	if err != nil {
 		return err
 	}

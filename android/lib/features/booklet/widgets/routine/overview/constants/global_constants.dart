@@ -1,35 +1,48 @@
-// 全局常量
+// Booklet 打卡概览、日历与新建样式弹窗共用的配色、字样及日期格式常量。
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:torrid/app/theme/theme_book.dart';
 
-const int maxTaskCount = 5; // 任务数量上限
-const double dropdownMaxHeight = 200; // 下拉框最大高度
+/// 单个打卡样式允许配置的最大任务数（与存储层 `BookletStore.createStyle` 校验保持一致）。
+const int maxTaskCount = 5;
+
+/// 样式选择下拉框的最大展开高度。
+const double dropdownMaxHeight = 200;
+
+/// 打卡日历按完成状态索引（0..5）对应的单元格底色：
+/// 0=无记录，1=全完成，2..5=未完成 1..4 项及以上（单任务筛选时未完成映射为 5）。
 const List<Color> checkInColors = [
-  Color(0xFFE8E2D3), // 1.无记录
-  Color(0xFFA3D9A5), // 2.全完成
-  Color(0xFFC4E17F), // 3. 差1个（浅黄绿色，接近完成，轻微提醒）
-  Color(0xFFFFE066), // 4. 差2个（浅黄色，中等差距，普通提醒）
-  Color(0xFFFFAB91), // 5. 差3个（浅橙色，较大差距，强烈提醒）
-  Color(0xFFEF5350), // 6. 差4个（红色，差距极大，紧急警示）
+  AppTheme.primaryContainer,
+  AppTheme.secondary,
+  Color(0xFFC4E17F),
+  Color(0xFFFFE066),
+  Color(0xFFFFAB91),
+  Color(0xFFEF5350),
 ];
-const Color messageMarkerColor = Color(0xFF8B5A2B); // 留言标记色
 
-// 字体样式（全局统一）
+/// 日历单元格右上角的打卡留言圆点颜色。
+const Color messageMarkerColor = AppTheme.primary;
+
+/// 概览卡片、日历格与表单边框使用的暖米色（与 `AppTheme.outline` 略有色差，保留原值）。
+const Color noteBorderColor = Color(0xFFD4C8B8);
+
+/// 概览辅助说明与日历星期表头使用的柔和棕色。
+const Color noteMutedColor = Color(0xFF8B7355);
+
 final TextStyle noteText = TextStyle(
-  color: const Color(0xFF3A2E2F),
+  color: AppTheme.onSurface,
   fontSize: 14,
 );
 final TextStyle noteTitle = TextStyle(
-  color: const Color(0xFF8B5A2B),
+  color: AppTheme.primary,
   fontSize: 16,
   fontWeight: FontWeight.bold,
 );
 final TextStyle noteSmall = TextStyle(
-  color: const Color(0xFF8B7355),
+  color: noteMutedColor,
   fontSize: 12,
 );
 
-// 日期格式化器
 final DateFormat fullDateFormatter = DateFormat('yyyy年MM月dd日 EEEE');
 final DateFormat dateFormatter = DateFormat('yyyy年MM月dd日');
 final DateFormat monthFormatter = DateFormat('yyyy年MM月');

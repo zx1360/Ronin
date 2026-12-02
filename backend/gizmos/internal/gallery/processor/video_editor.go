@@ -1,5 +1,7 @@
 package processor
 
+// 基于 ffmpeg 的视频区间帧级剪辑与音画时间戳归零重编码实现。
+
 import (
 	"context"
 	"encoding/json"
@@ -10,6 +12,7 @@ import (
 	"strings"
 )
 
+// VideoEditParams 描述待执行的视频区间剪辑参数；未提供秒数时回退按帧号与 FPS 换算。
 type VideoEditParams struct {
 	Type string `json:"type"`
 
@@ -62,7 +65,6 @@ func ApplyVideoEdit(ctx context.Context, srcPath, dstPath string, editParamsJSON
 		return ErrNoOp
 	}
 
-	// 检查 ffmpeg 可用性
 	ffmpegPath := "ffmpeg"
 	if _, err := exec.LookPath(ffmpegPath); err != nil {
 		return fmt.Errorf("ffmpeg 不可用: %w", err)
@@ -78,8 +80,8 @@ func ApplyVideoEdit(ctx context.Context, srcPath, dstPath string, editParamsJSON
 		args = append(args, "-t", fmt.Sprintf("%.3f", endSec-startSec))
 	}
 	args = append(args,
-		"-map", "0:v:0", // 视频流
-		"-map", "0:a?", // 音频流（可选，无音轨的视频也能处理）
+		"-map", "0:v:0", // 仅取首条视频轨，忽略附带封面图等额外流
+		"-map", "0:a?", // 音频流可选，确保无音轨视频不报错
 		// 时间戳归零：两轨强制从 0 开始，避免开头黑屏有声音
 		"-vf", "setpts=PTS-STARTPTS",
 		"-af", "aresample=async=1:first_pts=0",

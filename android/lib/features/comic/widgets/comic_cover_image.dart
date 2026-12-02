@@ -1,13 +1,17 @@
+// 漫画封面展示组件：按本地缓存或服务端 `/static/` 路径加载，缺图或失败时展示书本占位图。
+
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:torrid/providers/api_client/api_client_provider.dart';
 
-class CommonImageWidget extends ConsumerWidget {
+/// 漫画封面图（支持本地文件路径与 Monarch 静态目录远程加载）。
+class ComicCoverImage extends ConsumerWidget {
   final String imageUrl;
   final bool isLocal;
-  const CommonImageWidget({
+
+  const ComicCoverImage({
     super.key,
     required this.imageUrl,
     required this.isLocal,
@@ -26,8 +30,11 @@ class CommonImageWidget extends ConsumerWidget {
       );
     } else {
       final apiClient = ref.watch(apiClientManagerProvider);
+      final normalized = imageUrl.startsWith('/')
+          ? imageUrl.substring(1)
+          : imageUrl;
       cover = Image.network(
-        '${apiClient.baseUrl}/static/$imageUrl',
+        '${apiClient.baseUrl}/static/$normalized',
         headers: apiClient.headers,
         fit: BoxFit.cover,
         errorBuilder: (_, _, _) => _placeholder(),

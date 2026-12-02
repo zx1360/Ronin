@@ -1,5 +1,8 @@
+// 漫画离线下载任务模型与状态枚举，支持持久化到 Drift `comic_downloads` 表。
+
 import 'package:torrid/core/utils/util.dart';
 
+/// 漫画下载任务生命周期状态；[name] 直接作为持久化 JSON 的状态字段值。
 enum ComicDownloadTaskStatus {
   queued('排队中'),
   running('下载中'),
@@ -14,6 +17,7 @@ enum ComicDownloadTaskStatus {
   final String label;
 }
 
+/// 单个漫画的离线下载任务快照（按 `comicId` 唯一持久化，记录章节/图片进度与重试窗口）。
 class ComicDownloadTask {
   final String taskId;
   final String comicId;
@@ -75,12 +79,14 @@ class ComicDownloadTask {
     );
   }
 
+  /// 是否已处于终态（已完成、失败或已取消），终态任务允许从列表移除且不阻止重新入队。
   bool get isTerminal {
     return status == ComicDownloadTaskStatus.completed ||
         status == ComicDownloadTaskStatus.failed ||
         status == ComicDownloadTaskStatus.canceled;
   }
 
+  /// 是否支持手动恢复或立即重试。
   bool get canResume {
     return status == ComicDownloadTaskStatus.paused ||
         status == ComicDownloadTaskStatus.failed ||
@@ -89,6 +95,7 @@ class ComicDownloadTask {
 
   double get progress => progressFraction(downloadedImages, totalImages);
 
+  /// 生成更新后的副本；清空可空字段需显式传 [clearErrorMessage] / [clearNextRetryAtMs]。
   ComicDownloadTask copyWith({
     String? taskId,
     String? comicId,

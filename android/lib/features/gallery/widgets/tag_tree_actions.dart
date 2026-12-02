@@ -1,3 +1,5 @@
+// 标签树增删改与星标切换的交互封装（Gallery 离线队列模式与 Album 在线直写模式共用）。
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:torrid/core/modals/confirm_modal.dart';
@@ -6,9 +8,7 @@ import 'package:torrid/core/modals/text_input_dialog.dart';
 import 'package:torrid/features/gallery/models/tag.dart';
 import 'package:torrid/features/gallery/providers/gallery_providers.dart';
 
-/// 标签树常用操作（Gallery 标签管理与 Album 标签抽屉共用）。
-///
-/// [localFirst] 为 true 时走离线队列（Gallery）；false 时直达服务端（Album）。
+/// 弹窗创建根标签或子标签；[localFirst] 为 true 时写入离线队列（Gallery），false 时直达服务端（Album）。
 Future<bool> promptCreateTag(
   BuildContext context,
   WidgetRef ref, {
@@ -33,6 +33,7 @@ Future<bool> promptCreateTag(
   }
 }
 
+/// 弹窗重命名标签；输入未变化或为空时直接忽略。
 Future<void> promptRenameTag(
   BuildContext context,
   WidgetRef ref,
@@ -57,6 +58,7 @@ Future<void> promptRenameTag(
   }
 }
 
+/// 二次确认后级联删除标签及其子树，返回是否执行成功。
 Future<bool> confirmDeleteTag(
   BuildContext context,
   WidgetRef ref,
@@ -82,6 +84,7 @@ Future<bool> confirmDeleteTag(
   }
 }
 
+/// 切换标签的快捷星标状态，失败时弹出提示。
 Future<void> toggleFavoriteTag(
   BuildContext context,
   WidgetRef ref,
@@ -98,6 +101,7 @@ Future<void> toggleFavoriteTag(
   }
 }
 
+/// 将标签移动到 [newParentId]（null 表示根级），返回是否成功。
 Future<bool> moveTagWithToast(
   BuildContext context,
   WidgetRef ref,

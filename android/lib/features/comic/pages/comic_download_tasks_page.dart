@@ -1,9 +1,12 @@
+// 漫画离线下载任务管理页：展示实时任务进度并提供暂停、恢复、取消（可选删档）及清理入口。
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:torrid/features/comic/models/comic_download_task.dart';
 import 'package:torrid/features/comic/providers/download_task_provider.dart';
 
+/// 漫画下载任务队列视图，订阅 [comicDownloadTasksProvider] 实时刷新各任务状态与进度。
 class ComicDownloadTasksPage extends ConsumerWidget {
   const ComicDownloadTasksPage({super.key});
 

@@ -1,3 +1,4 @@
+// 随笔详情页：实时订阅单篇随笔并组合正文展示、追加留言输入与标签编辑抽屉。
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -7,6 +8,7 @@ import 'package:torrid/features/essay/widgets/detail/essay_content_widget.dart';
 import 'package:torrid/features/essay/widgets/detail/message_input_widget.dart';
 import 'package:torrid/features/essay/widgets/modify/retag_widget.dart';
 
+/// 按 [essayId] 订阅并展示随笔详情与留言交互。
 class EssayDetailPage extends ConsumerWidget {
   final String essayId;
   const EssayDetailPage({super.key, required this.essayId});
@@ -23,7 +25,6 @@ class EssayDetailPage extends ConsumerWidget {
           context,
         ).appBarTheme.titleTextStyle?.copyWith(color: AppTheme.onSurface),
         centerTitle: true,
-        // 底部分割线
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(1),
           child: Divider(color: AppTheme.outline.withAlpha(77), height: 1),

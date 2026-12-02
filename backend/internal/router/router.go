@@ -1,3 +1,4 @@
+// Package router 装配 Monarch 全局中间件、静态资源挂载与全量 HTTP/API 路由表。
 package router
 
 import (
@@ -25,6 +26,7 @@ import (
 	"monarch/internal/service/gallery"
 )
 
+// SetupRouter 构建 Gin 引擎并注册日志、异常恢复、鉴权、静态目录与全部业务路由（局域网 HTTPS 与回环 HTTP 共用）。
 func SetupRouter() *gin.Engine {
 	r := gin.New()
 	r.Use(gin.LoggerWithFormatter(func(p gin.LogFormatterParams) string {
@@ -177,6 +179,7 @@ func SetupRouter() *gin.Engine {
 	return r
 }
 
+// comicImagesOnly 限制 /static/comics 仅返回非 SVG 位图，并附加 nosniff 与 sandbox 响应头。
 func comicImagesOnly(c *gin.Context) {
 	contentType := mime.TypeByExtension(strings.ToLower(path.Ext(c.Request.URL.Path)))
 	if !strings.HasPrefix(contentType, "image/") || strings.HasPrefix(contentType, "image/svg+xml") {
@@ -189,6 +192,7 @@ func comicImagesOnly(c *gin.Context) {
 	c.Next()
 }
 
+// setupOpsWeb 在构建产物就绪时挂载 Northstar 静态页面至 /ops/，并由 LocalOnly 限制为本机回环访问。
 func setupOpsWeb(r *gin.Engine) {
 	webDir := config.OpsConf.WebDir
 	if webDir == "" {

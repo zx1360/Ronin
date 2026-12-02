@@ -1,3 +1,4 @@
+// Package ops_handler 提供仅限本机回环访问的 Northstar 运维接口（引导配置、偏好保存、画廊任务启动与资源管理器定位）。
 package ops_handler
 
 import (
@@ -21,8 +22,10 @@ import (
 
 var store *config.OpsStore
 
+// SetStore 注入启动阶段已加载的运维偏好存储，须在服务接收请求前调用。
 func SetStore(s *config.OpsStore) { store = s }
 
+// Bootstrap 返回 Northstar 初始化所需密钥、界面偏好、实际服务端口、关键路径及外部依赖可用性。
 func Bootstrap(c *gin.Context) {
 	galleryOK, galleryMsg := gallery.Available()
 	comixOK, comixMsg := comix.Available()
@@ -71,6 +74,7 @@ func UpdateSettings(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"ok": true, "data": gin.H{"settings": store.Snapshot()}})
 }
 
+// StartTask 按给定选项启动 Gallery CLI 异步任务；ingest 模式结束时自动通知 AI 引擎补入新媒体队列。
 func StartTask(c *gin.Context) {
 	opt := gallery.DefaultOptions()
 	if err := c.ShouldBindJSON(&opt); err != nil {
@@ -137,8 +141,8 @@ func resolveRevealPath(path, relPath string) (string, error) {
 		return "", errors.New("需要提供 path 或 rel_path")
 	}
 	root := absPath(config.AppConf.GalleryDir)
-	target := filepath.Clean(filepath.Join(root, filepath.FromSlash(relative)))
-	if !strings.HasPrefix(target, root+string(filepath.Separator)) {
+	target, err := galleryfs.ResolveUnderRoot(root, relative)
+	if err != nil {
 		return "", fmt.Errorf("rel_path 越出 gallery 根目录: %s", relative)
 	}
 	return target, nil

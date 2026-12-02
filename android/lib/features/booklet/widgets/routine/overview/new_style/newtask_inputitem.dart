@@ -1,9 +1,12 @@
+// 新建打卡样式表单中的单个任务输入项状态模型与渲染函数。
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:torrid/app/theme/theme_book.dart';
 import 'package:torrid/features/booklet/widgets/routine/overview/constants/global_constants.dart';
 
+/// 持有单条待创建任务的输入控制器与本地暂存图片路径，宿主销毁或删除项时须调用 [dispose]。
 class NewTask {
   final titleCtrl = TextEditingController();
   final descCtrl = TextEditingController();
@@ -15,6 +18,7 @@ class NewTask {
   }
 }
 
+/// 渲染第 [index] 项待创建任务的标题/描述输入框、配图预览及删除按钮。
 Widget inputItem({
   required NewTask task,
   required int index,
@@ -25,7 +29,7 @@ Widget inputItem({
     margin: const EdgeInsets.only(bottom: 12),
     padding: const EdgeInsets.all(12),
     decoration: BoxDecoration(
-      border: Border.all(color: const Color(0xFFD4C8B8)),
+      border: Border.all(color: noteBorderColor),
       borderRadius: BorderRadius.circular(8),
     ),
     child: Column(
@@ -38,11 +42,11 @@ Widget inputItem({
             labelText: '任务${index + 1}标题*',
             labelStyle: noteSmall,
             border: const OutlineInputBorder(
-              borderSide: BorderSide(color: Color(0xFFD4C8B8)),
+              borderSide: BorderSide(color: noteBorderColor),
               borderRadius: BorderRadius.all(Radius.circular(6)),
             ),
             focusedBorder: const OutlineInputBorder(
-              borderSide: BorderSide(color: Color(0xFF8B5A2B)),
+              borderSide: BorderSide(color: AppTheme.primary),
             ),
           ),
           maxLength: 12,
@@ -57,11 +61,11 @@ Widget inputItem({
             labelText: '任务${index + 1}描述（可选）',
             labelStyle: noteSmall,
             border: const OutlineInputBorder(
-              borderSide: BorderSide(color: Color(0xFFD4C8B8)),
+              borderSide: BorderSide(color: noteBorderColor),
               borderRadius: BorderRadius.all(Radius.circular(6)),
             ),
             focusedBorder: const OutlineInputBorder(
-              borderSide: BorderSide(color: Color(0xFF8B5A2B)),
+              borderSide: BorderSide(color: AppTheme.primary),
             ),
           ),
           maxLines: 2,
@@ -78,7 +82,7 @@ Widget inputItem({
               icon: const Icon(Icons.image, size: 16),
               label: Text('选择图片（可选）', style: noteSmall),
               style: TextButton.styleFrom(
-                foregroundColor: const Color(0xFF8B5A2B),
+                foregroundColor: AppTheme.primary,
                 padding: EdgeInsets.zero,
               ),
             ),
@@ -94,7 +98,7 @@ Widget inputItem({
                           image: FileImage(File(task.imagePath)),
                           fit: BoxFit.contain,
                         ),
-                        border: Border.all(color: const Color(0xFFD4C8B8)),
+                        border: Border.all(color: noteBorderColor),
                       ),
                     ),
                   )
@@ -109,7 +113,7 @@ Widget inputItem({
             style: TextButton.styleFrom(padding: EdgeInsets.zero),
             child: Text(
               '删除任务${index + 1}',
-              style: noteSmall.copyWith(color: const Color(0xFFD32F2F)),
+              style: noteSmall.copyWith(color: AppTheme.errorVivid),
             ),
           ),
         ),

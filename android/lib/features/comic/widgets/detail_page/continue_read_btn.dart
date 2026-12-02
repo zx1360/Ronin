@@ -1,3 +1,5 @@
+// 漫画详情页开始/继续阅读按钮：按本机阅读进度与翻页/下拉偏好直接打开对应章节。
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:torrid/features/comic/common/reader_utils.dart';
@@ -5,7 +7,7 @@ import 'package:torrid/features/comic/models/chapter_info.dart';
 import 'package:torrid/features/comic/models/comic_info.dart';
 import 'package:torrid/features/comic/providers/status_provider.dart';
 
-/// 漫画详情页 - 继续阅读按钮组件
+/// 根据本机保存的章节下标展示“开始阅读”或“继续阅读（第 N 章）”按钮。
 class ContinueReadingButton extends ConsumerWidget {
   final ComicInfo comicInfo;
   final List<ChapterInfo> chapters;

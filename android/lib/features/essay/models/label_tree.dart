@@ -1,6 +1,8 @@
+// 随笔标签树纯函数工具：负责合法性校验、隐藏子树展开、层级计数汇总、路径拼接与树形展平。
 import 'package:torrid/features/essay/models/essay.dart';
 import 'package:torrid/features/essay/models/label.dart';
 
+/// 校验标签树完整性：拒绝空 ID/名称、非法修改隐藏根标签、悬空父引用及循环嵌套。
 void validateLabelTree(Iterable<Label> labels) {
   final byId = {for (final label in labels) label.id: label};
   for (final label in labels) {
@@ -22,6 +24,7 @@ void validateLabelTree(Iterable<Label> labels) {
   }
 }
 
+/// 收集 [roots] 及其全部后代标签 ID（包含 [roots] 本身，按环安全遍历）。
 Set<String> labelSubtree(Iterable<Label> labels, Iterable<String> roots) {
   final children = _labelsByParent(labels);
   final result = roots.toSet();
@@ -34,16 +37,21 @@ Set<String> labelSubtree(Iterable<Label> labels, Iterable<String> roots) {
   return result;
 }
 
+/// 返回隐藏根标签（[Label.hiddenId] 及全部 [Label.isHiddenRoot]）与其整个子树 ID。
 Set<String> hiddenLabelIds(Iterable<Label> labels) => labelSubtree(labels, {
   Label.hiddenId,
   ...labels.where((l) => l.isHiddenRoot).map((l) => l.id),
 });
 
+/// 过滤掉带有任意隐藏子树标签的随笔，用于浏览、总览与随机重读等常规视图。
 List<Essay> visibleEssays(Iterable<Essay> essays, Iterable<Label> labels) {
   final hidden = hiddenLabelIds(labels);
   return essays.where((essay) => !essay.labels.any(hidden.contains)).toList();
 }
 
+/// 按随笔列表重算各标签的 [Label.essayCount]（同一篇随笔在每个祖先节点最多计一次）。
+///
+/// [countEveryAncestor] 为 false 时子标签仅汇总到顶级根节点；为 true 时沿整条祖先链逐级汇总。
 List<Label> countEssayLabels(
   Iterable<Essay> essays,
   Iterable<Label> labels, {
@@ -83,6 +91,7 @@ List<Label> countEssayLabels(
   ];
 }
 
+/// 生成每个标签 ID 到完整层级路径（`父级 / 子级`）的映射，内置防环保护。
 Map<String, String> labelPaths(Iterable<Label> labels) {
   final byId = {for (final label in labels) label.id: label};
   return {for (final label in byId.values) label.id: _labelPath(label, byId)};
@@ -107,6 +116,10 @@ Map<String?, List<Label>> _labelsByParent(Iterable<Label> labels) {
   return children;
 }
 
+/// 将标签树先序展平为带缩进深度的列表，同级按随笔数降序、名称升序排列。
+///
+/// [query] 非空时按完整路径模糊筛选并自动展开命中节点的所有祖先；否则按 [expanded] 控制折叠
+/// （[expanded] 为 null 时默认全部展开）。
 List<({Label label, int depth})> flattenLabels(
   Iterable<Label> labels, {
   Set<String>? expanded,

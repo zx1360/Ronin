@@ -1,9 +1,12 @@
+// 相册 AI 检索附加筛选底部弹窗：配置媒体类型、拍摄日期范围与人工标签条件。
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:torrid/core/utils/serialization.dart';
 import 'package:torrid/features/album/widgets/album_tag_picker.dart';
 import 'package:torrid/features/album/providers/album_search_provider.dart';
 
+/// 弹出检索条件编辑面板；仅当条件相对 [initial] 发生变化且点击应用时返回新筛选对象。
 Future<AlbumSearchFilters?> showAlbumSearchFilters(
   BuildContext context,
   AlbumSearchFilters initial,

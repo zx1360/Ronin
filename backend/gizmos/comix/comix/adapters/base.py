@@ -1,10 +1,13 @@
+"""漫画站点适配器基类：统一线路代理、安全 HTTP/Playwright 会话、重试、封面提取与原子下载。"""
+
 from __future__ import annotations
 
 import os
 import time
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from functools import cached_property
-from typing import Callable, List, Tuple
+from typing import TYPE_CHECKING, Any, TypeVar
 from urllib.parse import unquote, urljoin, urlsplit
 
 import requests
@@ -23,6 +26,11 @@ from util.common import (
     run_with_timeout,
 )
 
+if TYPE_CHECKING:
+    from playwright.sync_api import Page, Route
+
+_T = TypeVar("_T")
+
 _CHAPTER_IMAGE_SELECT_JS = """
 els => els.map(el => {
   const img = el.querySelector('img');
@@ -38,12 +46,14 @@ els => els.map(el => {
 
 
 class BaseAdapter:
-    # ---- 站点元信息（子类覆盖） ----
+    """漫画站点适配器基类；子类须实现 search、get_chapters 与 _fetch_chapter_image_urls。"""
+
+    # 站点元信息（子类覆盖）
     code: str = "base"
     name: str = "Base"
     base_url: str = ""
 
-    # ---- 稳定性配置（.env 提供默认值，子类可覆盖） ----
+    # 稳定性配置（.env 提供默认值，子类可覆盖）
     page_timeout_sec: int = config.PAGE_TIMEOUT_SEC
     img_timeout_sec: int = config.IMG_TIMEOUT_SEC
     image_retry_times: int = config.IMAGE_RETRY_TIMES
@@ -52,16 +62,17 @@ class BaseAdapter:
     # 章节图片总数是否必须完整（True=缺图即失败重试，False=警告后继续）
     strict_expected_total: bool = True
 
-    def search(self, name: str) -> List[ComicInfo]:
+    def search(self, name: str) -> list[ComicInfo]:
         raise NotImplementedError(f"{self.code} 未实现 search()")
 
     def get_chapters(self, detail_url: str) -> ComicDetail:
         raise NotImplementedError(f"{self.code} 未实现 get_chapters()")
 
-    def _fetch_chapter_image_urls(self, chapter_url: str) -> Tuple[List[str], int]:
+    def _fetch_chapter_image_urls(self, chapter_url: str) -> tuple[list[str], int]:
         raise NotImplementedError(f"{self.code} 未实现 _fetch_chapter_image_urls()")
 
     def download_chapter(self, chapter: ChapterInfo, save_dir: str) -> list[dict]:
+        """以原子临时目录流程下载单章图片，返回可供 comic_images 入库的元数据列表。"""
         with self.session() as session:
             return download_pages_atomic(
                 save_dir=save_dir,
@@ -75,6 +86,7 @@ class BaseAdapter:
 
     @cached_property
     def proxy(self) -> str | None:
+        """解析站点出口线路（COMIX_<CODE>_ROUTE：system/direct/HTTP(S) 代理），直连返回 None。"""
         key = f"COMIX_{self.code.upper()}_ROUTE"
         value = os.getenv(key, "system").strip()
         if value.lower() in ("", "system"):
@@ -86,13 +98,15 @@ class BaseAdapter:
             raise ValueError(f"{key} 需设为 system、direct 或 HTTP(S) 代理地址")
         return value
 
-    def session(self):
+    def session(self) -> requests.Session:
+        """创建带 SSRF 校验、重试与站点代理配置的 HTTP 会话。"""
         return create_http_session(self.proxy)
 
     @contextmanager
-    def reader(self, chapter_url: str, timeout_ms: int):
+    def reader(self, chapter_url: str, timeout_ms: int) -> Iterator[Page]:
+        """以沙箱无头 Chromium 打开章节页并拦截全部非公开网络请求，退出时关闭浏览器。"""
         require_public_url(chapter_url)
-        options = {"headless": True, "chromium_sandbox": True}
+        options: dict[str, Any] = {"headless": True, "chromium_sandbox": True}
         if self.proxy:
             proxy = urlsplit(self.proxy)
             server = proxy.netloc.rsplit("@", 1)[-1]
@@ -103,7 +117,7 @@ class BaseAdapter:
         else:
             options["args"] = ["--no-proxy-server"]
 
-        def allow_public(route):
+        def allow_public(route: Route) -> None:
             try:
                 require_public_url(route.request.url)
             except (ValueError, requests.RequestException):
@@ -126,14 +140,21 @@ class BaseAdapter:
             finally:
                 browser.close()
 
-    def headers(self, referer: str = "") -> dict:
-        """生成随机请求头（可附带 Referer）。"""
+    def headers(self, referer: str = "") -> dict[str, str]:
+        """生成随机浏览器请求头（可附带 Referer）。"""
         h = get_random_headers()
         if referer:
             h["Referer"] = referer
         return h
 
-    def get(self, url: str, timeout: int | None = None, referer: str = "", **kw):
+    def get(
+        self,
+        url: str,
+        timeout: int | None = None,
+        referer: str = "",
+        **kw: Any,
+    ) -> requests.Response:
+        """经由安全会话发起 GET 请求并校验状态码；超时默认取 page_timeout_sec。"""
         try:
             with self.session() as session:
                 resp = session.get(
@@ -146,37 +167,52 @@ class BaseAdapter:
             raise RuntimeError(f"{self.code} 页面请求失败: {exc}") from exc
 
     def sleep(self) -> None:
-        """随机小睡，降低短时高频请求特征。"""
+        """随机短暂停顿，降低短时高频请求特征。"""
         random_sleep(1.0, 0.8)
 
     # 常用辅助
-    def normalize_match(self, candidates: List[ComicInfo], name: str) -> List[ComicInfo]:
+    def normalize_match(self, candidates: list[ComicInfo], name: str) -> list[ComicInfo]:
         """给搜索候选标注命中方式：标题完全一致为 exact，否则 fuzzy。"""
         target = db.normalize_title(name)
         for c in candidates:
             c.match = "exact" if db.normalize_title(c.title) == target else "fuzzy"
         return candidates
 
-    def run_playwright_chapter(
-        self, attempt: Callable[[], Tuple[List[str], int]], timeout_sec: int = 300
-    ) -> Tuple[List[str], int]:
-        """带整体超时与重试执行 Playwright 章节抓取；驱动挂死时立即中止。"""
+    def retry_chapter(
+        self,
+        attempt: Callable[[], _T],
+        *,
+        fatal_errors: tuple[type[BaseException], ...] = (),
+    ) -> _T:
+        """按 chapter_retry_times 重试章节抓取，仅在仍有剩余重试机会时退避等待。"""
+        attempts = max(1, self.chapter_retry_times)
         last_error: Exception | None = None
-        for _ in range(self.chapter_retry_times):
+        for i in range(attempts):
             try:
-                return run_with_timeout(attempt, timeout_sec)  # type: ignore[return-value]
-            except PlaywrightTimeoutError as exc:
-                last_error = RuntimeError(f"页面加载超时: {exc}")
-            except OperationTimeoutError:
+                return attempt()
+            except fatal_errors:
                 raise
             except Exception as exc:
                 last_error = exc
-            self.sleep()
-        raise RuntimeError(f"章节页面抓取失败: {last_error}")
+                if i + 1 < attempts:
+                    self.sleep()
+        raise RuntimeError(f"章节页面抓取失败: {last_error}") from last_error
+
+    def run_playwright_chapter(
+        self, attempt: Callable[[], tuple[list[str], int]], timeout_sec: int = 300
+    ) -> tuple[list[str], int]:
+        """带整体超时与重试执行 Playwright 章节抓取；驱动挂死时立即中止。"""
+        def _guarded() -> tuple[list[str], int]:
+            try:
+                return run_with_timeout(attempt, timeout_sec)
+            except PlaywrightTimeoutError as exc:
+                raise RuntimeError(f"页面加载超时: {exc}") from exc
+
+        return self.retry_chapter(_guarded, fatal_errors=(OperationTimeoutError,))
 
     def poll_window_params(
-        self, page, domain_key: str, fallback_domain: str = "", rounds: int = 30
-    ) -> List[str]:
+        self, page: Page, domain_key: str, fallback_domain: str = "", rounds: int = 30
+    ) -> list[str]:
         """轮询页面解密后的 window.params.chapter_images 并补全域名。"""
         script = (
             f"() => {{ const o = window.params;"
@@ -206,19 +242,19 @@ class BaseAdapter:
 
     def scroll_chapter_images(
         self,
-        page,
+        page: Page,
         *,
         rounds: int = 60,
         filter_url: Callable[[str], bool] | None = None,
         stop_check: Callable[[int, int, int], bool] | None = None,
-    ) -> Tuple[List[str], int]:
+    ) -> tuple[list[str], int]:
         """滚动采集 .chapter-images .chapter-image 内的图片链接。"""
         page.wait_for_selector(".chapter-images .chapter-image", timeout=20000)
         time.sleep(1)
         expected_total = page.eval_on_selector_all(
             ".chapter-images .chapter-image", "els => els.length"
         )
-        img_urls: List[str] = []
+        img_urls: list[str] = []
         last_count = 0
         stable_rounds = 0
         for _ in range(rounds):
@@ -247,8 +283,8 @@ class BaseAdapter:
             time.sleep(0.6)
         return img_urls, expected_total
 
-    # 封面候选 xpath（按站点覆盖；未命中时回退 og:image / data-src / 首图）
-    cover_xpaths: List[str] = [
+    # 封面候选 XPath（子类按站点结构覆盖；全部未命中时仅回退至 //img/@data-src）
+    cover_xpaths: list[str] = [
         '//meta[@property="og:image"]/@content',
         '//*[contains(@class,"book-cover")]//img/@src',
         '//*[contains(@class,"detail-info-cover")]//img/@src',
@@ -256,10 +292,11 @@ class BaseAdapter:
         '//*[contains(@class,"detail")]//img/@src',
     ]
 
-    def extract_cover_url(self, root, page_url: str) -> str:
-        """从详情页 DOM 解析封面地址（绝对化）；解析不到返回空串。
+    def extract_cover_url(self, root: Any, page_url: str) -> str:
+        """按 cover_xpaths 从详情页 DOM 提取并绝对化站点封面 URL（cover_url）。
 
-        cover_url 缺失会导致客户端无封面可显示（必须显式解析，不依赖客户端猜测）。
+        跳过 data: 与 .svg 占位图；未命中时回退至 //img/@data-src，仍无则返回空串。
+        客户端展示优先使用本地落盘的 cover_image，此处保留站点源封面地址。
         """
         for xp in self.cover_xpaths:
             for raw in root.xpath(xp):

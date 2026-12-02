@@ -73,8 +73,6 @@ CREATE TABLE IF NOT EXISTS comic_download_tasks (
     UNIQUE (chapter_id)
 );
 
-CREATE INDEX IF NOT EXISTS idx_comic_download_tasks_chapter ON comic_download_tasks (chapter_id);
-
 -- 显式写入的 updated_at 优先于触发器时间。
 CREATE TRIGGER IF NOT EXISTS trg_comics_updated_at AFTER UPDATE ON comics FOR EACH ROW
 WHEN NEW.updated_at IS OLD.updated_at

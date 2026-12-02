@@ -1,3 +1,5 @@
+// 时迹时间格式化、区间交集计算、时长/日期修正弹窗与跨启动未结束计时恢复流程。
+
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -5,23 +7,33 @@ import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:intl/intl.dart';
 import 'package:torrid/core/services/storage/app_database.dart';
+import 'package:torrid/features/trace/trace_scene.dart';
+import 'package:torrid/features/trace/trace_store.dart';
+import 'package:torrid/features/trace/trace_ui.dart';
 
-import 'trace_scene.dart';
-import 'trace_store.dart';
-import 'trace_ui.dart';
+final _fmtStamp = DateFormat('yyyy.MM.dd HH:mm');
+final _fmtTime = DateFormat('HH:mm');
 
+/// 将 Unix 毫秒时间戳转换为本地 [DateTime]。
 DateTime traceDate(int ms) => DateTime.fromMillisecondsSinceEpoch(ms);
+
+/// 截取本地自然日零点，并可选按天偏移 [offset]。
 DateTime traceDay(DateTime time, [int offset = 0]) =>
     DateTime(time.year, time.month, time.day + offset);
-String traceStamp(int ms) =>
-    DateFormat('yyyy.MM.dd HH:mm').format(traceDate(ms));
-String traceTime(int ms) => DateFormat('HH:mm').format(traceDate(ms));
 
+/// 格式化为 `yyyy.MM.dd HH:mm` 完整时间戳。
+String traceStamp(int ms) => _fmtStamp.format(traceDate(ms));
+
+/// 格式化为 `HH:mm` 当日时刻。
+String traceTime(int ms) => _fmtTime.format(traceDate(ms));
+
+/// 计算已结束 [session] 与左闭右开区间 `[from, until)` 的交集时长（毫秒）。
 int traceOverlap(TraceSession session, int from, int until) => math.max(
   0,
   math.min(session.endedMs!, until) - math.max(session.startedMs, from),
 );
 
+/// 将毫秒时长格式化为紧凑中文展示文案（`X 小时 Y 分` / `Y 分 Z 秒` / `Z 秒`）。
 String traceDuration(int ms) {
   final seconds = ms ~/ 1000;
   final hours = seconds ~/ 3600;
@@ -34,6 +46,7 @@ String traceDuration(int ms) {
   return '$seconds 秒';
 }
 
+/// 将毫秒时长格式化为等宽计时读数 `HH:MM:SS`（小时超过 99 时自然扩展位数）。
 String traceHms(int ms) {
   final seconds = ms ~/ 1000;
   return [
@@ -43,6 +56,7 @@ String traceHms(int ms) {
   ].map((value) => value.toString().padLeft(2, '0')).join(':');
 }
 
+/// 强制日期/时间选择器使用简体中文区域与 24 小时制。
 Widget traceCalendarStyle(BuildContext context, Widget? child) =>
     Localizations.override(
       context: context,
@@ -54,6 +68,7 @@ Widget traceCalendarStyle(BuildContext context, Widget? child) =>
       ),
     );
 
+/// 依次弹出日期与时间选择器并返回本地毫秒时间戳；任意一步取消返回 `null`。
 Future<int?> pickTraceDateTime(
   BuildContext context, {
   required String label,
@@ -92,6 +107,10 @@ Future<int?> pickTraceDateTime(
         ).millisecondsSinceEpoch;
 }
 
+/// 弹出时长修正对话框，支持直接编辑时分秒或通过日历选择结束时刻。
+///
+/// 当单调时钟锚点匹配时传入 [latestEndMs]，禁止用户把结束时刻推后至超过当前采样截止点；
+/// 跨开机估算或编辑已结束历史记录时可传 `null` 不设截止上限。
 Future<int?> editTraceDuration(
   BuildContext context,
   int startedMs,
@@ -244,6 +263,12 @@ class _DurationDialogState extends State<_DurationDialog> {
   );
 }
 
+/// 逐条弹窗确认未结束的计时会话，返回是否存在需要回写服务端的持久化变更。
+///
+/// - 冷启动（[importedOnly] = `false`）时检查所有进行中会话；
+/// - 进入时迹页或远端同步后（[importedOnly] = `true`）仅处理无本机时钟锚点的导入会话与已删场景会话；
+/// - 单次采样原生时钟供整批估算：锚点失配（跨开机/导入）时标记 `estimated`，允许用户自由修正时长；
+/// - 若所属场景已软删则禁用「继续计时」，仅允许结束保存或丢弃。
 Future<bool> recoverTrace(
   BuildContext context,
   TraceStore store, {
@@ -323,6 +348,7 @@ class _RecoveryDialogState extends State<_RecoveryDialog> {
     } catch (error) {
       if (!mounted) return;
       if (error is StateError) {
+        // 提交冲突时复查数据库：若会话已在其他入口结束或移除则直接关闭，否则刷新引用供用户重试。
         final current = await widget.store.sessionById(_session.id);
         if (!mounted) return;
         if (current == null || current.endedMs != null) {

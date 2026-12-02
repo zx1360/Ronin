@@ -1,5 +1,7 @@
 package util_handler
 
+// 测试目录用量缓存的首读待统计状态、并发读取一致性以及 TTL 过期后的异步刷新。
+
 import (
 	"os"
 	"path/filepath"

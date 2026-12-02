@@ -26,10 +26,7 @@ import (
 	"monarch/internal/service/media_probe"
 )
 
-// FetchBatch 处理 GET /API/gallery/batch
-//
-// 返回指定数量的媒体资产 + 全量标签 + 对应的标签关联关系，
-// 供 Android 端下载到本地缓存后离线浏览。
+// FetchBatch 返回指定批次媒体资产、全量标签及对应关联，供客户端离线缓存；limit 默认 200、上限 10000。
 func FetchBatch(c *gin.Context) {
 	var params model.BatchQueryParams
 	if err := c.ShouldBindQuery(&params); err != nil {
@@ -76,7 +73,7 @@ func FetchBatch(c *gin.Context) {
 	})
 }
 
-// FetchAllTags 处理 GET /API/gallery/tags，返回完整标签树。
+// FetchAllTags 返回完整标签树及每个标签直接关联的未删除媒体计数。
 func FetchAllTags(c *gin.Context) {
 	tags, err := gallery_repo.FetchAllTags()
 	if err != nil {
@@ -86,7 +83,7 @@ func FetchAllTags(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"tags": tags})
 }
 
-// FetchOverview 处理 GET /API/gallery/overview，返回媒体库总览统计。
+// FetchOverview 返回画廊媒体总量、类型占比、标签统计与按年分布概览。
 func FetchOverview(c *gin.Context) {
 	overview, err := gallery_repo.FetchGalleryOverview()
 	if err != nil {
@@ -96,10 +93,8 @@ func FetchOverview(c *gin.Context) {
 	c.JSON(http.StatusOK, overview)
 }
 
-// FetchMediaAsset 处理 GET /API/gallery/:id/:type
-//
-// type 取值：file(原文件) / thumb(缩略图) / preview(预览图) /
-// frame(视频取帧，配合 ?sec= 秒数) / video-info(视频时长与分辨率)。
+// FetchMediaAsset 按 type 返回媒体资源或元数据：file(原文件) / thumb(缩略图) / preview(预览图) /
+// frame(视频取帧，配合 ?sec= 秒数，禁止缓存) / video-info(视频时长与分辨率)。
 func FetchMediaAsset(c *gin.Context) {
 	id, ok := parseUUIDParam(c, "id")
 	if !ok {
@@ -180,9 +175,7 @@ func isVideoAsset(asset *model.MediaAsset) bool {
 	return galleryfs.IsVideoExt(filepath.Ext(asset.FilePath))
 }
 
-// ============ 标签与媒体标注操作 ============
-
-// respondRepoError 将仓库层业务错误映射为对应 HTTP 状态码
+// respondRepoError 将仓储层业务错误映射为对应 HTTP 状态码（404 / 409 / 400 / 500）。
 func respondRepoError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, gallery_repo.ErrTagNotFound),
@@ -223,7 +216,7 @@ func bindJSON(c *gin.Context, target any) bool {
 	return true
 }
 
-// CreateTag 处理 POST /API/gallery/tags
+// CreateTag 创建画廊标签；请求未指定 id 时由服务端生成新 UUID。
 func CreateTag(c *gin.Context) {
 	var req model.TagCreateRequest
 	if !bindJSON(c, &req) {
@@ -255,6 +248,7 @@ func parseNullableUUID(raw json.RawMessage) (id *uuid.UUID, cleared bool, err er
 	return &parsed, false, nil
 }
 
+// UpdateTag 局部更新标签名称、收藏标记或父级位置；parent_id 显式传 null 表示移至根级。
 func UpdateTag(c *gin.Context) {
 	id, ok := parseUUIDParam(c, "id")
 	if !ok {
@@ -282,7 +276,7 @@ func UpdateTag(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"tag": tag})
 }
 
-// DeleteTag 处理 DELETE /API/gallery/tags/:id（级联删除子孙与标签关联）
+// DeleteTag 删除标签并级联删除其子孙标签及媒体关联，返回全部被删 ID。
 func DeleteTag(c *gin.Context) {
 	id, ok := parseUUIDParam(c, "id")
 	if !ok {
@@ -296,7 +290,7 @@ func DeleteTag(c *gin.Context) {
 	c.JSON(http.StatusOK, model.TagDeleteResponse{DeletedIDs: deleted})
 }
 
-// QueryMedia 处理 GET /API/gallery/media
+// QueryMedia 按标签、AI 标签、删除状态、MIME、拍摄时间与排序条件分页查询媒体（limit 默认 60、上限 1000）。
 func QueryMedia(c *gin.Context) {
 	var params model.MediaQueryParams
 	if err := c.ShouldBindQuery(&params); err != nil {
@@ -343,7 +337,7 @@ func QueryMedia(c *gin.Context) {
 	})
 }
 
-// SetMediaTags 处理 PUT /API/gallery/media/:id/tags（全量替换，幂等）
+// SetMediaTags 幂等全量替换单个媒体的标签集合。
 func SetMediaTags(c *gin.Context) {
 	id, ok := parseUUIDParam(c, "id")
 	if !ok {
@@ -362,7 +356,7 @@ func SetMediaTags(c *gin.Context) {
 	c.JSON(http.StatusOK, model.MediaTagsResponse{MediaID: id, TagIDs: applied})
 }
 
-// BatchMediaTags 处理 POST /API/gallery/media/tags（多媒体的标签增删，幂等）
+// BatchMediaTags 对多条媒体批量幂等增删标签。
 func BatchMediaTags(c *gin.Context) {
 	var req model.MediaTagsBatchRequest
 	if !bindJSON(c, &req) {
@@ -385,14 +379,13 @@ func BatchMediaTags(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"affected": affected})
 }
 
-// PatchMedia 处理 PATCH /API/gallery/media
-//
-// 字段缺省表示不修改；message 空串表示清空；group_id 传 null 表示解绑；
-// edit_params 传 null 表示清除。
+// PatchMedia 批量局部更新媒体字段（默认联带同组媒体）；
+// 字段缺省不改，message 空串清空，group_id / edit_params 传 null 表示清除。
 func PatchMedia(c *gin.Context) {
 	patchMedia(c, false)
 }
 
+// PatchSelectedMedia 仅对显式传入的 media_ids 执行局部更新，不联带修改同组其余媒体。
 func PatchSelectedMedia(c *gin.Context) {
 	patchMedia(c, true)
 }

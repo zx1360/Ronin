@@ -1,3 +1,4 @@
+// Package main 提供 Gallery CLI 入口，负责媒体摄入（ingest）、删除与编辑执行（execute）及派生图重建（refresh）。
 package main
 
 import (
@@ -38,7 +39,6 @@ func buildGalleryPaths(root string) galleryPaths {
 }
 
 func main() {
-	// 解析命令行参数
 	mode := flag.String("mode", "ingest", "运行模式: ingest(摄入) | execute(执行删除与编辑) | refresh(修复派生图)")
 	galleryDir := flag.String("gallery-root", "", "Gallery 根目录（必填）")
 	concurrency := flag.Int("concurrency", 10, "并发处理数")
@@ -68,7 +68,6 @@ func main() {
 		log.Fatalf("未知模式: %s (可选: ingest, execute, refresh)", *mode)
 	}
 
-	// 打印配置信息
 	fmt.Println("========== Gallery CLI ==========")
 	fmt.Printf("运行模式: %s\n", *mode)
 	fmt.Printf("Gallery 目录: %s\n", *galleryDir)
@@ -79,6 +78,7 @@ func main() {
 	fmt.Printf("  - Deleted (已删除): %s\n", paths.deletedDir)
 	fmt.Println("=================================")
 
+	// 先建库连接，再持目录互斥锁并校验图库绑定，防止并发 CLI 交叉写入或误操作异库。
 	if err := db.InitGallery(galleryDBConfig()); err != nil {
 		log.Fatal(err)
 	}
@@ -89,14 +89,13 @@ func main() {
 	}
 	defer lock.Close()
 
-	// 创建带取消的上下文（支持优雅退出）
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	if err := checkLibrary(ctx, lock, paths.mediaDir); err != nil {
 		log.Fatal(err)
 	}
 
-	// 监听中断信号
+	// 捕获终止信号后触发取消，让已暂存批次在收尾后退出。
 	sigChan := make(chan os.Signal, 1)
 	signal.Notify(sigChan, syscall.SIGINT, syscall.SIGTERM)
 	go func() {
@@ -105,7 +104,6 @@ func main() {
 		cancel()
 	}()
 
-	// 创建流水线配置
 	pipelineConfig := pipeline.Config{
 		RawDir:      paths.rawDir,
 		MediaDir:    paths.mediaDir,
@@ -117,10 +115,8 @@ func main() {
 		BatchSize:   *batchSize,
 	}
 
-	// 创建流水线
 	p := pipeline.NewPipeline(pipelineConfig)
 
-	// 根据模式运行
 	switch *mode {
 	case "ingest":
 		stats, err := p.RunIngestion(ctx)
@@ -164,7 +160,6 @@ func main() {
 	}
 }
 
-// printStats 打印统计信息
 func printStats(mode string, stats *pipeline.Stats) {
 	fmt.Println()
 	fmt.Printf("========== %s统计 ==========\n", mode)
@@ -177,7 +172,6 @@ func printStats(mode string, stats *pipeline.Stats) {
 	fmt.Println("================================")
 }
 
-// printRefreshStats 打印 refresh 统计信息
 func printRefreshStats(stats *refresh.Stats) {
 	fmt.Println()
 	fmt.Println("========== refresh统计 ==========")

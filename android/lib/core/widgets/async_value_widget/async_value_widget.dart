@@ -1,6 +1,11 @@
+// 通用异步与页面状态视图：封装 Riverpod AsyncValue 分支渲染，并提供标准错误页与空状态页。
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+/// 将 Riverpod [AsyncValue] 统一映射为数据视图、加载指示器或带可选重试按钮的 [ErrorView]。
+///
+/// 默认 [skipLoadingOnRefresh] 为 `true`，刷新已有数据时保留旧界面避免闪烁。
 class AsyncValueWidget<T> extends StatelessWidget {
   final AsyncValue<T> asyncValue;
   final Widget Function(T data) dataBuilder;

@@ -1,24 +1,21 @@
 package data_handler
 
+// 时迹（trace）修订备份接口：由手机端负责合并，服务端仅做结构校验与乐观锁存取。
+
 import (
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
-	"monarch/internal/service/db"
+
+	"monarch/internal/repository/data_repo"
 )
 
+// GetTraceBackup 返回当前时迹备份快照与修订号（无备份时 revision=0, snapshot=null）。
 func GetTraceBackup(c *gin.Context) {
-	var revision int64
-	var snapshot json.RawMessage
-	var raw string
-	err := db.Read().QueryRowContext(c.Request.Context(),
-		"SELECT revision, snapshot FROM trace_backup WHERE id = 1").Scan(&revision, &raw)
-	if err == nil {
-		snapshot = json.RawMessage(raw)
-	} else if !errors.Is(err, sql.ErrNoRows) {
+	revision, snapshot, err := data_repo.GetTraceBackup(c.Request.Context())
+	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "读取时迹备份失败"})
 		return
 	}
@@ -26,6 +23,7 @@ func GetTraceBackup(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"revision": revision, "snapshot": snapshot})
 }
 
+// PutTraceBackup 校验 format_version=1 快照并按 base revision 乐观锁写入，冲突返回 409。
 func PutTraceBackup(c *gin.Context) {
 	var request struct {
 		Revision *int64          `json:"revision"`
@@ -45,28 +43,14 @@ func PutTraceBackup(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "时迹备份或修订号无效"})
 		return
 	}
-	base := *request.Revision
-	ctx := c.Request.Context()
-	var result sql.Result
-	var err error
-	if base == 0 {
-		result, err = db.Exec(ctx, `INSERT INTO trace_backup (id, revision, snapshot)
-			VALUES (1, 1, ?) ON CONFLICT (id) DO NOTHING`, string(request.Snapshot))
-	} else {
-		result, err = db.Exec(ctx, `UPDATE trace_backup SET revision = revision + 1, snapshot = ?
-			WHERE id = 1 AND revision = ?`, string(request.Snapshot), base)
-	}
-	if err == nil {
-		var updated int64
-		updated, err = result.RowsAffected()
-		if err == nil && updated == 0 {
-			c.JSON(http.StatusConflict, gin.H{"error": "时迹备份已更新，请重新合并"})
-			return
-		}
+	nextRevision, err := data_repo.PutTraceBackup(c.Request.Context(), *request.Revision, request.Snapshot)
+	if errors.Is(err, data_repo.ErrTraceBackupConflict) {
+		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+		return
 	}
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "写入时迹备份失败"})
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"revision": base + 1})
+	c.JSON(http.StatusOK, gin.H{"revision": nextRevision})
 }

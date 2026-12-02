@@ -1,24 +1,29 @@
+// 跨模块通用的 UUID、日期、路径文件名、列表分块与可读格式化工具。
+
+import 'package:torrid/core/utils/serialization.dart';
 import 'package:uuid/uuid.dart';
 
 const uuid = Uuid();
 
+/// 生成随机 UUID v4 字符串。
 String generateId() => uuid.v4();
 
+/// 判断两个时间是否落在同一本地日历日。
 bool isSameDay(DateTime a, DateTime b) =>
     a.year == b.year && a.month == b.month && a.day == b.day;
 
-// 日历日用本地零点，供日期比较和序列化。
+/// 截断到当前本地日历日零点，供日期比较与 `yyyy-MM-dd` 序列化。
 DateTime dateOnly(DateTime date) => DateTime(date.year, date.month, date.day);
 
+/// 返回今天的本地零点日期。
 DateTime getTodayDate() => dateOnly(DateTime.now());
 
+/// 计算安全进度比例，分母非正时返回 0。
 double progressFraction(num current, int total) =>
     total > 0 ? current / total : 0;
 
-String getTodayDateString() {
-  final today = getTodayDate();
-  return '${today.year}-${today.month.toString().padLeft(2, '0')}-${today.day.toString().padLeft(2, '0')}';
-}
+/// 返回今天的本地日历日字符串（`yyyy-MM-dd`）。
+String getTodayDateString() => dateToJson(getTodayDate());
 
 /// 格式化字节大小（B / KB / MB / GB）。
 String formatFileSize(int bytes) {

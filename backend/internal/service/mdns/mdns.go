@@ -1,3 +1,4 @@
+// Package mdns 通过 mDNS（_monarch._tcp）在局域网广播 Monarch 服务地址与鉴权标记，供移动端自动发现。
 package mdns
 
 import (

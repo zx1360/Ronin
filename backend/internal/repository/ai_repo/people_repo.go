@@ -1,5 +1,7 @@
 package ai_repo
 
+// 人脸检测结果替换、特征向量载入与人物分组（persons）的聚类合并和维护。
+
 import (
 	"context"
 	"database/sql"
@@ -195,8 +197,7 @@ func ListFacesByMedia(mediaIDs []uuid.UUID) (map[uuid.UUID][]model.AiFace, error
 	defer cancel()
 
 	result := map[uuid.UUID][]model.AiFace{}
-	for start := 0; start < len(mediaIDs); start += insertChunk {
-		chunk := mediaIDs[start:min(start+insertChunk, len(mediaIDs))]
+	for chunk := range slices.Chunk(mediaIDs, insertChunk) {
 		rows, err := db.Read().QueryContext(ctx, `
 			SELECT id, media_id, person_id, bbox, det_score, quality, created_at
 			FROM faces WHERE media_id IN (`+dbutil.Placeholders(len(chunk))+`) ORDER BY det_score DESC`,
@@ -352,8 +353,7 @@ func ListPersonFaces(personID uuid.UUID, limit, offset int) ([]model.AiFace, int
 }
 
 func assignFaceRows(ctx context.Context, q querier, faceIDs []uuid.UUID, personID *uuid.UUID) error {
-	for start := 0; start < len(faceIDs); start += insertChunk {
-		chunk := faceIDs[start:min(start+insertChunk, len(faceIDs))]
+	for chunk := range slices.Chunk(faceIDs, insertChunk) {
 		if _, err := q.ExecContext(ctx,
 			`UPDATE faces SET person_id = ? WHERE id IN (`+dbutil.Placeholders(len(chunk))+`)`,
 			append([]any{personID}, dbutil.Args(chunk)...)...); err != nil {
@@ -400,8 +400,7 @@ func MergePersons(srcIDs []uuid.UUID, dstID uuid.UUID) (int64, error) {
 
 	var moved int64
 	err := db.Tx(ctx, func(tx *sql.Tx) error {
-		for start := 0; start < len(srcIDs); start += insertChunk {
-			chunk := srcIDs[start:min(start+insertChunk, len(srcIDs))]
+		for chunk := range slices.Chunk(srcIDs, insertChunk) {
 			res, err := tx.ExecContext(ctx,
 				`UPDATE faces SET person_id = ? WHERE person_id IN (`+dbutil.Placeholders(len(chunk))+`)`,
 				append([]any{dstID}, dbutil.Args(chunk)...)...)
@@ -468,6 +467,7 @@ func PersonIDsForMedia(ctx context.Context, tx *sql.Tx, mediaIDs []uuid.UUID) ([
 	return slices.Collect(maps.Keys(people)), nil
 }
 
+// RefreshPersonsAfterFaceRemoval 在人脸删除或解绑后同事务重算受影响人物的计数与封面，并清理已空且未命名的分组。
 func RefreshPersonsAfterFaceRemoval(ctx context.Context, tx *sql.Tx, personIDs []uuid.UUID) error {
 	if err := refreshPersonStats(ctx, tx, personIDs); err != nil {
 		return err
@@ -482,8 +482,7 @@ func RefreshPersonsAfterFaceRemoval(ctx context.Context, tx *sql.Tx, personIDs [
 }
 
 func refreshPersonStats(ctx context.Context, q querier, personIDs []uuid.UUID) error {
-	for start := 0; start < len(personIDs); start += insertChunk {
-		chunk := personIDs[start:min(start+insertChunk, len(personIDs))]
+	for chunk := range slices.Chunk(personIDs, insertChunk) {
 		if _, err := q.ExecContext(ctx,
 			refreshPersonStatsSQL+` WHERE id IN (`+dbutil.Placeholders(len(chunk))+`)`,
 			dbutil.Args(chunk)...); err != nil {
@@ -493,12 +492,15 @@ func refreshPersonStats(ctx context.Context, q querier, personIDs []uuid.UUID) e
 	return nil
 }
 
+// FaceGroup 描述一次聚类归组写入中的单个人物分组及其待绑定人脸列表。
 type FaceGroup struct {
 	PersonID uuid.UUID
 	FaceIDs  []uuid.UUID
 	New      bool
 }
 
+// ApplyFaceGroups 在单事务内批量落库人物分组与人脸归属，并重算受影响人物统计；
+// reset 为 true 时先清空全部现有人物分组。
 func ApplyFaceGroups(ctx context.Context, groups []FaceGroup, reset bool) error {
 	if len(groups) == 0 && !reset {
 		return nil
@@ -516,19 +518,11 @@ func ApplyFaceGroups(ctx context.Context, groups []FaceGroup, reset bool) error 
 					return err
 				}
 			}
-			for start := 0; start < len(group.FaceIDs); start += insertChunk {
-				end := min(start+insertChunk, len(group.FaceIDs))
-				if err := assignFaceRows(ctx, tx, group.FaceIDs[start:end], &group.PersonID); err != nil {
-					return err
-				}
+			if err := assignFaceRows(ctx, tx, group.FaceIDs, &group.PersonID); err != nil {
+				return err
 			}
 			touched = append(touched, group.PersonID)
 		}
-		for start := 0; start < len(touched); start += insertChunk {
-			if err := refreshPersonStats(ctx, tx, touched[start:min(start+insertChunk, len(touched))]); err != nil {
-				return err
-			}
-		}
-		return nil
+		return refreshPersonStats(ctx, tx, touched)
 	})
 }

@@ -1,6 +1,8 @@
+// 随笔编辑页的已选图片三列网格预览组件，支持点击右上角按钮移除单张图片。
 import 'package:flutter/material.dart';
 import 'package:torrid/core/widgets/file_img_builder/file_img_builder.dart';
 
+/// 在随笔写作页以 3 列宫格展示已附图片，点击关闭角标回调 [onRemove] 传入对应索引。
 class ImagePreview extends StatelessWidget {
   final List<String> images;
   final Function(int) onRemove;

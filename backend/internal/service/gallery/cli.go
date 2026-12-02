@@ -14,7 +14,7 @@ import (
 	"monarch/internal/service/taskengine"
 )
 
-// 运行模式。
+// Gallery CLI 支持的运行模式。
 const (
 	ModeIngest  = "ingest"
 	ModeExecute = "execute"
@@ -117,7 +117,7 @@ func Validate(opt Options) error {
 	return nil
 }
 
-// BuildArgs 构建 CLI 参数。
+// BuildArgs 构造 gallery CLI 命令行参数，并将媒体库根目录固定为服务端 GALLERY_DIR。
 func BuildArgs(opt Options) []string {
 	args := []string{
 		"-mode", opt.Mode,

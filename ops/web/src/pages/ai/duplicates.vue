@@ -1,13 +1,15 @@
 <script setup>
+// 近重复媒体排查页：按 pHash 汉明距离分组展示变体图片，支持原图预览、目录定位、保留排除与单选软删除。
+
 import { ref, computed } from 'vue';
 import { useSelection } from '../../selection.js';
-import { useApi, assetUrl } from '../../api.js';
+import { useApi } from '../../api.js';
 import { useAction, useLatest } from '../../composables.js';
 import { toast, confirmAction } from '../../store.js';
 import Card from '../../components/Card.vue';
 import Placeholder from '../../components/Placeholder.vue';
 import MediaTile from '../../components/MediaTile.vue';
-import { baseName, num, revealMedia, thumbUrl } from './shared.js';
+import { galleryAssetUrl, mediaDisplayName, num, revealMedia, thumbUrl } from './shared.js';
 
 const PREVIEW_COUNT = 8;
 const GROUP_BATCH = 20;
@@ -66,7 +68,7 @@ const load = async () => {
         items: ids.map((id, index) => ({
           id,
           file: files[index] || '',
-          name: baseName(files[index]) || String(id).slice(0, 8),
+          name: mediaDisplayName({ file_path: files[index], id }),
           thumb: thumbUrl(id),
         })),
       };
@@ -94,6 +96,8 @@ const markDeleted = async (ids) => {
   );
   if (!ok) return;
   await run(async () => {
+    // 必须走 /media/selected 而非 /media：仅改显式选中的 ID，禁止连带删除同捆绑组其余成员，
+    // 且服务端会校验 duplicate_ignores 保护已“保留”项，触发任一冲突均返回 HTTP 409。
     const data = await api.patch('/API/gallery/media/selected', { media_ids: ids, is_deleted: true });
     const count = Array.isArray(data?.media_assets) ? data.media_assets.length : 0;
     toast(`已标记软删除 ${count} 张（可在「已删除」页取消）`, 'success');
@@ -119,7 +123,7 @@ const revealSelected = (group) => {
     toast('请先选中一张带路径的媒体', 'error');
     return;
   }
-  revealMedia(item.file);
+  revealMedia(item.file, api);
 };
 
 const loadIgnored = async () => {
@@ -132,7 +136,7 @@ const loadIgnored = async () => {
     if (controller.signal.aborted) return;
     ignoredItems.value = (Array.isArray(data?.media_assets) ? data.media_assets : []).map((item) => ({
       id: item.id || '',
-      name: baseName(item.file_path) || String(item.id || '').slice(0, 8),
+      name: mediaDisplayName(item),
       filePath: item.file_path || '',
       thumb: thumbUrl(item.id),
     }));
@@ -169,7 +173,7 @@ const groupCards = computed(() => groups.value.map((group, index) => {
     hiddenCount: Math.max(0, group.items.length - PREVIEW_COUNT),
     expanded,
     selectedCount: chosen.length,
-    preview: first ? assetUrl(`/API/gallery/${first.id}/file`) : '',
+    preview: first ? galleryAssetUrl(first.id, 'file') : '',
   };
 }));
 
@@ -222,7 +226,7 @@ const ignoredIds = computed(() => ignoredItems.value.map((item) => item.id));
                 style="text-decoration: none"
                 :href="group.preview"
                 target="_blank"
-                rel="noreferrer"
+                rel="noopener noreferrer"
               >预览所选</a>
               <button class="ghost sm" :disabled="busy || loading || !group.selectedCount" @click="revealSelected(group)">打开所在目录</button>
               <button class="ghost sm" :disabled="busy || loading || !group.selectedCount" @click="markIgnored(selectedInGroup(group))">保留</button>

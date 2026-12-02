@@ -1,3 +1,5 @@
+// 数据同步与备份页面：展示服务器连接状态、实时传输进度卡片及各模块同步/备份入口。
+
 library;
 
 import 'package:flutter/material.dart';
@@ -8,6 +10,7 @@ import 'package:torrid/core/constants/spacing.dart';
 import 'package:torrid/features/profile/second_page/data/data_transfer.dart';
 import 'package:torrid/providers/network_config/network_config_provider.dart';
 
+/// 个人模块“数据”二级页面，提供打卡、随笔、时迹与偏好的单项及全量同步/备份操作。
 class DataTransferPage extends ConsumerWidget {
   const DataTransferPage({super.key});
 

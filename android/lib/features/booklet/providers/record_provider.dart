@@ -1,3 +1,4 @@
+// Booklet 打卡记录查询与派生统计 Provider（按样式筛选、当日查找、任务次数、当前连续天数与可选日期范围）。
 import 'package:flutter/material.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -9,7 +10,7 @@ import 'package:torrid/core/utils/util.dart';
 
 part 'record_provider.g.dart';
 
-/// 根据 styleId 返回关联的倒序排列的所有 Records
+/// 返回属于 [styleId] 的全部打卡记录，按 `date` 降序排列。
 @riverpod
 List<Record> recordsByStyleId(Ref ref, String styleId) {
   final allRecords = ref.watch(allRecordsProvider);
@@ -17,7 +18,7 @@ List<Record> recordsByStyleId(Ref ref, String styleId) {
     ..sort((a, b) => b.date.compareTo(a.date));
 }
 
-/// 根据日期获取 Record
+/// 在当前最新样式下查找 [targetDate] 对应自然日的打卡记录；无样式或无记录时返回 `null`。
 @riverpod
 Record? recordByDate(Ref ref, {required DateTime targetDate}) {
   final todayStyle = ref.watch(latestStyleProvider);
@@ -32,7 +33,7 @@ Record? recordByDate(Ref ref, {required DateTime targetDate}) {
       .firstOrNull;
 }
 
-/// 各任务的完成次数，忽略不属于该计划的任务。
+/// 统计 [styleId] 下各任务的累计完成次数，仅保留属于该样式定义的任务 ID。
 @riverpod
 Map<String, int> allTaskCompletionCounts(Ref ref, String styleId) {
   final records = ref.watch(recordsByStyleIdProvider(styleId));
@@ -56,7 +57,7 @@ Map<String, int> allTaskCompletionCounts(Ref ref, String styleId) {
   return counts;
 }
 
-/// 截至今天或昨天的连续打卡天数；两天均未打卡则为 0。
+/// 截至今天或昨天的连续打卡天数；若这两天均无打卡记录则归零。
 @riverpod
 int currentStreak(Ref ref, String styleId) {
   final currentRecords = ref.watch(recordsByStyleIdProvider(styleId));
@@ -88,7 +89,7 @@ int currentStreak(Ref ref, String styleId) {
   return streak;
 }
 
-/// 根据 Style 获取该 Style 的日期范围
+/// 计算日期选择器可选范围：起点为该样式最早记录日期（无记录或晚于今日则取今日），终点为今日。
 @riverpod
 DateTimeRange? styleDateRange(Ref ref, {required Style? style}) {
   if (style == null) return null;

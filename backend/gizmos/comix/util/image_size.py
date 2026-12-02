@@ -1,24 +1,28 @@
-"""纯 Python 图片宽高解析（无 Pillow 依赖）。
+"""纯 Python 图片格式识别与宽高解析（无 Pillow 依赖）。
 
-支持 JPEG / PNG / WebP / GIF / BMP，解析文件头获取尺寸。
-用于下载后回填 comic_images 表与旧资源导入。
+仅读取文件头校验魔数并提取尺寸，支持 JPEG / PNG / WebP / GIF / BMP，
+用于图片下载校验与回填 comic_images 索引。
 """
+
 from __future__ import annotations
 
 import struct
 from pathlib import Path
+from typing import BinaryIO
 
 
 class ImageSizeError(Exception):
-    pass
+    """图片格式不受支持、文件头损坏或尺寸非法时抛出。"""
 
 
 def get_image_size(path: str | Path) -> tuple[int, int]:
+    """解析图片 (width, height)，格式或文件头非法时抛 ImageSizeError。"""
     _, width, height = get_image_info(path)
     return width, height
 
 
 def get_image_info(path: str | Path) -> tuple[str, int, int]:
+    """按文件头魔数识别规范扩展名与 (width, height)，不依赖文件名后缀。"""
     p = Path(path)
     with open(p, "rb") as f:
         head = f.read(64)
@@ -48,7 +52,7 @@ def get_image_info(path: str | Path) -> tuple[str, int, int]:
     return ext, w, h
 
 
-def _jpeg_size(f, name: str) -> tuple[int, int]:
+def _jpeg_size(f: BinaryIO, name: str) -> tuple[int, int]:
     f.seek(2)
     while f.read(1) == b"\xff":
         marker = f.read(1)
@@ -70,7 +74,7 @@ def _jpeg_size(f, name: str) -> tuple[int, int]:
     raise ImageSizeError(f"JPEG SOF 未找到: {name}")
 
 
-def _webp_size(f, name: str) -> tuple[int, int]:
+def _webp_size(f: BinaryIO, name: str) -> tuple[int, int]:
     f.seek(12)
     while len(header := f.read(8)) == 8:
         fourcc = header[:4]

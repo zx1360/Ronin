@@ -1,3 +1,5 @@
+// 服务端 AI 能力 API 客户端（/API/ai/*）：组合检索、人物/AI 标签、近重复与低价值清理、关联媒体。
+
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -13,7 +15,7 @@ import 'package:torrid/providers/api_client/api_client_provider.dart';
 
 /// 把 AI 接口错误转成用户能理解的提示。
 ///
-/// 服务端未启用 AI 能力（AI_ENABLED=false）或 AI 表未初始化时统一返回 503
+/// 服务端未启用 AI 能力（AI_ENABLED=false）或 AI 表未初始化时统一返回 503。
 String aiFriendlyError(Object error) {
   if (error is ApiException && error.statusCode == 503) {
     return '服务端未启用 AI 能力（或 AI 数据表未初始化），请在桌面端开启后重试';
@@ -21,7 +23,7 @@ String aiFriendlyError(Object error) {
   return error.toString();
 }
 
-/// 服务端 AI 接口（`/API/ai/*`）。
+/// 服务端 AI 接口 Provider（`/API/ai/*`），随网络配置切换重建。
 final aiApiProvider = Provider<AiApiService>((ref) {
   return AiApiService(ref.watch(apiClientManagerProvider));
 });
@@ -41,17 +43,20 @@ enum AiSearchMode {
   final String label;
 }
 
+/// 服务端 AI 接口封装；所有读写调用均经 [ApiClient.guard] 统一映射异常，
+/// 读请求接受 [CancelToken] 以便页面切换或组件销毁时主动取消。
 class AiApiService {
   AiApiService(this._client);
 
   final ApiClient _client;
 
-  /// capabilityLabels 的短期缓存（能力清单几乎不变，每次错误提示都请求不划算）。
+  /// capabilityLabels 的 5 分钟短期内存缓存，避免错误提示重复拉取静态配置。
   ({Map<String, String> labels, DateTime at})? _capabilityLabels;
 
-  /// 组合检索：q 为自然语言、关键词或文件名片段。
+  /// 组合检索：[query] 为自然语言、关键词或文件名片段（文件名模式含扩展名）。
   ///
-  /// 文件名模式匹配文件名及扩展名。
+  /// 传入 [mediaId]（以图搜图）时强制走 `mode=semantic` 且忽略 `filename_only`；
+  /// 语义检索默认一次性拉取 `semanticLimit=200` 候选以支撑相关度与时间线切换。
   Future<AiSearchResult> search(
     String query, {
     AiSearchMode mode = AiSearchMode.auto,
@@ -149,6 +154,10 @@ class AiApiService {
     });
   }
 
+  /// 计算并获取近重复图片分组。
+  ///
+  /// 服务端计算耗时且响应较大：设 5 分钟接收超时，取消检查后交由后台 isolate（[compute]）解码，
+  /// 避免大体积 JSON 解析卡死主线程。
   Future<List<AlbumDuplicateGroup>> duplicates(CancelToken token) =>
       ApiClient.guard(() async {
         final response = await _client.getBinary(
@@ -160,6 +169,7 @@ class AiApiService {
         return compute(_decodeDuplicates, response.data!);
       });
 
+  /// 获取已标记为“保留”（移出近重复与低价值推荐）的媒体列表。
   Future<List<MediaAsset>> keptMedia(CancelToken token) =>
       ApiClient.guard(() async {
         final response = await _client.get(
@@ -172,6 +182,7 @@ class AiApiService {
         ];
       });
 
+  /// 批量将媒体移出（[keep] 为 true）或恢复参与（false）推荐删除筛选。
   Future<void> keepMedia(List<String> ids, {required bool keep}) =>
       ApiClient.guard(() async {
         await _client.postJson(
@@ -180,6 +191,7 @@ class AiApiService {
         );
       });
 
+  /// 分页查询低价值清理候选与服务端队列状态（状态轮询可传 `limit: 1` 仅刷新队列计数）。
   Future<AlbumCleanupResults> cleanupResults(
     CancelToken token, {
     int offset = 0,
@@ -193,6 +205,7 @@ class AiApiService {
     return AlbumCleanupResults.fromJson(response.data as Map<String, dynamic>);
   });
 
+  /// 将最多 [limit] 条未处理媒体加入低价值筛选队列（0 表示全部），返回实际入队数。
   Future<int> scanCleanup(int limit) => ApiClient.guard(() async {
     final response = await _client.postJson(
       '/API/ai/cleanup/scan',
@@ -201,14 +214,17 @@ class AiApiService {
     return response.data['enqueued'] as int;
   });
 
+  /// 恢复已暂停的服务端 AI 处理队列。
   Future<void> resumeQueue() => ApiClient.guard(() async {
     await _client.postJson('/API/ai/resume', data: const {});
   });
 
+  /// 重新入队所有失败的低价值清理任务。
   Future<void> retryCleanup() => ApiClient.guard(() async {
     await _client.postJson('/API/ai/retry', data: {'capability': 'cleanup'});
   });
 
+  /// 查询指定媒体的同捆绑组成员及拍摄时间接近/画面相似的关联候选。
   Future<AiSearchResult> relatedMedia(String id, CancelToken token) =>
       ApiClient.guard(() async {
         final response = await _client.get(

@@ -1,9 +1,14 @@
+// 通用 Markdown 只读查看器：支持整页滚动与嵌入式收缩布局，统一外链打开、网络图占位与复选框样式。
+
 import 'package:flutter/material.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'md_style_sheet.dart';
 
+/// 通用只读 Markdown 视图；[shrinkWrap] 为 `true` 时切换为 `MarkdownBody`，供外部滚动容器嵌套使用。
+///
+/// 未提供 [onTapLink] 时默认使用系统外部浏览器打开合法链接。
 class MdViewer extends StatelessWidget {
   final String data;
   final bool selectable;

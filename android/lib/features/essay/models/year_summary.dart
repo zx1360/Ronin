@@ -1,7 +1,7 @@
+// 随笔年度与全时段写作汇总模型，统计始终从随笔集合实时派生。
 import 'package:torrid/features/essay/models/essay.dart';
 
-// 随笔年度信息类
-
+/// 随笔年度汇总；[year] 为 `'-1'` 时代表全时段汇总，此时 [monthSummaries] 按年份分桶。
 class YearSummary {
   final String year;
 
@@ -59,8 +59,7 @@ class YearSummary {
   }
 }
 
-// 随笔月度信息类
-
+/// 随笔分时段（月份或全时段下的年份）篇数与字数统计。
 class MonthSummary {
   final String month;
 

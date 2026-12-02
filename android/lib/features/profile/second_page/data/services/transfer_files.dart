@@ -1,9 +1,11 @@
+// 同步附件两阶段安装器：先在同分区临时目录暂存下载图片，切换目录并写库失败时按逆序回滚。
+
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
 import 'package:torrid/core/services/debug/logging_service.dart';
 
-/// 逐文件安装下载图片；导入失败时恢复被覆盖的文件。
+/// 逐文件安装下载图片并与数据库提交绑定；任意一步失败时逆序恢复被覆盖或移入的文件。
 class TransferFiles {
   TransferFiles._(this.target, this.work, this.staged);
 
@@ -12,6 +14,7 @@ class TransferFiles {
   final Directory staged;
   bool _keepBackup = false;
 
+  /// 在 [target] 的同级父目录下创建 `.sync-*` 工作目录，确保 `rename` 落在同一文件系统上原子生效。
   static Future<TransferFiles> create(Directory target) async {
     await target.parent.create(recursive: true);
     final work = await target.parent.createTemp('.sync-');
@@ -19,6 +22,9 @@ class TransferFiles {
     return TransferFiles._(target, work, staged);
   }
 
+  /// 将 [staged] 内图片移入 [target] 后执行 [writeData]；出错时按逆序还原所有移动操作。
+  ///
+  /// 若回滚自身也失败，则保留 `previous/` 备份目录并阻止 [dispose] 删除，以便人工恢复旧文件。
   Future<void> apply(Future<void> Function() writeData) async {
     final previous = Directory(p.join(work.path, 'previous'));
     final undo = <(File, File)>[];
@@ -66,6 +72,7 @@ class TransferFiles {
     }
   }
 
+  /// 清理临时工作目录；当回滚失败触发备份保留标记时跳过删除。
   Future<void> dispose() async {
     if (_keepBackup) return;
     try {

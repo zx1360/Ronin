@@ -1,19 +1,22 @@
 """SQLite 数据访问层（标准库 sqlite3）。
 
 建表引用后端 references/db/comix.sql；连接按调用关闭，多步写入使用
-transaction()（BEGIN IMMEDIATE），单条语句自动提交；结果为可序列化 dict。
+transaction()（BEGIN IMMEDIATE），查询与单语句写入使用 connect()（自动提交）；
+查询结果统一为可序列化 dict。
 """
+
 from __future__ import annotations
 
 import contextlib
 import re
 import sqlite3
-from typing import Iterable, Iterator, Optional
+from collections.abc import Iterable, Iterator
 
 from . import config
 
-# 本地时间文本，与 Go 侧 dbutil 的存储格式一致
-_NOW = "strftime('%Y-%m-%d %H:%M:%f', 'now', 'localtime')"
+# 本地时间文本表达式，与 Go 侧 dbutil 的存储格式一致
+NOW_SQL = "strftime('%Y-%m-%d %H:%M:%f', 'now', 'localtime')"
+_NOW = NOW_SQL
 
 BUSY_TIMEOUT_SEC = 10
 
@@ -28,13 +31,13 @@ def _open() -> sqlite3.Connection:
     conn = sqlite3.connect(config.DB_FILE, timeout=BUSY_TIMEOUT_SEC, isolation_level=None)
     conn.row_factory = _dict_row
     conn.execute("PRAGMA foreign_keys = ON")
-    conn.execute("PRAGMA busy_timeout = %d" % (BUSY_TIMEOUT_SEC * 1000))
+    conn.execute(f"PRAGMA busy_timeout = {BUSY_TIMEOUT_SEC * 1000}")
     return conn
 
 
 @contextlib.contextmanager
 def connect() -> Iterator[sqlite3.Connection]:
-    """读取用连接（退出即关闭，不持有事务）。"""
+    """自动提交连接（供查询与单语句写入使用，退出即关闭，不开启显式事务）。"""
     conn = _open()
     try:
         yield conn
@@ -99,10 +102,8 @@ def register_site(code: str, name: str, base_url: str) -> int:
         return row["id"]
 
 
-def _site_row(row: Optional[dict]) -> Optional[dict]:
-    """站点行归一化：SQLite 的 0/1 还原为布尔，保持 CLI JSON 契约不变。"""
-    if row is None:
-        return None
+def _site_row(row: dict) -> dict:
+    """将 SQLite 的 enabled(0/1) 还原为布尔，保持 CLI JSON 契约一致。"""
     row["enabled"] = bool(row["enabled"])
     return row
 
@@ -113,10 +114,10 @@ def list_sites() -> list[dict]:
     return [_site_row(r) for r in rows]
 
 
-def get_site_by_code(code: str) -> Optional[dict]:
+def get_site_by_code(code: str) -> dict | None:
     with connect() as conn:
         row = conn.execute("SELECT * FROM comic_sites WHERE code = ?", (code,)).fetchone()
-    return _site_row(row)
+    return _site_row(row) if row is not None else None
 
 # 漫画
 
@@ -149,7 +150,7 @@ def insert_comic(
         return comic_id
 
 
-def find_comic_by_site(site_id: int, site_comic_id: str) -> Optional[dict]:
+def find_comic_by_site(site_id: int, site_comic_id: str) -> dict | None:
     with connect() as conn:
         return conn.execute(
             "SELECT * FROM comics WHERE site_id = ? AND site_comic_id = ?",
@@ -172,7 +173,7 @@ def find_comics_by_title(title: str) -> list[dict]:
         ).fetchall()
 
 
-def get_comic(comic_id: int) -> Optional[dict]:
+def get_comic(comic_id: int) -> dict | None:
     with connect() as conn:
         return conn.execute(
             """
@@ -235,7 +236,7 @@ def update_comic_meta(
             SET title = ?, title_normalized = ?, detail_url = ?, author = ?,
                 status = ?, total_chapters = ?, max_chapter_no = ?,
                 cover_url = CASE WHEN ? <> '' THEN ? ELSE cover_url END,
-                updated_at = {_NOW}
+                updated_at = {NOW_SQL}
             WHERE id = ?
             """,
             (title, normalize_title(title), detail_url, author, status,
@@ -244,36 +245,22 @@ def update_comic_meta(
 
 
 def set_cover_url(comic_id: int, cover_url: str, force: bool = False) -> None:
-    """写入站点封面地址。
-
-    默认仅在原值为空时写入（保留既有值）；force=True 时覆盖
-    （用于修复历史数据中解析错误或缺失的地址）。
-    """
+    """写入站点封面地址；空值忽略，默认仅在原值为空时回填，force=True 时覆盖。"""
     if not cover_url:
         return
     with connect() as conn:
-        if force:
-            conn.execute(
-                f"""
-                UPDATE comics
-                SET cover_url = ?, updated_at = {_NOW}
-                WHERE id = ? AND cover_url IS NOT ?
-                """,
-                (cover_url, comic_id, cover_url),
-            )
-        else:
-            conn.execute(
-                f"""
-                UPDATE comics
-                SET cover_url = ?, updated_at = {_NOW}
-                WHERE id = ? AND cover_url = ''
-                """,
-                (cover_url, comic_id),
-            )
+        conn.execute(
+            f"""
+            UPDATE comics
+            SET cover_url = ?, updated_at = {NOW_SQL}
+            WHERE id = ? AND cover_url IS NOT ? AND (? OR cover_url = '')
+            """,
+            (cover_url, comic_id, cover_url, force),
+        )
 
 
 def delete_comic(comic_id: int) -> bool:
-    """删除漫画及其章节/任务（级联），返回是否删除成功。"""
+    """删除漫画及其章节、图片索引与下载任务（级联），返回是否删除成功。"""
     with connect() as conn:
         return conn.execute("DELETE FROM comics WHERE id = ?", (comic_id,)).rowcount > 0
 
@@ -307,7 +294,7 @@ def insert_chapters(
                     del occupied[no]
                     break
             conn.execute(
-                f"UPDATE comic_chapters SET chapter_no = ?, updated_at = {_NOW} WHERE id = ?",
+                f"UPDATE comic_chapters SET chapter_no = ?, updated_at = {NOW_SQL} WHERE id = ?",
                 (new_no, chapter_id),
             )
             occupied[new_no] = chapter_id
@@ -416,19 +403,21 @@ def chapters_to_download(comic_id: int) -> list[dict]:
 
 
 def start_task(comic_id: int, chapter_id: int) -> None:
+    """将章节下载任务置为 running（按 chapter_id 幂等覆盖上次任务记录）。"""
     with connect() as conn:
         conn.execute(
             f"""
             INSERT INTO comic_download_tasks (comic_id, chapter_id, status, started_at)
-            VALUES (?, ?, 'running', {_NOW})
+            VALUES (?, ?, 'running', {NOW_SQL})
             ON CONFLICT (chapter_id) DO UPDATE
-            SET status = 'running', image_count = 0, error = '', started_at = {_NOW}, finished_at = NULL
+            SET status = 'running', image_count = 0, error = '', started_at = {NOW_SQL}, finished_at = NULL
             """,
             (comic_id, chapter_id),
         )
 
 
 def finish_download(chapter_id: int, images: list[dict] | None, error: str = "") -> None:
+    """同事务提交章节下载结果：有图时重建 comic_images 并置 done，否则置 failed。"""
     status = "done" if images else "failed"
     count = len(images) if images else 0
     with transaction() as conn:
@@ -443,7 +432,7 @@ def finish_download(chapter_id: int, images: list[dict] | None, error: str = "")
             )
         conn.execute(
             f"""
-            UPDATE comic_chapters SET status = ?, page_count = ?, error = ?, updated_at = {_NOW}
+            UPDATE comic_chapters SET status = ?, page_count = ?, error = ?, updated_at = {NOW_SQL}
             WHERE id = ?
             """,
             (status, count, error, chapter_id),
@@ -451,7 +440,7 @@ def finish_download(chapter_id: int, images: list[dict] | None, error: str = "")
         conn.execute(
             f"""
             UPDATE comic_download_tasks
-            SET status = ?, image_count = ?, error = ?, finished_at = {_NOW}
+            SET status = ?, image_count = ?, error = ?, finished_at = {NOW_SQL}
             WHERE chapter_id = ?
             """,
             (status, count, error, chapter_id),
@@ -466,7 +455,7 @@ def recover_running_tasks(comic_id: int | None = None) -> int:
     """
     sql = (
         "UPDATE comic_download_tasks "
-        f"SET status = 'failed', error = '进程中断，任务未完成', finished_at = {_NOW} "
+        f"SET status = 'failed', error = '进程中断，任务未完成', finished_at = {NOW_SQL} "
         "WHERE status = 'running'"
     )
     args: tuple = ()
@@ -480,11 +469,12 @@ def recover_running_tasks(comic_id: int | None = None) -> int:
 
 
 def set_cover_image(comic_id: int, cover_path: str, *, force: bool = False) -> None:
+    """更新本地封面路径；默认仅在原值为空时写入，force=True 时允许覆盖或清空。"""
     with connect() as conn:
         conn.execute(
             f"""
             UPDATE comics
-            SET cover_image = ?, updated_at = {_NOW}
+            SET cover_image = ?, updated_at = {NOW_SQL}
             WHERE id = ? AND cover_image IS NOT ? AND (? OR cover_image = '')
             """,
             (cover_path, comic_id, cover_path, force),
@@ -500,7 +490,7 @@ def get_cover_image(comic_id: int) -> str:
     return row["cover_image"] if row else ""
 
 
-def first_images_by_comic(comic_id: Optional[int] = None) -> dict[int, str]:
+def first_images_by_comic(comic_id: int | None = None) -> dict[int, str]:
     """批量返回各漫画首章首图的相对路径（单条 SQL，避免逐部查询）。"""
     where = "WHERE ch.status = 'done'"
     args: tuple = ()

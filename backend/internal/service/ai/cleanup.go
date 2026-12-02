@@ -1,5 +1,7 @@
 package ai
 
+// 低价值媒体筛选（CapCleanup）：汇总图像/视频抽帧、备注与邻近上下文交给 VLM 生成供人工审核的删除建议。
+
 import (
 	"context"
 	"encoding/base64"
@@ -128,6 +130,7 @@ func cleanupImages(ctx context.Context, asset model.MediaAsset) ([]string, error
 	case strings.HasPrefix(contentType, "video/"), contentType == "image/gif":
 		info, err := media_probe.ProbeVideoContext(ctx, asset.ID, path)
 		if err != nil || info.HasAudio || info.DurationMs <= 0 {
+			// 带音轨视频不自动推荐删除，留给人工判断。
 			return nil, err
 		}
 		images := make([]string, 0, 3)
@@ -140,7 +143,7 @@ func cleanupImages(ctx context.Context, asset model.MediaAsset) ([]string, error
 		}
 		return images, nil
 	case strings.HasPrefix(contentType, "image/"):
-		source, err := resolveSource(mediaPaths{
+		source, err := resolveSource(ctx, mediaPaths{
 			Media: path, Preview: PreviewAbsPath(asset.PreviewPath), Thumb: ThumbAbsPath(asset.ThumbPath),
 		}, model.TierAI, asset.ID)
 		if err != nil {
@@ -167,5 +170,3 @@ func cleanupReferenceImage(ctx context.Context, id uuid.UUID) string {
 	}
 	return base64.StdEncoding.EncodeToString(raw)
 }
-
-func (e *Engine) Paused() bool { return e.paused.Load() }

@@ -1,3 +1,4 @@
+// Booklet 本机 SQLite 持久化与跨端增量同步存储，负责事务写入、乐观锁校验与跨表一致性约束。
 import 'dart:convert';
 
 import 'package:drift/drift.dart';
@@ -11,6 +12,8 @@ import 'package:torrid/features/booklet/models/style.dart';
 import 'package:torrid/features/booklet/models/task.dart';
 import 'package:torrid/features/booklet/utils/checkin_stats.dart';
 
+/// 封装 `booklet_styles` 与 `booklet_records` 表的查询、事务写入、增量同步与全量快照导出。
+/// 样式统计字段不落盘，由 [stylesWithStats] 基于当前记录集实时重算。
 class BookletStore {
   BookletStore(this.db);
 
@@ -20,11 +23,13 @@ class BookletStore {
       db.select(db.bookletRecords)
         ..orderBy([(row) => OrderingTerm.desc(row.date)]);
 
+  /// 监听原始样式列表（不含派生统计字段，由上层 provider 通过 [stylesWithStats] 补齐）。
   Stream<List<Style>> watchStyles() => db
       .select(db.bookletStyles)
       .watch()
       .map((rows) => rows.map(_style).toList());
 
+  /// 按 `date` 降序监听全部打卡记录。
   Stream<List<Record>> watchRecords() =>
       _records().watch().map((rows) => rows.map(_record).toList());
 
@@ -34,6 +39,7 @@ class BookletStore {
   Future<List<Record>> records() async =>
       (await _records().get()).map(_record).toList();
 
+  // 数据库表不存派生统计，先置 0 再由 stylesWithStats 统一重算。
   Style _style(BookletStyle row) => Style(
     id: row.id,
     startDate: dateFromJson(row.startDate),
@@ -76,11 +82,13 @@ class BookletStore {
     updatedAt: record.updatedAt!,
   );
 
+  // 跨表结构不变量：记录的 taskCompletion 键集必须与所属样式 tasks 的 ID 集合严格一一对应。
   bool _matchesStyle(Record record, Style? style) =>
       style != null &&
       record.taskCompletion.length == style.tasks.length &&
       style.tasks.every((task) => record.taskCompletion.containsKey(task.id));
 
+  /// 检查今日是否已存在新启用的样式或今日打卡记录，用于新建样式前确认是否替换当日数据。
   Future<bool> hasDataToday() async {
     final today = dateToJson(getTodayDate());
     return (await db
@@ -93,6 +101,11 @@ class BookletStore {
         null;
   }
 
+  /// 事务内保存或清空单日打卡记录：
+  /// 1. 跨表校验所属样式存在且任务键集一致；
+  /// 2. 按 `(styleId, date)` 比对 `id` 与微秒级 `updatedAt` 实现乐观锁，冲突时抛 [StateError]；
+  /// 3. 留言、心情与任务勾选全为空时视为删除：写墓碑并移除旧行；
+  /// 4. 非空写入时以旧版本或历史墓碑时间为基线单调推进 `updatedAt`。
   Future<void> putRecord({required String styleId, required Record record}) =>
       db.transaction(() async {
         final style = await (db.select(
@@ -141,6 +154,9 @@ class BookletStore {
             );
       });
 
+  /// 事务内创建新打卡样式（要求 1–5 个不重复的非空任务）。
+  /// 若当日已有样式或打卡且 `replaceToday` 为 `false`，抛 [StateError] 防止静默覆盖；
+  /// 替换时为被删记录与样式写墓碑，并将样式墓碑版本抬升至不早于其关联记录，避免跨端合并冲突。
   Future<void> createStyle({
     required Style style,
     required bool replaceToday,
@@ -171,6 +187,7 @@ class BookletStore {
     };
     for (final item in removedRecords) {
       await db.deleteVersion('booklet', 'records', item.id, item.updatedAt);
+      // 样式墓碑时间不得早于其下被删记录，保证远端合并时先/同步淘汰整组数据。
       if (versions[item.styleId]?.isBefore(item.updatedAt) == true) {
         versions[item.styleId] = item.updatedAt;
       }
@@ -189,6 +206,7 @@ class BookletStore {
         .insert(_styleRow(style.copyWith(updatedAt: nextUserDataTime())));
   });
 
+  /// 事务内比对本机样式与远端同步批次（含样式墓碑），计算需同步的任务配图路径集合。
   Future<Set<String>> syncImages(UserDataBatch sync) =>
       db.transaction(() async {
         return syncAttachmentPaths(
@@ -206,6 +224,10 @@ class BookletStore {
         );
       });
 
+  /// 单事务内合并远端增量数据、墓碑与主机同步游标：
+  /// - 依据 `updatedAt`（LWW）与墓碑版本裁决本机/远端去留；
+  /// - 若已有记录变更了 `(styleId, date)`，先删后写避免触发唯一索引冲突；
+  /// - 批写后对受影响样式重查并校验所有关联记录的 [_matchesStyle]，不一致则回滚整个事务。
   Future<void> syncData(
     UserDataBatch sync, {
     required String address,
@@ -255,6 +277,7 @@ class BookletStore {
         continue;
       }
       final row = _recordRow(incoming);
+      // 记录迁移到其他样式或日期时先删除旧行，防止同批写入触发 UNIQUE (style_id, date) 冲突。
       if (old != null && (old.styleId != row.styleId || old.date != row.date)) {
         recordsToRemove.add(row.id);
       }
@@ -292,6 +315,7 @@ class BookletStore {
     await db.saveSyncCursor(address, 'booklet', sync.cursor);
   });
 
+  /// 事务内导出 `sync_version: 2` 全量快照（样式附带重算后的统计字段）及全部任务配图路径。
   Future<({Map<String, dynamic> data, Iterable<String> images})> snapshot() =>
       db.transaction(() async {
         final allRecords = await records();
@@ -310,6 +334,7 @@ class BookletStore {
       });
 }
 
+/// 按 `styleId` 分组记录并为每个 [Style] 实时重算有效打卡、全完成与最长连续天数。
 List<Style> stylesWithStats(Iterable<Style> styles, Iterable<Record> records) {
   final grouped = <String, List<Record>>{};
   for (final record in records) {

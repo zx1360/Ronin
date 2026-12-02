@@ -7,19 +7,22 @@
 from __future__ import annotations
 
 import base64
+import functools
 import json
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any
 
 import numpy as np
 
-from .paths import siglip_dir
+from .paths import (
+    SIGLIP_PREPROCESSOR_FILE,
+    SIGLIP_TEXT_FILE,
+    SIGLIP_TOKENIZER_FILE,
+    SIGLIP_VISION_FILE,
+    siglip_dir,
+)
 from .protocol import log
-
-VISION_FILE = "vision_model_quantized.onnx"
-TEXT_FILE = "text_model_quantized.onnx"
-TOKENIZER_FILE = "tokenizer.json"
-PREPROCESSOR_FILE = "preprocessor_config.json"
+from .providers import create_onnx_session
 
 DEFAULT_MAX_LENGTH = 64
 DEFAULT_IMAGE_SIZE = 224
@@ -29,9 +32,9 @@ class SiglipEmbedder:
     """SigLIP 双塔编码器（视觉塔 + 文本塔），按需加载。"""
 
     def __init__(self) -> None:
-        self._vision = None
-        self._text = None
-        self._tokenizer = None
+        self._vision: Any = None
+        self._text: Any = None
+        self._tokenizer: Any = None
         self._device = "auto"
         self._image_size = DEFAULT_IMAGE_SIZE
         self._mean = 0.5
@@ -40,7 +43,7 @@ class SiglipEmbedder:
 
     # ---------- 加载 ----------
 
-    def ensure_loaded(self, params: Dict[str, Any] | None = None, *, text: bool = False) -> None:
+    def ensure_loaded(self, params: dict[str, Any] | None = None, *, text: bool = False) -> None:
         self._device = str((params or {}).get("device", "auto"))
         if text:
             if self._text is None:
@@ -48,8 +51,8 @@ class SiglipEmbedder:
         elif self._vision is None:
             self._load_vision()
 
-    def loaded_models(self) -> List[str]:
-        names = []
+    def loaded_models(self) -> list[str]:
+        names: list[str] = []
         if self._vision is not None:
             names.append("siglip_vision")
         if self._text is not None:
@@ -58,34 +61,21 @@ class SiglipEmbedder:
             names.append("siglip_tokenizer")
         return names
 
-    def _session(self, path: Path):
-        import onnxruntime as ort
-
-        from .providers import providers_for
-        from .threads import intra_op_threads
-
-        options = ort.SessionOptions()
-        options.intra_op_num_threads = intra_op_threads()
-        options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
-        # 向量编码固定 CPU：切 DirectML 会让向量空间偏移，详见 providers.py
-        chosen = providers_for("embed", self._device)
-        log(f"加载 ONNX 模型: {path.name}（{chosen[0]}）")
-        return ort.InferenceSession(str(path), sess_options=options, providers=chosen)
-
     def _load_vision(self) -> None:
         directory = siglip_dir()
-        path = directory / VISION_FILE
+        path = directory / SIGLIP_VISION_FILE
         if not path.is_file():
             raise FileNotFoundError(f"缺少模型文件 {path}（运行 tools/ai/install.ps1）")
         self._read_preprocessor(directory)
-        self._vision = self._session(path)
+        # 向量编码固定 CPU EP，保持向量空间一致（详见 providers.py）
+        self._vision = create_onnx_session(path, "embed", self._device)
 
     def _load_text(self) -> None:
         from tokenizers import Tokenizer
 
         directory = siglip_dir()
-        model_path = directory / TEXT_FILE
-        tokenizer_path = directory / TOKENIZER_FILE
+        model_path = directory / SIGLIP_TEXT_FILE
+        tokenizer_path = directory / SIGLIP_TOKENIZER_FILE
         if not model_path.is_file():
             raise FileNotFoundError(f"缺少模型文件 {model_path}（运行 tools/ai/install.ps1）")
         if not tokenizer_path.is_file():
@@ -95,12 +85,13 @@ class SiglipEmbedder:
         tokenizer = Tokenizer.from_file(str(tokenizer_path))
         tokenizer.enable_truncation(max_length=self._max_length)
         tokenizer.enable_padding(length=self._max_length)
-        self._text, self._tokenizer = self._session(model_path), tokenizer
+        self._text = create_onnx_session(model_path, "embed", self._device)
+        self._tokenizer = tokenizer
         log("分词器已就绪")
 
     def _read_preprocessor(self, directory: Path) -> None:
         """读取官方预处理参数（尺寸/均值/方差），缺失时退回 SigLIP 默认值。"""
-        path = directory / PREPROCESSOR_FILE
+        path = directory / SIGLIP_PREPROCESSOR_FILE
         if not path.is_file():
             return
         try:
@@ -119,7 +110,7 @@ class SiglipEmbedder:
 
     # ---------- 推理 ----------
 
-    def embed_image(self, path: str) -> Dict[str, Any]:
+    def embed_image(self, path: str) -> dict[str, Any]:
         session = self._vision
         if session is None:
             raise RuntimeError("视觉塔尚未加载")
@@ -129,7 +120,7 @@ class SiglipEmbedder:
         vector = _pick_embedding(session, outputs)
         return _quantize(vector)
 
-    def embed_text(self, text: str) -> Dict[str, Any]:
+    def embed_text(self, text: str) -> dict[str, Any]:
         session = self._text
         if session is None or self._tokenizer is None:
             raise RuntimeError("文本塔尚未加载")
@@ -139,7 +130,7 @@ class SiglipEmbedder:
         attention_mask = np.asarray([encoding.attention_mask], dtype=np.int64)
 
         available = {item.name for item in session.get_inputs()}
-        inputs: Dict[str, Any] = {}
+        inputs: dict[str, Any] = {}
         if "input_ids" in available:
             inputs["input_ids"] = input_ids
         if "attention_mask" in available:
@@ -167,7 +158,7 @@ class SiglipEmbedder:
         return np.ascontiguousarray(array[None, ...], dtype=np.float32)
 
 
-def _pick_embedding(session, outputs) -> np.ndarray:
+def _pick_embedding(session: Any, outputs: list[Any]) -> np.ndarray:
     """从模型输出中挑出池化后的句/图向量。"""
     preferred = ("pooler_output", "image_embeds", "text_embeds", "embeddings")
     for index, meta in enumerate(session.get_outputs()):
@@ -187,7 +178,7 @@ def _pick_embedding(session, outputs) -> np.ndarray:
     raise RuntimeError("无法从模型输出中解析向量")
 
 
-def _quantize(vector: np.ndarray) -> Dict[str, Any]:
+def _quantize(vector: np.ndarray) -> dict[str, Any]:
     """L2 归一化 → per-vector 最大绝对值量化 → base64 int8。"""
     vector = np.asarray(vector, dtype=np.float32).reshape(-1)
     norm = float(np.linalg.norm(vector))
@@ -205,11 +196,6 @@ def _quantize(vector: np.ndarray) -> Dict[str, Any]:
     }
 
 
-_embedder: SiglipEmbedder | None = None
-
-
+@functools.cache
 def get_embedder() -> SiglipEmbedder:
-    global _embedder
-    if _embedder is None:
-        _embedder = SiglipEmbedder()
-    return _embedder
+    return SiglipEmbedder()

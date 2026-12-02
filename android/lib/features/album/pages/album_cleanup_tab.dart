@@ -1,8 +1,11 @@
+// 推荐删除复核标签页：覆盖近重复分组对比、AI 低价值候选与已保留清单，支持批量保留与标记待删除。
+
 import 'dart:async';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:torrid/core/utils/util.dart';
 import 'package:torrid/features/album/models/deletion_review.dart';
 import 'package:torrid/features/album/providers/album_providers.dart';
 import 'package:torrid/features/album/services/ai_api_service.dart';
@@ -14,6 +17,12 @@ import 'package:torrid/features/gallery/widgets/media_viewer_page.dart';
 
 enum _ReviewKind { duplicates, candidates, kept }
 
+/// 推荐删除复核页；通过 [active] 感知标签页可见性以启停请求与低价值队列轮询。
+///
+/// 状态流转与取消不变量：
+/// - 切离标签页或销毁时立即取消 `_read`、`_previewRead` 与 `_poll` 定时器，禁止后台空转；
+/// - 切入或切换子模式时自动加载 `candidates`/`kept`，`duplicates` 因服务端计算昂贵仅由用户显式触发；
+/// - 写操作期间通过 `_writing` 互斥并取消读/轮询；`duplicates` 视图写后就地裁剪分组（<2 项解散），避免重算。
 class AlbumCleanupTab extends ConsumerStatefulWidget {
   const AlbumCleanupTab({super.key, required this.active});
 
@@ -106,6 +115,7 @@ class _AlbumCleanupTabState extends ConsumerState<AlbumCleanupTab>
           if (!mounted || token.isCancelled) return;
           setState(() => _kept = kept);
         case _ReviewKind.candidates:
+          // 已翻页或用户正多选时，后台轮询仅查 limit=1 刷新队列计数，不重置已展开列表。
           final statusOnly =
               quiet && (_nextOffset > 30 || _selected.isNotEmpty);
           final scan = await api.cleanupResults(
@@ -128,6 +138,7 @@ class _AlbumCleanupTabState extends ConsumerState<AlbumCleanupTab>
               _hasMore = scan.hasMore;
             }
           });
+          // 仅在标签页可见、队列未暂停且仍有待处理项时调度下一次 4s 轮询。
           if (widget.active &&
               !scan.paused &&
               scan.pending + scan.running > 0) {
@@ -281,6 +292,7 @@ class _AlbumCleanupTabState extends ConsumerState<AlbumCleanupTab>
     );
   }
 
+  /// 按需加载点击项前后最多 41 条近重复媒体的完整元数据后进入全屏复核，避免大分组一次查全表。
   Future<void> _openDuplicates(List<DuplicateMedia> items, int index) async {
     if (_previewRead != null) return;
     final token = CancelToken();
@@ -690,7 +702,7 @@ class _CleanupMediaCard extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          mediaFileName(path),
+                          fileNameOf(path),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),

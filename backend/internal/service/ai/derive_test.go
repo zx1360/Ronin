@@ -1,5 +1,7 @@
 package ai
 
+// AI 派生图路径推导约定与能力输入指纹契约测试。
+
 import (
 	"path/filepath"
 	"testing"
@@ -8,8 +10,8 @@ import (
 	"monarch/internal/model"
 )
 
-// TestAIDerivedPath 派生路径必须与库内既有的 6.9 万张 `*_ai.jpg` 完全一致，
-// 否则会为同一张媒体反复生成、并且永远命中不到缓存。
+// TestAIDerivedPath 验证派生路径遵循 GALLERY_DIR/AI/<ym>/<stem>_ai.jpg 命名约定，
+// 以确保复用既有缓存文件而不重复生成。
 func TestAIDerivedPath(t *testing.T) {
 	config.AppConf.GalleryDir = filepath.Join("C:", "Gallery")
 	gallery := config.AppConf.GalleryDir

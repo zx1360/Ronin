@@ -1,3 +1,5 @@
+// 翻页式漫画阅读页：基于 PhotoViewGallery 实现缩放翻页、左右点击热区、邻页预加载与单页导出。
+
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -21,6 +23,7 @@ import 'package:torrid/features/comic/common/controls_auto_hide_mixin.dart';
 import 'package:torrid/features/comic/common/reader_utils.dart';
 import 'package:torrid/providers/api_client/api_client_provider.dart';
 
+/// 翻页阅读模式页面，支持本地离线与在线章节阅读及当前页保存到系统公共目录。
 class ComicReadPage extends ConsumerStatefulWidget {
   final ComicInfo comicInfo;
   final List<ChapterInfo> chapters;
@@ -186,7 +189,7 @@ class _ComicReadPageState extends ConsumerState<ComicReadPage>
 
   @override
   Widget build(BuildContext context) {
-    // 图片信息的获取(兼容在线阅读)
+    // 在线章节列表不含页明细，images 为空时按需拉取远端章节图片列表。
     AsyncValue<List<Map<String, dynamic>>> imagesAsync;
     if (images.isEmpty) {
       imagesAsync = ref.watch(
@@ -202,7 +205,6 @@ class _ComicReadPageState extends ConsumerState<ComicReadPage>
         onTap: handleTapToggle,
         child: Stack(
           children: [
-            // 漫画阅读区域
             AsyncValueWidget(
               asyncValue: imagesAsync,
               dataBuilder: (data) {
@@ -211,7 +213,7 @@ class _ComicReadPageState extends ConsumerState<ComicReadPage>
               },
             ),
 
-            // 点击翻页区
+            // 左右 1/4 宽度作为单击翻页热区，中间区域留给控制栏显隐切换。
             ...[
               Positioned(
                 top: 0,
@@ -235,9 +237,8 @@ class _ComicReadPageState extends ConsumerState<ComicReadPage>
               ),
             ],
 
-            // 顶部控制栏
             if (showControls)
-              TopControllBar(
+              TopControlBar(
                 comicName: widget.comicInfo.comicName,
                 chapterName: currentChapter.dirName,
                 currentNum: _currentImageIndex,
@@ -246,9 +247,8 @@ class _ComicReadPageState extends ConsumerState<ComicReadPage>
                 isMerging: _isSaving,
               ),
 
-            // 底部控制栏 - 只有当图片数量大于1时才显示进度条和翻页按钮
             if (showControls)
-              BottomControllBar(
+              BottomControlBar(
                 prevFunc: _prevChapter,
                 nextFunc: _nextChapter,
                 slideVal: sliderValue(_currentImageIndex, imageCount),
@@ -268,7 +268,7 @@ class _ComicReadPageState extends ConsumerState<ComicReadPage>
     );
   }
 
-  /// 预加载相邻图片（前后各1张）
+  /// 预加载当前页前后各 1 张图片以减少翻页闪烁。
   void _precacheAdjacentImages(int currentIndex) {
     final indicesToPrecache = [currentIndex - 1, currentIndex + 1];
     for (final i in indicesToPrecache) {
@@ -313,7 +313,6 @@ class _ComicReadPageState extends ConsumerState<ComicReadPage>
         setState(() {
           _currentImageIndex = index;
         });
-        // 预加载前后图片
         _precacheAdjacentImages(index);
       },
       pageController: _pageController,

@@ -1,3 +1,11 @@
+"""网络请求安全控制、超时保护与章节图片原子下载工具。
+
+提供公开地址 SSRF 校验、隔离环境代理的 HTTP 会话、单页流式校验下载、
+`.downloading` 临时目录原子提交以及已落盘章节目录扫描复用。
+"""
+
+from __future__ import annotations
+
 import ipaddress
 import os
 import random
@@ -7,9 +15,10 @@ import socket
 import sys
 import threading
 import time
+from collections.abc import Callable
 from functools import cache
 from pathlib import Path
-from typing import Callable
+from typing import Any, TypeVar
 from urllib.parse import urljoin, urlsplit
 
 import requests
@@ -22,17 +31,19 @@ from .image_size import ImageSizeError, get_image_info, get_image_size
 MAX_IMAGE_BYTES = 64 * 1024 * 1024
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".jpe", ".jfif", ".png", ".webp", ".gif", ".bmp"}
 
+_T = TypeVar("_T")
+
 
 class OperationTimeoutError(RuntimeError):
     """阻塞操作超出上限时间（如驱动/浏览器启动挂死），调用方应立即中止而非重试。"""
 
 
-def run_with_timeout(fn: Callable[[], object], timeout_sec: float) -> object:
+def run_with_timeout(fn: Callable[[], _T], timeout_sec: float) -> _T:
     """在守护线程中执行 fn 并等待结果；超时抛 OperationTimeoutError。
 
-    用于防止 playwright 等第三方库在驱动/浏览器启动失败时挂死整个下载进程。
+    用于防止 Playwright 等外部驱动启动卡死整个下载进程。
     """
-    box: dict = {}
+    box: dict[str, Any] = {}
 
     def _runner() -> None:
         try:
@@ -46,12 +57,12 @@ def run_with_timeout(fn: Callable[[], object], timeout_sec: float) -> object:
     if thread.is_alive():
         raise OperationTimeoutError(f"操作超过 {timeout_sec:.0f}s 未完成(疑似卡死，已放弃等待)")
     if "error" in box:
-        raise box["error"]  # type: ignore[misc]
-    return box.get("value")
+        raise box["error"]
+    return box["value"]
 
 
 def random_sleep(base: float, jitter: float) -> None:
-    """随机等待，降低短时间高频请求特征。"""
+    """按 [base, base + jitter) 随机等待，降低连续请求频率特征。"""
     time.sleep(base + jitter * random.random())
 
 
@@ -60,10 +71,10 @@ def _user_agent() -> UserAgent:
     return UserAgent()
 
 
-def get_random_headers() -> dict:
-    """生成随机请求头。"""
+def get_random_headers(user_agent: str | None = None) -> dict[str, str]:
+    """生成浏览器风格请求头；未显式传入 user_agent 时随机选取。"""
     return {
-        "User-Agent": _user_agent().random,
+        "User-Agent": user_agent or _user_agent().random,
         "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
         "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
         "Upgrade-Insecure-Requests": "1",
@@ -74,6 +85,7 @@ def get_random_headers() -> dict:
 
 
 def require_public_url(url: str) -> None:
+    """SSRF 校验：仅放行无内嵌凭据、标准端口(80/443)且全部解析 IP 为公网单播的 HTTP(S) URL。"""
     parsed = urlsplit(url)
     host = parsed.hostname
     if (parsed.scheme not in ("http", "https") or not host or parsed.username is not None
@@ -90,12 +102,15 @@ def require_public_url(url: str) -> None:
 
 
 class PublicHTTPAdapter(HTTPAdapter):
-    def send(self, request, **kwargs):
-        require_public_url(request.url)
+    """每次发包（含重定向目标）前强制执行 SSRF 公网地址校验的 HTTPAdapter。"""
+
+    def send(self, request: requests.PreparedRequest, **kwargs: Any) -> requests.Response:
+        require_public_url(request.url or "")
         return super().send(request, **kwargs)
 
 
 def create_http_session(proxy: str | None) -> requests.Session:
+    """构造带 SSRF 防护、显式代理隔离、CA 证书透传与幂等 GET 退避重试的 HTTP 会话。"""
     session = requests.Session()
     session.trust_env = False
     session.verify = os.getenv("REQUESTS_CA_BUNDLE") or os.getenv("CURL_CA_BUNDLE") or True
@@ -116,7 +131,10 @@ def create_http_session(proxy: str | None) -> requests.Session:
 
 
 def scan_images(save_dir: Path) -> list[dict]:
-    """校验已落盘的章节，供中断后补写图片索引。"""
+    """校验已落盘章节目录并解析每页宽高，供中断后复用原件并补写 comic_images 索引。
+
+    按文件名前缀数字升序排列，强制校验允许的扩展名与 MAX_IMAGE_BYTES 大小上限。
+    """
     entries: list[tuple[int, Path]] = []
     for path in save_dir.iterdir():
         if not path.is_file() or path.name.startswith(".") or path.name.lower() == "thumbs.db":
@@ -145,11 +163,12 @@ def download_image_with_retry(
     timeout: int,
     retries: int,
 ) -> tuple[str, int, int]:
+    """流式下载单页图片至 .part，校验魔数、尺寸与上限后原子落盘；失败清理临时文件并退避重试。"""
     resolved_url = urljoin(chapter_url, image_url)
     partial = page_path.with_suffix(".part")
     headers = get_random_headers()
     headers.update({"Referer": chapter_url, "Accept": "image/webp,image/png,image/jpeg,image/gif,image/bmp"})
-    last_error = None
+    last_error: Exception | None = None
     for attempt in range(retries):
         try:
             deadline = time.monotonic() + timeout
@@ -177,6 +196,11 @@ def download_image_with_retry(
 
 
 def finalize_chapter_dir(temp_dir: Path, final_dir: Path) -> None:
+    """将校验完成的临时目录原子替换至正式目录。
+
+    Windows 下杀毒软件或文件索引器可能短暂占用目录句柄导致 PermissionError，
+    失败时递增退避重试。
+    """
     for attempt in range(3):
         try:
             if final_dir.is_dir():
@@ -198,6 +222,7 @@ def download_pages_atomic(
     image_retry_times: int,
     strict_expected_total: bool,
 ) -> list[dict]:
+    """原子下载整章图片：已落盘有效原件直接复用，否则先写入 .downloading 目录，全部校验通过后提交。"""
     final_dir = Path(save_dir)
     if final_dir.is_dir() and (existing := scan_images(final_dir)):
         return existing
@@ -219,7 +244,7 @@ def download_pages_atomic(
 
     temp_dir.mkdir(parents=True)
     try:
-        images = []
+        images: list[dict] = []
         pad = max(3, len(str(max(expected, len(image_urls)))))
         for i, image_url in enumerate(image_urls, 1):
             name, width, height = download_image_with_retry(

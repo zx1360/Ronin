@@ -1,5 +1,7 @@
 package ai_repo
 
+// AI 任务队列（jobs）的入队、认领、状态流转、重生成与队列统计。
+
 import (
 	"context"
 	"database/sql"
@@ -604,7 +606,7 @@ func ListJobs(capability, status string, limit, offset int) ([]model.AiJob, int,
 	return jobs, total, rows.Err()
 }
 
-// 每种能力只做一次索引存在性检查，不扫描历史任务或探测模型。
+// PendingCapabilities 返回存在待处理任务的能力列表；每种能力只做一次索引存在性检查，不扫描历史任务或探测模型。
 func PendingCapabilities(ctx context.Context) ([]string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()

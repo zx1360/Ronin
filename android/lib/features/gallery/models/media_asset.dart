@@ -1,25 +1,27 @@
-/// 媒体资源模型 - 对应服务端 media_assets 表
-library;
+// 媒体资源领域模型，对应服务端 media_assets 与本机工作副本 gallery_assets 表。
 
 import 'package:json_annotation/json_annotation.dart';
 
 part 'media_asset.g.dart';
 
+/// 画廊媒体资源实体，承载媒体路径、分组关系、留言与非破坏性编辑参数。
 @JsonSerializable(fieldRename: FieldRename.snake)
 class MediaAsset {
   final String id;
+
+  /// 仅在本机 Drift 落库时绑定的图库标识，不参与服务端 JSON 交换。
   @JsonKey(includeFromJson: false, includeToJson: false)
   final String? localLibraryId;
   final DateTime createdAt;
   final DateTime updatedAt;
   final DateTime capturedAt;
 
-  /// 文件相对路径 (服务端路径或本地路径)
+  /// 文件相对路径（服务端相对路径，或同步落盘后的本地路径）。
   final String filePath;
   final String? thumbPath;
   final String? previewPath;
 
-  /// SHA-256 哈希 (base64编码)
+  /// 文件内容 SHA-256 哈希（Base64 编码）。
   final String hash;
   @JsonKey(defaultValue: 0)
   final int sizeBytes;
@@ -29,13 +31,13 @@ class MediaAsset {
   @JsonKey(defaultValue: 0)
   final int syncCount;
 
-  /// 捆绑组主文件ID
+  /// 捆绑组主文件 ID；为 null 表示独立媒体或组主自身。
   final String? groupId;
 
-  /// 对该媒体文件的留言
+  /// 媒体文字备注。
   final String? message;
 
-  /// 编辑参数 JSON (image/video)
+  /// 图片或视频的非破坏性编辑参数 JSON。
   final String? editParams;
 
   const MediaAsset({
@@ -97,18 +99,16 @@ class MediaAsset {
     );
   }
 
-  /// 是否为图片类型
   bool get isImage =>
       mimeType?.startsWith('image/') ?? _isImageByPath(filePath);
 
-  /// 是否为视频类型
   bool get isVideo =>
       mimeType?.startsWith('video/') ?? _isVideoByPath(filePath);
 
-  /// 是否为组主文件 (有其他文件绑定到此文件)
+  /// 未绑定到其他主文件（即非组成员，可作为独立媒体或捆绑组主文件）。
   bool get isGroupLead => groupId == null;
 
-  /// 是否为组成员 (绑定到其他文件)
+  /// 已绑定到其他主文件，属于某捆绑组的非主成员。
   bool get isGroupMember => groupId != null;
 
   static bool _isImageByPath(String path) {

@@ -135,11 +135,7 @@ func resolveTools() (ffmpeg, ffprobe string, err error) {
 	return ffmpegPath, ffprobePath, nil
 }
 
-// 缓存随源文件变化失效，编辑后不沿用旧时长和画面。
-func ProbeVideo(assetID uuid.UUID, srcPath string) (VideoInfo, error) {
-	return ProbeVideoContext(context.Background(), assetID, srcPath)
-}
-
+// ProbeVideoContext 用 ffprobe 探测视频时长、分辨率与音轨，结果按源文件大小和修改时间缓存（源文件变更即失效）。
 func ProbeVideoContext(parent context.Context, assetID uuid.UUID, srcPath string) (VideoInfo, error) {
 	revision, err := revisionOf(assetID, srcPath)
 	if err != nil {
@@ -205,13 +201,9 @@ func ProbeVideoContext(parent context.Context, assetID uuid.UUID, srcPath string
 	return info, nil
 }
 
-// ExtractFrame 用 ffmpeg 提取指定秒数的单帧 JPEG（结果按 assetID + 量化时间点缓存）。
+// ExtractFrameContext 用 ffmpeg 提取指定秒数的单帧 JPEG（结果按 assetID + 量化时间点缓存）。
 //
 // `-ss` 置于 `-i` 之前做输入侧快进，再解码到目标位置输出单帧：又快又准。
-func ExtractFrame(assetID uuid.UUID, srcPath string, sec float64) ([]byte, error) {
-	return ExtractFrameContext(context.Background(), assetID, srcPath, sec)
-}
-
 func ExtractFrameContext(parent context.Context, assetID uuid.UUID, srcPath string, sec float64) ([]byte, error) {
 	return extractFrame(parent, assetID, srcPath, sec, false)
 }
@@ -233,6 +225,7 @@ func extractFrame(parent context.Context, assetID uuid.UUID, srcPath string, sec
 		return nil, err
 	}
 	if info, ok := videoInfos.get(revision); ok && info.DurationMs > 0 {
+		// 将请求时间钳制在末帧之前，避免 ffmpeg seek 超出结尾返回空输出。
 		interval := info.frameInterval
 		if interval <= 0 {
 			interval = 0.05

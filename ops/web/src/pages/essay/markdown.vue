@@ -1,7 +1,10 @@
 <script>
+// 随笔安全 Markdown 渲染器：使用渲染函数 h() 直接构造 VNode（替代 <script setup> + v-html），从根源避免 XSS。
+
 import { h } from 'vue';
 import { imageUrl } from '../../user-data/store.js';
 
+// 仅放行 http/https 链接，拦截 javascript:/data: 等危险伪协议。
 function safeLink(raw) {
   try {
     const url = new URL(raw, window.location.origin);
@@ -22,6 +25,7 @@ function inline(text) {
     else {
       const link = token.match(/^(!?)\[([^\]]*)\]\(([^)]+)\)$/);
       if (link[1]) {
+        // 图片经 imageUrl 限定仅能访问 img_storage/ 下的个人附件并附带鉴权参数，拒绝任意外链或越界路径。
         const path = link[3].replace(/^\/?(?:static\/)?/, '');
         const src = imageUrl(path);
         nodes.push(src ? h('img', { src, alt: link[2], loading: 'lazy' }) : token);
@@ -37,7 +41,7 @@ function inline(text) {
 }
 
 export default {
-  props: { text: { default: '' } },
+  props: { text: { type: String, default: '' } },
   setup(props) {
     return () => {
       const nodes = [], lines = props.text.replaceAll('\r', '').split('\n');

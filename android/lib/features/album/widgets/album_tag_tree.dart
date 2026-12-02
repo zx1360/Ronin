@@ -1,3 +1,5 @@
+// 相册页左侧标签树抽屉：支持多选标签筛选、常用星标展开与直达服务端的标签树增删改。
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:torrid/core/widgets/async_value_widget/async_value_widget.dart';

@@ -1,3 +1,5 @@
+// 画廊全局离线写缓冲单例与写回失败状态提示 Provider。
+
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:torrid/features/gallery/providers/service_providers.dart';
 import 'package:torrid/features/gallery/services/gallery_write_buffer.dart';
@@ -5,6 +7,7 @@ import 'package:torrid/providers/api_client/api_client_provider.dart';
 
 part 'write_buffer_provider.g.dart';
 
+/// 全局 [GalleryWriteBuffer] 单例；监听网络客户端变更以在重连或切服后自动触发回传。
 @Riverpod(keepAlive: true)
 GalleryWriteBuffer galleryWriteBuffer(Ref ref) {
   final db = ref.watch(galleryDatabaseProvider);
@@ -18,6 +21,7 @@ GalleryWriteBuffer galleryWriteBuffer(Ref ref) {
   return buffer;
 }
 
+/// 供离线整理界面展示的最近一次写队列异常消息。
 @Riverpod(keepAlive: true)
 class GalleryWriteStatus extends _$GalleryWriteStatus {
   @override

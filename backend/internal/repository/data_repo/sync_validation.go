@@ -1,5 +1,7 @@
 package data_repo
 
+// 同步写入的行级字段校验、跨表引用完整性校验以及汇总表与连续打卡统计重算。
+
 import (
 	"context"
 	"database/sql"
@@ -63,6 +65,7 @@ func validateRow(name string, row map[string]any) error {
 		if (strings.TrimSpace(content) == "" && len(images) == 0) || len(labels) < 1 || len(labels) > 4 {
 			return invalidData("随笔需有正文或图片，且需选择 1 至 4 个标签")
 		}
+		// 字数按 UTF-16 码元统计，与 Dart/JS 客户端字符串长度口径一致。
 		row["word_count"] = len(utf16.Encode([]rune(strings.TrimSpace(content))))
 		if row["messages"] != nil {
 			messages, ok := row["messages"].([]any)

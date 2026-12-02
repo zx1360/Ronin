@@ -1,5 +1,7 @@
 package ai_handler_test
 
+// 端到端验证 /API/ai/review 的参数校验、AI 禁用时 503 JSON 降级与 NDJSON 事件顺序。
+
 import (
 	"encoding/json"
 	"io"

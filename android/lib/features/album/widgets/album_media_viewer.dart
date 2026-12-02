@@ -1,3 +1,5 @@
+// 相册全屏媒体查看器入口，挂载 AI 问答、相关媒体捆绑、软删除与详情/以图搜图动作。
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:torrid/core/modals/snack_bar.dart';
@@ -10,6 +12,7 @@ import 'package:torrid/features/album/widgets/album_ops_sheet.dart';
 import 'package:torrid/features/album/widgets/album_related_sheet.dart';
 import 'package:torrid/features/gallery/widgets/media_viewer_page.dart';
 
+/// 以当前列表快照打开 [MediaViewerPage]；用户从详情面板触发以图搜图时会先退回列表再回调 [onSimilar]。
 void openAlbumMediaViewer(
   BuildContext context, {
   required List<MediaAsset> assets,

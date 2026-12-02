@@ -1,9 +1,12 @@
 <script setup>
+// AI 运行时处理配置表单：编辑并热更新侧车空闲退出、批次超时、批大小、重试上限与推理设备。
+
 import { ref, watch } from 'vue';
 import { useApi } from '../../api.js';
 import { toast } from '../../store.js';
 import Card from '../../components/Card.vue';
 import Placeholder from '../../components/Placeholder.vue';
+import { validateIntRanges } from '../../utils.js';
 import { num } from './shared.js';
 
 const RANGES = [
@@ -33,6 +36,7 @@ const applyRuntime = (source) => {
   };
 };
 
+// 用户有未保存改动时不覆盖表单，避免后台刷新冲掉正在输入的值。
 watch(() => props.runtime, (value) => {
   if (!form.value || !dirty.value) applyRuntime(value);
 }, { immediate: true });
@@ -44,12 +48,10 @@ const markDirty = () => {
 
 const saveConfig = async () => {
   if (!form.value || saving.value) return;
-  for (const [key, label, min, max] of RANGES) {
-    const val = Number(form.value[key]);
-    if (!Number.isInteger(val) || val < min || val > max) {
-      configError.value = `${label}须为 ${min}-${max} 的整数`;
-      return;
-    }
+  const validationError = validateIntRanges(form.value, RANGES);
+  if (validationError) {
+    configError.value = validationError;
+    return;
   }
   configError.value = '';
   saving.value = true;

@@ -1,3 +1,5 @@
+// MediasBrowserPage 多选态底部操作栏与批量分享、捆绑、软删除/恢复动作实现。
+
 part of '../../pages/medias_browser_page.dart';
 
 extension _BrowserBatchActions on _MediasBrowserPageState {

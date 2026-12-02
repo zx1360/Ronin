@@ -1,4 +1,6 @@
 <script setup>
+// 通用内容卡片容器：提供可选标题栏与右上角操作插槽（#actions）。
+
 defineProps({ title: { type: String, default: '' } });
 </script>
 

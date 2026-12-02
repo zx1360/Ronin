@@ -1,8 +1,9 @@
+// 随笔概览页的心情分布图表组件，以环形饼图、前 5 图例及比例条展示各心情占比。
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:torrid/core/models/mood.dart';
 
-/// 心情分布图（含饼状图）
+/// 心情分布可视化卡片；[moodStats] 为空时折叠为零尺寸占位。
 class MoodDistributionChart extends StatelessWidget {
   final Map<MoodType, int> moodStats;
 
@@ -16,7 +17,6 @@ class MoodDistributionChart extends StatelessWidget {
 
     final total = moodStats.values.fold(0, (sum, count) => sum + count);
 
-    // 按数量排序
     final sortedMoods = moodStats.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
 
@@ -35,13 +35,11 @@ class MoodDistributionChart extends StatelessWidget {
       ),
       child: Column(
         children: [
-          // 心情分布饼状图
           SizedBox(
             height: 160,
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                // 左侧：饼状图
                 SizedBox(
                   width: 140,
                   height: 140,
@@ -76,7 +74,6 @@ class MoodDistributionChart extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 20),
-                // 右侧：心情列表图例
                 Expanded(
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
@@ -91,7 +88,6 @@ class MoodDistributionChart extends StatelessWidget {
                         padding: const EdgeInsets.symmetric(vertical: 4),
                         child: Row(
                           children: [
-                            // 颜色标记
                             Container(
                               width: 12,
                               height: 12,
@@ -133,7 +129,6 @@ class MoodDistributionChart extends StatelessWidget {
 
           const SizedBox(height: 16),
 
-          // 心情条形分布
           Row(
             children: sortedMoods.map((entry) {
               final mood = entry.key;
@@ -170,7 +165,6 @@ class MoodDistributionChart extends StatelessWidget {
   }
 }
 
-/// 饼状图绘制器
 class _PieChartPainter extends CustomPainter {
   final List<MapEntry<MoodType, int>> moodStats;
   final int total;
@@ -181,9 +175,9 @@ class _PieChartPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final center = Offset(size.width / 2, size.height / 2);
     final radius = math.min(size.width, size.height) / 2;
-    final innerRadius = radius * 0.55; // 内圆半径，形成环形
+    final innerRadius = radius * 0.55;
 
-    double startAngle = -math.pi / 2; // 从顶部开始
+    double startAngle = -math.pi / 2;
 
     for (final entry in moodStats) {
       final mood = entry.key;
@@ -194,7 +188,6 @@ class _PieChartPainter extends CustomPainter {
         ..color = mood.color
         ..style = PaintingStyle.fill;
 
-      // 绘制扇形
       final path = Path()
         ..moveTo(
           center.dx + innerRadius * math.cos(startAngle),
@@ -224,7 +217,6 @@ class _PieChartPainter extends CustomPainter {
 
       canvas.drawPath(path, paint);
 
-      // 添加扇形间的细线分隔
       if (moodStats.length > 1) {
         final linePaint = Paint()
           ..color = Colors.white

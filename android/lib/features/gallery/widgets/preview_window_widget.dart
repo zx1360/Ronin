@@ -1,3 +1,5 @@
+// Gallery 悬浮预览小窗：展示队列下一项媒体的缩略图，支持自由拖拽、跟随视图旋转与点击跳至下一项。
+
 import 'dart:io';
 
 import 'package:cached_network_image/cached_network_image.dart';
@@ -8,16 +10,10 @@ import 'package:torrid/features/gallery/models/media_asset.dart';
 import 'package:torrid/features/gallery/providers/gallery_providers.dart';
 import 'package:torrid/providers/api_client/api_client_provider.dart';
 
-/// 预览小窗组件 - 显示下一个媒体文件的缩略图
-/// 可拖动、点击跳转、无下一个文件时不渲染
+/// 悬浮预览小窗，展示队列中的下一项媒体；无下一项或可用区域不足时自动隐藏。
 class PreviewWindowWidget extends ConsumerStatefulWidget {
-  /// 小窗尺寸
   final double size;
-
-  /// 点击回调 - 跳转到下一个文件
   final VoidCallback? onTap;
-
-  /// 旋转角度 (0, 1, 2, 3 表示 0°, 90°, 180°, 270° CW)
   final int rotationQuarterTurns;
 
   const PreviewWindowWidget({
@@ -35,14 +31,8 @@ class PreviewWindowWidget extends ConsumerStatefulWidget {
 class _PreviewWindowWidgetState extends ConsumerState<PreviewWindowWidget> {
   /// 相对于可拖动区域右下角的偏移。
   Offset _position = const Offset(16, 24);
-
-  /// 缩略图文件（本地）
   File? _thumbFile;
-
-  /// 是否正在加载本地缩略图
   bool _isLoadingThumb = false;
-
-  /// 上一个预加载的 asset id
   String? _lastAssetId;
 
   @override
@@ -50,7 +40,6 @@ class _PreviewWindowWidgetState extends ConsumerState<PreviewWindowWidget> {
     final nextAsset = ref.watch(nextMediaAssetProvider);
 
     if (nextAsset == null) {
-      // 清理缩略图状态
       if (_lastAssetId != null) {
         _lastAssetId = null;
         _thumbFile = null;
@@ -59,7 +48,6 @@ class _PreviewWindowWidgetState extends ConsumerState<PreviewWindowWidget> {
       return const SizedBox.shrink();
     }
 
-    // 预加载本地缩略图
     if (nextAsset.id != _lastAssetId) {
       _lastAssetId = nextAsset.id;
       _loadLocalThumb(nextAsset);
@@ -68,7 +56,7 @@ class _PreviewWindowWidgetState extends ConsumerState<PreviewWindowWidget> {
     return _buildDraggableWindow(nextAsset);
   }
 
-  /// 加载本地缩略图
+  /// 按 本地缩略图 → 本地预览图 优先级尝试加载；全部缺失或失败时由视图层回落到网络图。
   Future<void> _loadLocalThumb(MediaAsset asset) async {
     if (_isLoadingThumb) return;
 
@@ -191,7 +179,6 @@ class _PreviewWindowWidgetState extends ConsumerState<PreviewWindowWidget> {
   }
 
   Widget _buildThumbnail(MediaAsset asset) {
-    // 优先使用本地缩略图
     if (_thumbFile != null) {
       return Image.file(
         _thumbFile!,
@@ -201,7 +188,6 @@ class _PreviewWindowWidgetState extends ConsumerState<PreviewWindowWidget> {
       );
     }
 
-    // 加载中
     if (_isLoadingThumb) {
       return Container(
         color: Colors.grey[900],
@@ -218,7 +204,6 @@ class _PreviewWindowWidgetState extends ConsumerState<PreviewWindowWidget> {
       );
     }
 
-    // 使用网络图片（原图作为兜底）
     return _buildNetworkThumbnail(asset);
   }
 
@@ -226,8 +211,6 @@ class _PreviewWindowWidgetState extends ConsumerState<PreviewWindowWidget> {
     final apiClient = ref.read(apiClientManagerProvider);
     final baseUrl = apiClient.baseUrl;
     final headers = apiClient.headers;
-
-    // 使用缩略图API或原图API
     final imageUrl = galleryMediaUrl(baseUrl, asset, type: 'thumb');
 
     return CachedNetworkImage(
@@ -251,7 +234,6 @@ class _PreviewWindowWidgetState extends ConsumerState<PreviewWindowWidget> {
     );
   }
 
-  /// 兜底方案：使用原图
   Widget _buildFallbackThumbnail(MediaAsset asset) {
     final apiClient = ref.read(apiClientManagerProvider);
     final baseUrl = apiClient.baseUrl;

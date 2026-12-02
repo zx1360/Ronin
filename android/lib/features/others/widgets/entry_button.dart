@@ -1,5 +1,8 @@
+// 「其他」页子模块入口模型与卡片按钮组件；子页按约定经 Navigator.push 压栈进入。
+
 import 'package:flutter/material.dart';
 
+/// 「其他」页单个子功能的展示元数据与目标页构建器。
 class PageItem {
   final String label;
   final IconData icon;
@@ -14,6 +17,7 @@ class PageItem {
   });
 }
 
+/// 展示 [PageItem] 并通过 `Navigator.push` 打开对应子功能页面的入口卡片。
 class PageEntryButton extends StatelessWidget {
   final PageItem pageItem;
 

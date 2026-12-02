@@ -1,3 +1,5 @@
+// 漫画离线下载任务调度器：维护持久化任务队列、并发限流、文件级断点续传、原子落盘与退避重试。
+
 library;
 
 import 'dart:async';
@@ -18,11 +20,21 @@ import 'package:torrid/features/comic/services/comic_store.dart';
 import 'package:torrid/features/comic/services/comic_storage.dart';
 import 'package:torrid/providers/api_client/api_client_provider.dart';
 
+/// 漫画下载任务队列状态入口。
 final comicDownloadTasksProvider =
     NotifierProvider<ComicDownloadTaskNotifier, List<ComicDownloadTask>>(
       ComicDownloadTaskNotifier.new,
     );
 
+/// 协调漫画离线下载生命周期的状态管理器。
+///
+/// 核心约束：
+/// - 并发上限：最多同时下载 [_maxConcurrentComics] 部漫画，每部内最多 [_maxConcurrentImagesPerComic] 张图片并发。
+/// - 断点续传：通过跳过本地已存在且非空的图片文件实现；单张图片使用 `IoService.writeAtomically` 落盘，
+///   防止中断写出半截文件误导续传跳过检查。
+/// - 状态流转：`queued -> running -> completed | paused | canceled | retryWaiting -> queued | failed`。
+///   应用重启时上次遗留的 `running` 任务自动回退为 `queued` 继续执行。
+/// - 收尾顺序：全部图片落盘后先原子写 `comic.json`，再次校验未暂停/取消后写 Drift 目录，最后置 `completed`。
 class ComicDownloadTaskNotifier extends Notifier<List<ComicDownloadTask>> {
   @override
   List<ComicDownloadTask> build() {
@@ -37,7 +49,7 @@ class ComicDownloadTaskNotifier extends Notifier<List<ComicDownloadTask>> {
 
   ComicStore get _store => ref.read(comicStoreProvider);
 
-  /// 初始化只执行一次；并发调用者共享同一个 Future
+  /// 初始化只执行一次；并发调用者共享同一个 Future，失败时重置以允许重试。
   Future<void>? _initFuture;
   bool _isScheduling = false;
 
@@ -45,10 +57,11 @@ class ComicDownloadTaskNotifier extends Notifier<List<ComicDownloadTask>> {
   final Map<String, Future<void>> _runningTasks = {};
   final Map<String, List<CancelToken>> _taskCancelTokens = {};
 
+  // 仅在存在 retryWaiting 任务时挂单次定时器，空闲时无轮询开销。
   Timer? _retryTimer;
   Timer? _persistTimer;
 
-  /// 预载任务缓存；并发调用共享同一次初始化，避免第二个调用者拿到空状态
+  /// 预载持久化任务队列；并发调用共享同一次初始化，避免后到调用者读到空列表。
   Future<void> initialize() => _initFuture ??= _loadPersistedTasks().catchError(
     (Object error, StackTrace stack) {
       _initFuture = null;
@@ -61,7 +74,7 @@ class ComicDownloadTaskNotifier extends Notifier<List<ComicDownloadTask>> {
     if (!ref.mounted) return;
 
     final now = _nowMs;
-    // 应用重启时，运行中的任务恢复为排队中。
+    // 应用重启时，上次中断遗留的运行中任务恢复为排队中以继续断点续传。
     state = saved.map((task) {
       if (task.status == ComicDownloadTaskStatus.running) {
         return task.copyWith(
@@ -78,6 +91,7 @@ class ComicDownloadTaskNotifier extends Notifier<List<ComicDownloadTask>> {
     _schedule();
   }
 
+  /// 将漫画加入下载队列；若同漫画已有非终态任务则返回 `null`，否则替换同漫画历史终态记录。
   Future<ComicDownloadTask?> enqueueComic({
     required ComicInfo comicInfo,
   }) async {
@@ -90,7 +104,7 @@ class ComicDownloadTaskNotifier extends Notifier<List<ComicDownloadTask>> {
       return null;
     }
 
-    // 保留一个同漫画的最新任务，避免任务列表被历史记录占满。
+    // 持久化表以 comic_id 为主键，同漫画仅保留最新任务，同时避免历史记录占满队列。
     state = state.where((task) => task.comicId != comicInfo.id).toList();
 
     final task = ComicDownloadTask.newTask(
@@ -106,13 +120,14 @@ class ComicDownloadTaskNotifier extends Notifier<List<ComicDownloadTask>> {
     return task;
   }
 
+  /// 暂停指定任务并中止其进行中的网络请求（已落盘图片保留供后续续传）。
   Future<void> pauseTask(String taskId) async {
     await initialize();
     final task = _taskById(taskId);
     if (task == null) return;
     final wasRunning = task.status == ComicDownloadTaskStatus.running;
 
-    // 先切换状态再触发取消，确保同步回调读到 paused 而非 running。
+    // 先切换状态再触发取消，确保 Dio 取消异常分支通过状态判定为 paused 而非 canceled。
     _updateTask(
       taskId,
       (old) => old.copyWith(
@@ -125,6 +140,7 @@ class ComicDownloadTaskNotifier extends Notifier<List<ComicDownloadTask>> {
     }
   }
 
+  /// 恢复暂停、失败或等待重试的任务，重置重试计数并立即重新参与调度。
   Future<void> resumeTask(String taskId) async {
     await initialize();
     final task = _taskById(taskId);
@@ -143,6 +159,7 @@ class ComicDownloadTaskNotifier extends Notifier<List<ComicDownloadTask>> {
     _schedule();
   }
 
+  /// 取消下载任务；[deleteLocalFiles] 为 `true` 时等待进行中协程收敛后清理磁盘文件与目录记录。
   Future<void> cancelTask(
     String taskId, {
     bool deleteLocalFiles = false,
@@ -175,6 +192,7 @@ class ComicDownloadTaskNotifier extends Notifier<List<ComicDownloadTask>> {
     }
   }
 
+  /// 删除本地漫画：先取消并等待该漫画所有活跃下载任务退出，再删除磁盘目录与 Drift 记录，防止并发落盘残留文件。
   Future<void> deleteLocalComic(ComicInfo comic) async {
     await initialize();
     final tasks = state.where((task) => task.comicId == comic.id).toList();
@@ -190,6 +208,7 @@ class ComicDownloadTaskNotifier extends Notifier<List<ComicDownloadTask>> {
     await _store.removeComic(comic.id);
   }
 
+  /// 移除单条已结束的任务记录。
   Future<void> removeTask(String taskId) async {
     await initialize();
     final task = _taskById(taskId);
@@ -200,12 +219,14 @@ class ComicDownloadTaskNotifier extends Notifier<List<ComicDownloadTask>> {
     _schedule();
   }
 
+  /// 清空全部已结束（完成/失败/取消）的任务记录。
   Future<void> clearFinishedTasks() async {
     await initialize();
     state = state.where((task) => !task.isTerminal).toList();
     await _persistNow();
   }
 
+  // 通过微任务串行挑选待执行任务，避免同步重入超过并发上限。
   void _schedule() {
     if (!ref.mounted) return;
     if (_initFuture == null || _isScheduling) return;
@@ -259,9 +280,9 @@ class ComicDownloadTaskNotifier extends Notifier<List<ComicDownloadTask>> {
     try {
       await _downloadComic(taskId);
     } on _TaskPausedException {
-      // 暂停属于预期控制流，这里不额外处理。
+      // 暂停与取消通过内部哨兵异常中断协程，状态已由操作入口提前落定。
     } on _TaskCanceledException {
-      // 取消属于预期控制流，这里不额外处理。
+      // 取消流程同上，不计入失败重试。
     } catch (e, st) {
       if (!ref.mounted) return;
       AppLogger().error('漫画下载任务失败: $taskId, error: $e');
@@ -278,6 +299,7 @@ class ComicDownloadTaskNotifier extends Notifier<List<ComicDownloadTask>> {
       final nextRetryCount = task.retryCount + 1;
       if (ApiClient.isTransientError(e) &&
           nextRetryCount <= _maxTaskRetryCount) {
+        // 瞬态错误按 5s * retryCount 线性退避（上限 180s）转入等待重试。
         final waitSeconds = min(180, 5 * nextRetryCount);
         final nextRetryAt = DateTime.now()
             .add(Duration(seconds: waitSeconds))
@@ -369,6 +391,7 @@ class ComicDownloadTaskNotifier extends Notifier<List<ComicDownloadTask>> {
     int downloadedImages = 0;
     int completedChapters = 0;
 
+    // 扫描已落盘的非空图片以实现断点续传，同时原地将 image['path'] 改写为本机绝对路径。
     for (final chapter in chapters) {
       _assertTaskRunning(taskId);
       final chapterDirRelative = path.posix.join(comicRootRelative, chapter.id);
@@ -422,6 +445,7 @@ class ComicDownloadTaskNotifier extends Notifier<List<ComicDownloadTask>> {
 
     if (pendingJobs.isNotEmpty) {
       var remainingJobs = pendingJobs;
+      // 仅对瞬态失败的图片在任务内补跑至多 _maxImageRetryRounds 轮，非瞬态错误立即终止本任务。
       for (int round = 0; round <= _maxImageRetryRounds; round++) {
         _assertTaskRunning(taskId);
         if (remainingJobs.isEmpty) break;
@@ -499,6 +523,7 @@ class ComicDownloadTaskNotifier extends Notifier<List<ComicDownloadTask>> {
                           .firstOrNull?['path']
                       as String?,
             );
+    // 先落盘 comic.json 再写 Drift：确保目录重扫时即可识别，且入库前再检一次取消状态。
     await writeComicIndex(comicDirectory, comic, chapters);
     _assertTaskRunning(taskId);
 
@@ -537,6 +562,7 @@ class ComicDownloadTaskNotifier extends Notifier<List<ComicDownloadTask>> {
       if (response.statusCode != 200 || response.data?.isNotEmpty != true) {
         throw Exception('图片下载失败');
       }
+      // 原子写临时文件后重命名，避免中断产生 0 字节或截断图片破坏断点续传判断。
       await IoService.writeAtomically(
         await IoService.offlineFile(job.relativePath),
         response.data!,
@@ -660,6 +686,7 @@ class ComicDownloadTaskNotifier extends Notifier<List<ComicDownloadTask>> {
     _persistSoon();
   }
 
+  // 高频进度更新节流 400ms 写库；关键生命周期节点直接调 _persistNow 立即落盘。
   void _persistSoon() {
     _persistTimer?.cancel();
     _persistTimer = Timer(const Duration(milliseconds: 400), () {

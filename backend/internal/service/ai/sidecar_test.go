@@ -1,5 +1,7 @@
 package ai
 
+// 基于临时 Python 假侧车的 NDJSON 批处理协议与批次取消后重启恢复测试。
+
 import (
 	"context"
 	"os"

@@ -1,9 +1,14 @@
+// 数据传输领域模型：定义传输方向、模块目标、状态枚举、实时进度快照、失败项与汇总结果。
+
 import 'package:torrid/core/utils/util.dart';
 
+/// 传输动作类型（`sync` 侧重双向合并/拉取恢复，`backup` 侧重向服务端上传备份）。
 enum TransferType { sync, backup }
 
+/// 支持同步或备份的业务模块目标。
 enum TransferTarget { all, booklet, essay, trace, preferences }
 
+/// 提供各 [TransferTarget] 对应的中文展示名称。
 extension TransferTargetName on TransferTarget {
   String get displayName => switch (this) {
     TransferTarget.booklet => '打卡',
@@ -14,8 +19,10 @@ extension TransferTargetName on TransferTarget {
   };
 }
 
+/// 单次传输任务的运行阶段。
 enum TransferStatus { idle, preparing, inProgress, success, failed }
 
+/// 传输进度 UI 状态快照，由 `TransferController` 驱动并在进度卡片中展示。
 class TransferProgress {
   final TransferType type;
   final TransferTarget target;
@@ -95,6 +102,7 @@ class TransferProgress {
   }
 }
 
+/// 附件传输失败的单条明细记录。
 class FailedItem {
   final String name;
   final String path;
@@ -107,6 +115,7 @@ class FailedItem {
   });
 }
 
+/// 单模块或全量传输执行完成后的汇总结果。
 class TransferResult {
   final bool success;
   final String message;
@@ -151,6 +160,7 @@ class TransferResult {
   );
 }
 
+/// 数据传输页单个操作按钮的配置描述。
 class TransferAction {
   final TransferType type;
   final TransferTarget target;

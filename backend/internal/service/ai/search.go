@@ -1,5 +1,7 @@
 package ai
 
+// 画廊组合检索：支持文搜图/以图搜图语义打分、关键词/文件名结构化筛选，以及 auto 模式超时降级。
+
 import (
 	"bytes"
 	"context"
@@ -18,7 +20,7 @@ import (
 	"monarch/internal/repository/gallery_repo"
 )
 
-// 检索模式。
+// 画廊检索模式：auto 在纯文本语义检索失败或超时后自动降级为关键词检索。
 const (
 	ModeAuto     = "auto"
 	ModeSemantic = "semantic"
@@ -147,7 +149,7 @@ func (e *Engine) queryVector(ctx context.Context, query, mediaID, imagePath stri
 		if row != nil {
 			return dequantizeBytes(row.Vec, row.Scale), nil
 		}
-		items, _, err := e.resolveItems(model.CapEmbed, []string{mediaID})
+		items, _, err := e.resolveItems(ctx, model.CapEmbed, []string{mediaID})
 		if err != nil || len(items) == 0 {
 			return nil, fmt.Errorf("该媒体尚未生成向量，可先对其执行 embed 处理")
 		}
@@ -415,8 +417,8 @@ func (e *Engine) SimilarMedia(ctx context.Context, mediaID uuid.UUID, limit int)
 	return &model.AiSearchResponse{Hits: list, Total: len(list), Mode: ModeSemantic}, nil
 }
 
-// SearchByImageBytes 以外部图片（上传内容）搜图：写入临时文件后编码。
-func (e *Engine) SearchByImageBytes(ctx context.Context, path string, req SearchRequest) (*model.AiSearchResponse, error) {
+// SearchByImagePath 使用本地图片文件路径做以图搜图（强制语义检索模式）。
+func (e *Engine) SearchByImagePath(ctx context.Context, path string, req SearchRequest) (*model.AiSearchResponse, error) {
 	req.ImagePath = path
 	req.Mode = ModeSemantic
 	return e.Search(ctx, req)

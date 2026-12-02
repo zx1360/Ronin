@@ -1,9 +1,12 @@
+// 画廊本机缓存清理控制器，在写锁保护下清空本地数据库或离线缓存文件（不触碰服务端）。
+
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:torrid/features/gallery/providers/gallery_providers.dart';
 import 'package:torrid/features/gallery/services/gallery_database_service.dart';
 
 part 'local_data_providers.g.dart';
 
+/// 管理本地数据库与离线媒体文件的串行清空操作；清空数据库前先校验待回传写队列。
 @Riverpod(keepAlive: true)
 class GalleryLocalDataController extends _$GalleryLocalDataController {
   @override

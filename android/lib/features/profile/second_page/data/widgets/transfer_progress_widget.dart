@@ -1,3 +1,5 @@
+// 数据传输实时进度卡片：展示当前阶段进度条、耗时、失败明细与重试/关闭操作。
+
 library;
 
 import 'package:flutter/material.dart';
@@ -6,6 +8,7 @@ import 'package:torrid/app/theme/theme_book.dart';
 import 'package:torrid/features/profile/second_page/data/models/transfer_progress.dart';
 import 'package:torrid/features/profile/second_page/data/services/transfer_controller.dart';
 
+/// 订阅 [transferControllerProvider] 并在非空闲状态下渲染传输进度与结果反馈卡片。
 class TransferProgressWidget extends ConsumerWidget {
   const TransferProgressWidget({super.key});
 

@@ -1,5 +1,7 @@
+-- 对话与近期回顾域表定义：会话与回顾历史仅存本机，回顾预设为服务端权威数据的本地镜像。
 import '../../../core/services/storage/storage_types.dart';
 
+-- 多轮对话会话表；messages 列以 JSON 数组整条保存消息列表，时间戳按 UTC 微秒存盘。
 CREATE TABLE chat_conversations (
   id TEXT NOT NULL PRIMARY KEY,
   title TEXT NOT NULL,
@@ -8,6 +10,7 @@ CREATE TABLE chat_conversations (
   messages TEXT NOT NULL
 ) AS ChatConversationRow;
 
+-- 回顾角色/语气预设镜像表；与服务端整体覆盖同步，离线时仍可读取。
 CREATE TABLE review_presets (
   id TEXT NOT NULL PRIMARY KEY,
   name TEXT NOT NULL,
@@ -15,6 +18,7 @@ CREATE TABLE review_presets (
   tone TEXT NOT NULL
 ) AS ReviewPresetRow;
 
+-- 已生成的近期回顾历史表；preset_name 与 stats 为生成时快照，预设变更不影响历史可读性。
 CREATE TABLE review_history (
   id TEXT NOT NULL PRIMARY KEY,
   preset_name TEXT NOT NULL,

@@ -1,3 +1,5 @@
+// 跨模块"问问AI"跳转入口：携带画廊媒体 ID 直接打开对话页并进入输入态。
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:torrid/features/chat/models/chat_models.dart';

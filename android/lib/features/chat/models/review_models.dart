@@ -1,23 +1,18 @@
-///
-/// 生成的回顾只存本机，不外发；预设以服务端 `<STATIC_DIR>/data/review_presets.json`
-/// 为权威，本机保存一份镜像，离线时仍能用镜像生成。
-library;
+// 近期回顾数据模型与时间范围换算：回顾记录仅存本机，预设以服务端为权威并保留本机离线镜像。
 
+import 'package:torrid/core/utils/serialization.dart';
 import 'package:torrid/core/utils/util.dart';
 
 /// 语气与角色预设。
-
 class ReviewPreset {
   final String id;
 
   final String name;
 
   /// 角色设定：模型是谁、站在什么位置看这些记录。
-
   final String role;
 
   /// 语气要求：怎么说话。
-
   final String tone;
 
   ReviewPreset({
@@ -61,16 +56,13 @@ class ReviewPreset {
 }
 
 /// 一条已生成的回顾。
-
 class ReviewRecord {
   final String id;
 
   /// 生成时使用的预设名（预设改名或删除后，历史仍可读）。
-
   final String presetName;
 
   /// 具体起止日期，如 `2026-03-01 ~ 2026-03-30`。
-
   final String span;
 
   final DateTime createdAt;
@@ -78,7 +70,6 @@ class ReviewRecord {
   final String content;
 
   /// 本次依据的确定性统计（服务端 `stats` 事件原样保存，便于核对）。
-
   final String stats;
 
   ReviewRecord({
@@ -151,15 +142,15 @@ class ReviewScope {
   /// 换算成具体起止日期（本机与服务端同一时区，"今天"一致）。
   ({String from, String to}) resolve(DateTime today) {
     if (kind == ReviewRangeKind.thisYear) {
-      return (from: '${today.year}-01-01', to: _format(today));
+      return (from: dateToJson(DateTime(today.year, 1, 1)), to: dateToJson(today));
     }
     if (kind == ReviewRangeKind.custom && from != null && to != null) {
-      return (from: _format(from!), to: _format(to!));
+      return (from: dateToJson(from!), to: dateToJson(to!));
     }
     final days = _days[kind] ?? 30;
     return (
-      from: _format(today.subtract(Duration(days: days - 1))),
-      to: _format(today),
+      from: dateToJson(today.subtract(Duration(days: days - 1))),
+      to: dateToJson(today),
     );
   }
 
@@ -167,11 +158,5 @@ class ReviewScope {
   String describe(DateTime today) {
     final span = resolve(today);
     return '${span.from} ~ ${span.to}';
-  }
-
-  static String _format(DateTime date) {
-    final m = date.month.toString().padLeft(2, '0');
-    final d = date.day.toString().padLeft(2, '0');
-    return '${date.year}-$m-$d';
   }
 }

@@ -1,5 +1,7 @@
 package repository_test
 
+// 用户数据跨端同步契约测试，校验 base_cursor 冲突拒绝、逐行合并用例与 FlexTime 往返约束。
+
 import (
 	"encoding/json"
 	"errors"
@@ -53,7 +55,7 @@ func TestOnlineSyncRejectsStaleSnapshotAtomically(t *testing.T) {
 	if !reflect.DeepEqual(accepted, read()) {
 		t.Fatal("冲突后数据、删除标记或游标发生变化")
 	}
-	// 旧客户端不携带快照前提，仍能使用既有逐行合并协议。
+	// 离线端不携带 base_cursor 快照前提，仍按既有逐行合并协议写入。
 	data.BaseCursor, data.Tombstones = nil, nil
 	if err := data_repo.MergeSync("essay", data); err != nil {
 		t.Fatal(err)

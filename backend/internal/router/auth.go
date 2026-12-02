@@ -1,5 +1,7 @@
 package router
 
+// 路由级选择性 API Key 鉴权封装，对健康检查与本机运维路径免检。
+
 import (
 	"strings"
 

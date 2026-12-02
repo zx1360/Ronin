@@ -1,5 +1,7 @@
 package review
 
+// 回顾统计与提示词组装的纯内存单元测试（日期归一化、连续天数、排序稳定性与截断）。
+
 import (
 	"encoding/json"
 	"strings"

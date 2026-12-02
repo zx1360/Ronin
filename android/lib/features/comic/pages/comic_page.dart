@@ -1,3 +1,5 @@
+// 漫画首页：展示本地与按需加载的在线漫画网格，并提供目录重扫、服务端同步、可见性过滤与下载队列入口。
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:torrid/core/modals/confirm_modal.dart';
@@ -12,6 +14,7 @@ import 'package:torrid/features/comic/providers/online_status_provider.dart';
 import 'package:torrid/features/comic/providers/status_provider.dart';
 import 'package:torrid/features/comic/widgets/overview_page/comic_item.dart';
 
+/// 漫画模块主页面，默认仅展示本地目录并按需触发在线列表拉取。
 class ComicPage extends ConsumerStatefulWidget {
   const ComicPage({super.key});
 

@@ -1,3 +1,5 @@
+// 服务端对话 API 与通用 NDJSON 流式事件解析器（`/API/ai/chat` 与 `/API/ai/review` 共用）。
+
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
@@ -11,9 +13,18 @@ final chatApiProvider = Provider<ChatApiService>((ref) {
   return ChatApiService(ref.watch(apiClientManagerProvider));
 });
 
+/// 服务端在 NDJSON 流式事件里返回的错误（对话与回顾共用）。
+class AiStreamException implements Exception {
+  final String message;
+  const AiStreamException(this.message);
+
+  @override
+  String toString() => message;
+}
+
 /// 一条流式事件。
 class ChatStreamEvent {
-  /// delta / thinking / done / error
+  /// 事件类型：`delta` / `thinking` / `done` / `error` / `stats` / `notice` / `aborted` / `ignore`（本地跳过非法行）。
   final String type;
   final String content;
   final String? error;
@@ -92,11 +103,13 @@ class ChatServerInfo {
   );
 }
 
+/// 封装 `/API/ai/chat*` 的模型探测、预热加载与流式推理接口。
 class ChatApiService {
   ChatApiService(this._client);
 
   final ApiClient _client;
 
+  /// 拉取服务端默认推理参数与实时 Ollama 模型候选列表。
   Future<ChatServerInfo> info({CancelToken? cancelToken}) =>
       ApiClient.guard(() async {
         final response = await _client.get(
@@ -107,6 +120,7 @@ class ChatApiService {
         return ChatServerInfo.fromJson(response.data as Map<String, dynamic>);
       });
 
+  /// 启动或预热指定模型（冷启动加载大模型耗时较长，接收超时放宽至 125 秒）。
   Future<ChatServerInfo> startModel(
     ChatOptions options,
     String model, {

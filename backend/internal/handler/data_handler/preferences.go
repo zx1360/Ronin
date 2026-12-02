@@ -1,11 +1,14 @@
 package data_handler
 
+// 偏好设置 JSON 解析与引用图片路径白名单校验（剔除不跨端同步的本机 networkConfig）。
+
 import (
 	"encoding/json"
 	"fmt"
 	"path"
-	"path/filepath"
 	"strings"
+
+	"monarch/internal/galleryfs"
 )
 
 func readPreferences(raw json.RawMessage) (map[string]json.RawMessage, error) {
@@ -25,7 +28,7 @@ func preferenceImages(prefs map[string]json.RawMessage) (map[string]bool, error)
 		}
 		image = strings.TrimPrefix(image, "/")
 		name := path.Base(image)
-		if image != "preferences/"+dir+"/"+name || !filepath.IsLocal(name) || name == "." || strings.ContainsAny(image, "\\") {
+		if image != "preferences/"+dir+"/"+name || !galleryfs.IsSafeFileName(name) || strings.ContainsAny(image, "\\") {
 			return fmt.Errorf("无效的偏好图片路径: %s", image)
 		}
 		if previous, exists := paths[name]; exists && previous != image {

@@ -1,19 +1,22 @@
+// 画廊媒体原文件下载暂存与 Android 原生分享通道（MethodChannel）封装。
+
 import 'dart:io';
 
 import 'package:dio/dio.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:path/path.dart' as path;
-import 'package:torrid/core/services/io/io_service.dart';
-import 'package:torrid/core/services/storage/cache_service.dart';
-import 'package:torrid/core/services/network/api_client.dart';
 import 'package:torrid/core/services/debug/logging_service.dart';
+import 'package:torrid/core/services/io/io_service.dart';
+import 'package:torrid/core/services/network/api_client.dart';
+import 'package:torrid/core/services/storage/cache_service.dart';
 import 'package:torrid/core/utils/util.dart';
 import 'package:torrid/features/gallery/models/media_asset.dart';
 import 'package:torrid/features/gallery/services/gallery_api_service.dart';
 
 const _shareChannel = MethodChannel('torrid/media_share');
 
+/// 下载单个媒体原文件并拉起系统分享。
 Future<void> shareMedia(
   ApiClient client,
   MediaAsset asset, {
@@ -29,6 +32,10 @@ Future<void> shareMedia(
   );
 }
 
+/// 批量下载媒体原文件至临时目录并调用原生 `shareFiles` 通道。
+///
+/// 清理策略：取消或下载失败立即删除本次暂存目录；分享拉起成功后保留暂存文件供目标
+/// App 异步读取，等待下次分享前或应用清理临时缓存时回收。
 Future<void> shareMediaBatch(
   ApiClient client,
   List<MediaAsset> assets, {
@@ -89,6 +96,7 @@ Future<void> shareMediaBatch(
   }
 }
 
+/// 弹出带下载进度与取消按钮的批量媒体分享对话框。
 Future<void> showMediaShareDialog(
   BuildContext context,
   ApiClient client,

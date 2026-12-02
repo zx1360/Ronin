@@ -3,11 +3,11 @@
 章节图片地址直接内联在页面 JS 变量 chapterImages 中，纯 requests 即可；
 图片可能是相对路径，需用页面声明的 chapterImageHost 或兜底 CDN 拼接。
 """
+
 from __future__ import annotations
 
 import json
 import re
-from typing import List, Tuple
 from urllib.parse import quote, urljoin
 
 from lxml import etree
@@ -30,11 +30,11 @@ class MoruiAdapter(BaseAdapter):
     # 详情页封面在 p.cover 内（推荐位封面也在 a.cover 下，避免误取）
     cover_xpaths = ['//p[contains(@class,"cover")]//img/@src']
 
-    def search(self, name: str) -> List[ComicInfo]:
+    def search(self, name: str) -> list[ComicInfo]:
         url = f"{self.base_url}search/?q={quote(name)}"
         root = etree.HTML(self.get(url).text)
 
-        results: List[ComicInfo] = []
+        results: list[ComicInfo] = []
         seen: set[str] = set()
         for a in root.xpath("//a[@href]"):
             m = _DETAIL_RE.search(a.get("href", ""))
@@ -76,7 +76,7 @@ class MoruiAdapter(BaseAdapter):
             sections = [root]
         multiple = len(sections) > 1
 
-        chapters: List[ChapterInfo] = []
+        chapters: list[ChapterInfo] = []
         no = 0
         for section in sections:
             links = section.xpath(".//div[contains(@class,'chapter-body')]//a")
@@ -134,8 +134,8 @@ class MoruiAdapter(BaseAdapter):
             return match.group(1).strip()
         return None
 
-    def _resolve_image_urls(self, raw_urls: List[str], image_host: str) -> List[str]:
-        resolved: List[str] = []
+    def _resolve_image_urls(self, raw_urls: list[str], image_host: str) -> list[str]:
+        resolved: list[str] = []
         for u in raw_urls:
             if re.match(r"^(https?:)?//", u):
                 resolved.append(u)
@@ -143,31 +143,27 @@ class MoruiAdapter(BaseAdapter):
                 resolved.append(image_host.rstrip("/") + "/" + u.lstrip("/"))
         return resolved
 
-    def _fetch_chapter_image_urls(self, chapter_url: str) -> Tuple[List[str], int]:
-        last_error = None
-        for _ in range(self.chapter_retry_times):
+    def _fetch_chapter_image_urls(self, chapter_url: str) -> tuple[list[str], int]:
+        def _attempt() -> tuple[list[str], int]:
+            html = self.get(chapter_url).text
+            match = re.search(r"var\s+chapterImages\s*=\s*(\[.*?\])\s*;", html, re.S)
+            if not match:
+                raise RuntimeError("页面中未找到 chapterImages 变量")
             try:
-                html = self.get(chapter_url).text
-                match = re.search(r"var\s+chapterImages\s*=\s*(\[.*?\])\s*;", html, re.S)
-                if not match:
-                    raise RuntimeError("页面中未找到 chapterImages 变量")
-                try:
-                    image_list = json.loads(match.group(1))
-                except json.JSONDecodeError:
-                    raise RuntimeError("chapterImages 解析失败")
-                img_urls = [
-                    u.strip()
-                    for u in image_list
-                    if isinstance(u, str) and u.strip() and not u.startswith("data:")
-                ]
-                if not img_urls:
-                    raise RuntimeError("未提取到任何图片链接")
+                image_list = json.loads(match.group(1))
+            except json.JSONDecodeError as exc:
+                raise RuntimeError("chapterImages 解析失败") from exc
+            img_urls = [
+                u.strip()
+                for u in image_list
+                if isinstance(u, str) and u.strip() and not u.startswith("data:")
+            ]
+            if not img_urls:
+                raise RuntimeError("未提取到任何图片链接")
 
-                if any(not re.match(r"^(https?:)?//", u) for u in img_urls):
-                    image_host = self._extract_chapter_image_host(html) or IMG_CDN_FALLBACK
-                    img_urls = self._resolve_image_urls(img_urls, image_host)
-                return img_urls, len(img_urls)
-            except Exception as exc:
-                last_error = exc
-                self.sleep()
-        raise RuntimeError(f"章节页面抓取失败: {last_error}")
+            if any(not re.match(r"^(https?:)?//", u) for u in img_urls):
+                image_host = self._extract_chapter_image_host(html) or IMG_CDN_FALLBACK
+                img_urls = self._resolve_image_urls(img_urls, image_host)
+            return img_urls, len(img_urls)
+
+        return self.retry_chapter(_attempt)

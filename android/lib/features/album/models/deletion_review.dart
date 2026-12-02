@@ -1,8 +1,14 @@
+// 推荐删除复核模型：近重复图片分组与 AI 低价值候选分页结果。
+
 import 'package:torrid/features/gallery/models/media_asset.dart';
 
+/// 近重复分组内的单条媒体索引（ID 与相对路径）。
 typedef DuplicateMedia = ({String id, String path});
+
+/// AI 低价值删图候选条目及服务端给出的推荐理由。
 typedef DeletionCandidate = ({MediaAsset asset, String reason});
 
+/// 服务端感知哈希聚类产出的近重复图片分组。
 class AlbumDuplicateGroup {
   const AlbumDuplicateGroup(this.distance, this.media);
 
@@ -14,10 +20,12 @@ class AlbumDuplicateGroup {
     ]);
   }
 
+  /// 组内图片的最大感知哈希汉明距离。
   final int distance;
   final List<DuplicateMedia> media;
 }
 
+/// 低价值候选列表分页快照与服务端清理任务队列进度。
 class AlbumCleanupResults {
   AlbumCleanupResults.fromJson(Map<String, dynamic> json)
     : candidates = [

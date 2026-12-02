@@ -1,3 +1,4 @@
+// 随笔全文搜索页：在当前浏览筛选范围内防抖检索标题、正文与留言并高亮命中片段。
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -9,6 +10,7 @@ import 'package:torrid/features/essay/pages/detail_page.dart';
 import 'package:torrid/features/essay/providers/search_provider.dart';
 import 'package:torrid/features/essay/providers/setting_provider.dart';
 
+/// 随笔跨年份全文搜索页，多词空格分隔采用 AND 匹配。
 class EssaySearchPage extends ConsumerStatefulWidget {
   const EssaySearchPage({super.key});
 
@@ -135,6 +137,8 @@ class _EssaySearchPageState extends ConsumerState<EssaySearchPage> {
 }
 
 class _SearchResult extends StatelessWidget {
+  static final _dateFmt = DateFormat('yyyy年MM月dd日');
+
   final Essay essay;
   final EssaySearchQuery query;
   final VoidCallback onTap;
@@ -186,7 +190,7 @@ class _SearchResult extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                '${DateFormat('yyyy年MM月dd日').format(essay.date)}${excerpt.fromMessage ? ' · 留言匹配' : ''}',
+                '${_dateFmt.format(essay.date)}${excerpt.fromMessage ? ' · 留言匹配' : ''}',
                 style: Theme.of(context).textTheme.bodySmall,
               ),
               if (essay.title.trim().isNotEmpty) ...[

@@ -1,3 +1,4 @@
+// Package repository 提供 Gallery CLI 媒体资产摄入、删除、编辑与刷新所需的数据库操作。
 package repository
 
 import (
@@ -13,21 +14,25 @@ import (
 	"monarch/internal/service/db"
 )
 
+// Repository 封装 Gallery CLI 对 media_assets 及关联 AI 表的读写。
 type Repository struct{}
 
+// ErrAssetChanged 表示执行删除或编辑写回时目标媒体记录已被并发修改。
 var ErrAssetChanged = errors.New("媒体在执行期间已变更，请重新执行")
 
+// NewRepository 创建 Gallery CLI 数据访问实例。
 func NewRepository() *Repository {
 	return &Repository{}
 }
 
 const (
-	// assetColumns 媒体资产的读取列清单（顺序与 scanAsset 一致）。
+	// assetColumns 媒体资产的读取列清单（顺序与 scanAssets 一致）。
 	assetColumns = `id, created_at, updated_at, captured_at, file_path, thumb_path,
 	preview_path, hash, size_bytes, mime_type, is_deleted, sync_count, group_id, edit_params`
 	queryChunk = 200
 )
 
+// HashExists 检查给定 SHA-256 内容哈希是否已存在于媒体库中。
 func (r *Repository) HashExists(ctx context.Context, hash []byte) (bool, error) {
 	var exists bool
 	err := db.Read().QueryRowContext(ctx,
@@ -109,6 +114,7 @@ func queryAssets(ctx context.Context, query string, args ...any) ([]*model.Media
 	return scanAssets(rows)
 }
 
+// GetDeletedAssets 读取全部已标记软删除（is_deleted = 1）的媒体资产。
 func (r *Repository) GetDeletedAssets(ctx context.Context) ([]*model.MediaAsset, error) {
 	return queryAssets(ctx, `SELECT `+assetColumns+` FROM media_assets WHERE is_deleted = 1`)
 }
@@ -133,6 +139,7 @@ func (r *Repository) GetGroupedAssetsByLeads(ctx context.Context, leadIDs []uuid
 	return grouped, nil
 }
 
+// BatchDeleteAssetRecords 在单事务内校验快照未漂移后批量删除媒体记录，并同步刷新受影响的人物分组统计。
 func (r *Repository) BatchDeleteAssetRecords(ctx context.Context, assets []*model.MediaAsset) error {
 	if len(assets) == 0 {
 		return nil
@@ -191,10 +198,12 @@ func (r *Repository) HasMatchingMedia(ctx context.Context, match func(filePath s
 	return empty, false, rows.Err()
 }
 
+// GetActiveAssets 按路径与 ID 升序读取全部未删除媒体资产。
 func (r *Repository) GetActiveAssets(ctx context.Context) ([]*model.MediaAsset, error) {
 	return queryAssets(ctx, `SELECT `+assetColumns+` FROM media_assets WHERE is_deleted = 0 ORDER BY file_path, id`)
 }
 
+// UpdateDerivatives 在文件路径未变化的前提下回写媒体的缩略图与预览图路径。
 func (r *Repository) UpdateDerivatives(ctx context.Context, asset *model.MediaAsset) error {
 	_, err := db.Exec(ctx, `
 		UPDATE media_assets SET

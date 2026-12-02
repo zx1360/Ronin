@@ -1,3 +1,5 @@
+// 对话主页面：展示多会话消息流、贴底自动滚动控制、"问问AI"一次性附件预置与底部输入栏。
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';

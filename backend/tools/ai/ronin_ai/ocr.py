@@ -6,7 +6,8 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, List
+import functools
+from typing import Any
 
 from .protocol import log
 
@@ -18,10 +19,12 @@ OCR_DET_SIDE_LIMIT = 320
 
 
 class OcrEngine:
-    def __init__(self) -> None:
-        self._engine = None
+    """PP-OCR 识别引擎（基于 RapidOCR 懒加载封装）。"""
 
-    def ensure_loaded(self, params: Dict[str, Any] | None = None) -> None:
+    def __init__(self) -> None:
+        self._engine: Any = None
+
+    def ensure_loaded(self, params: dict[str, Any] | None = None) -> None:
         if self._engine is not None:
             return
         from rapidocr import RapidOCR
@@ -29,7 +32,7 @@ class OcrEngine:
         from .providers import use_gpu as use_gpu_provider
         from .threads import intra_op_threads
 
-        settings: Dict[str, Any] = {
+        settings: dict[str, Any] = {
             "Det.limit_side_len": OCR_DET_SIDE_LIMIT,
             # 默认 -1 会吃满所有核心，长时间批量识别会明显影响日常使用
             "EngineConfig.onnxruntime.intra_op_num_threads": intra_op_threads(),
@@ -42,10 +45,10 @@ class OcrEngine:
         log(f"加载 RapidOCR（PP-OCR ONNX，{'DmlExecutionProvider' if use_gpu else 'CPUExecutionProvider'}）")
         self._engine = RapidOCR(params=settings)
 
-    def loaded_models(self) -> List[str]:
+    def loaded_models(self) -> list[str]:
         return ["rapidocr_ppocr"] if self._engine is not None else []
 
-    def recognize(self, path: str) -> Dict[str, Any]:
+    def recognize(self, path: str) -> dict[str, Any]:
         if self._engine is None:
             raise RuntimeError("OCR 模型尚未加载")
 
@@ -56,15 +59,15 @@ class OcrEngine:
         if image is None:
             raise ValueError("无法解码图片")
 
-        lines = _normalise(self._engine(image))
+        lines = _normalize(self._engine(image))
         texts = [line["text"] for line in lines if line["text"]]
         return {"text": "\n".join(texts), "lines": lines}
 
 
-def _normalise(raw: Any) -> List[Dict[str, Any]]:
+def _normalize(raw: Any) -> list[dict[str, Any]]:
     """解析 rapidocr 3.x 输出对象为标准行列表。"""
     texts, scores, boxes = _extract(raw)
-    lines: List[Dict[str, Any]] = []
+    lines: list[dict[str, Any]] = []
     for index, text in enumerate(texts):
         text = str(text).strip()
         score = _as_float(scores[index]) if index < len(scores) else 0.0
@@ -79,7 +82,7 @@ def _normalise(raw: Any) -> List[Dict[str, Any]]:
     return lines
 
 
-def _extract(raw: Any):
+def _extract(raw: Any) -> tuple[list[Any], list[Any], list[Any]]:
     """取出 (texts, scores, boxes) 三个序列（显式判 None，避免 numpy 数组布尔求值异常）。"""
     for attr in ("txts", "texts"):
         if hasattr(raw, attr):
@@ -91,7 +94,7 @@ def _extract(raw: Any):
     return [], [], []
 
 
-def _as_list(value: Any) -> List[Any]:
+def _as_list(value: Any) -> list[Any]:
     """把 None / ndarray / list 统一成 list。"""
     if value is None:
         return []
@@ -110,7 +113,7 @@ def _as_float(value: Any) -> float:
         return 0.0
 
 
-def _as_box(box: Any) -> List[List[int]]:
+def _as_box(box: Any) -> list[list[int]]:
     if box is None:
         return []
     try:
@@ -119,11 +122,6 @@ def _as_box(box: Any) -> List[List[int]]:
         return []
 
 
-_engine: OcrEngine | None = None
-
-
+@functools.cache
 def get_ocr_engine() -> OcrEngine:
-    global _engine
-    if _engine is None:
-        _engine = OcrEngine()
-    return _engine
+    return OcrEngine()

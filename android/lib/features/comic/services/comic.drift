@@ -1,3 +1,6 @@
+-- 漫画领域本机表结构：维护离线目录、章节清单、单部阅读偏好及持久化下载任务队列。
+
+-- 本地漫画主目录（以服务端漫画 ID 或本地生成的 UUID 为主键；readed 列名与 Monarch 接口一致）。
 CREATE TABLE comic_catalog (
   id TEXT NOT NULL PRIMARY KEY,
   name TEXT NOT NULL,
@@ -8,6 +11,7 @@ CREATE TABLE comic_catalog (
   readed BOOLEAN
 ) AS ComicRow;
 
+-- 漫画章节表：通过外键关联 comic_catalog 并级联删除，images 以 JSON 数组存储页路径与宽高。
 CREATE TABLE comic_chapters (
   id TEXT NOT NULL PRIMARY KEY,
   comic_id TEXT NOT NULL REFERENCES comic_catalog (id) ON DELETE CASCADE,
@@ -16,16 +20,19 @@ CREATE TABLE comic_chapters (
   images TEXT NOT NULL
 ) AS ComicChapterRow;
 
+-- 阅读进度与阅读模式偏好（未设外键，允许在线漫画独立记录进度，删除本地漫画时由 ComicStore 同步清理）。
 CREATE TABLE comic_progress (
   comic_id TEXT NOT NULL PRIMARY KEY,
   chapter_index INTEGER NOT NULL,
   flip_reading BOOLEAN NOT NULL
 ) AS ComicProgressRow;
 
+-- 离线下载任务队列：以 comic_id 为主键保证同漫画仅保留最新一条任务快照，task 为序列化的任务 JSON。
 CREATE TABLE comic_downloads (
   comic_id TEXT NOT NULL PRIMARY KEY,
   created_at_ms INTEGER NOT NULL,
   task TEXT NOT NULL
 ) AS ComicDownloadRow;
 
+-- 按漫画与章节序号升序查询章节列表的复合索引。
 CREATE INDEX comic_chapter_order ON comic_chapters (comic_id, chapter_index);

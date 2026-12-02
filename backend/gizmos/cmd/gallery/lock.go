@@ -1,5 +1,7 @@
 package main
 
+// 通过 <gallery-root>/.gallery.lock 实现单实例互斥，并校验媒体目录与数据库图库 ID 的绑定关系。
+
 import (
 	"bytes"
 	"context"
@@ -29,6 +31,7 @@ func lockGallery(root string) (*os.File, error) {
 	return file, nil
 }
 
+// checkLibrary 校验锁文件中的图库 ID 与数据库一致；首次建锁内容为空时，先核对媒体哈希确认目录与库匹配再落盘 ID。
 func checkLibrary(ctx context.Context, lock *os.File, mediaDir string) error {
 	bound, err := io.ReadAll(lock)
 	if err != nil {

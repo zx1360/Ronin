@@ -1,3 +1,5 @@
+// 画廊浏览偏好与批次下载筛选条件的 SharedPreferences 持久化 Provider。
+
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:torrid/core/services/storage/prefs_service.dart';
 
@@ -13,6 +15,7 @@ typedef GalleryBrowseOptions = ({
   bool autoApplyTags,
 });
 
+/// 画廊整理页与总览网格的浏览偏好（网格列数在 `[3, 4, 8, 16]` 档位间步进）。
 @Riverpod(keepAlive: true)
 class GalleryBrowseSettings extends _$GalleryBrowseSettings {
   static const _columns = [3, 4, 8, 16];
@@ -72,6 +75,7 @@ typedef GalleryDownloadOptions = ({
   int day,
 });
 
+/// 批次下载筛选条件；年/月归零时级联清空更细粒度日期字段。
 @Riverpod(keepAlive: true)
 class GalleryDownloadFilters extends _$GalleryDownloadFilters {
   @override

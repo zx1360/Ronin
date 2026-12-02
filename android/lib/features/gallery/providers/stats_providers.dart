@@ -1,3 +1,5 @@
+// 画廊本机记录统计、离线文件空间统计、服务端总览与已打标媒体集合 Provider。
+
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:torrid/features/gallery/models/gallery_overview.dart';
 import 'package:torrid/features/gallery/providers/service_providers.dart';
@@ -16,7 +18,7 @@ Future<GalleryStorageStats> galleryStorageStats(Ref ref) {
   return ref.watch(galleryStorageProvider).getStorageStats();
 }
 
-/// 服务端画廊总览 Provider
+/// 服务端画廊全局统计总览（`GET /API/gallery/overview`）。
 @riverpod
 Future<GalleryOverview> galleryServerOverview(Ref ref) async {
   final apiClient = ref.watch(apiClientManagerProvider);
@@ -24,7 +26,7 @@ Future<GalleryOverview> galleryServerOverview(Ref ref) async {
   return GalleryOverview.fromJson(response.data as Map<String, dynamic>);
 }
 
-/// 有关联标签的媒体 ID 集合 Provider（用于浏览页标签指示器）
+/// 已绑定至少一个标签的媒体 ID 集合（用于总览页标签角标指示）。
 @Riverpod(keepAlive: true)
 Stream<Set<String>> mediaIdsWithTags(Ref ref) =>
     ref.watch(galleryDatabaseProvider).watchMediaIdsWithTags();

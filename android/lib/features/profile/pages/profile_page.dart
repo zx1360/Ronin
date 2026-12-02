@@ -1,9 +1,12 @@
+// 个人中心首页：展示用户资料卡片及“设置”“关于”二级页面导航入口。
+
 import 'package:flutter/material.dart';
 import 'package:torrid/features/profile/datas/nav_tile_datas.dart';
 import 'package:torrid/features/profile/widgets/nav_tile.dart';
 import 'package:torrid/features/profile/widgets/section_tile.dart';
 import 'package:torrid/features/profile/widgets/user_tile.dart';
 
+/// 个人模块主入口页面。
 class ProfilePage extends StatefulWidget {
   const ProfilePage({super.key});
 

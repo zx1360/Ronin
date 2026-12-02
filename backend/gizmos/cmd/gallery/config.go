@@ -1,5 +1,7 @@
 package main
 
+// 定位 backend 根目录、加载 .env 并解析 Gallery CLI 使用的 SQLite 与 schema 路径。
+
 import (
 	"os"
 	"path/filepath"

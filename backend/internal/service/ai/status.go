@@ -1,5 +1,7 @@
 package ai
 
+// AI 能力依赖就绪检查、完整状态诊断快照及引擎子组件访问器。
+
 import (
 	"context"
 	"fmt"
@@ -48,7 +50,7 @@ func (e *Engine) CapabilityReady(ctx context.Context, capability string) (bool, 
 		if capability == model.CapCleanup {
 			models, _ := e.ollama.ListModelInfo(ctx)
 			for _, info := range models {
-				if (strings.EqualFold(info.Name, e.VLMModel()) || strings.EqualFold(info.Name, e.VLMModel()+":latest")) && !info.Vision {
+				if matchModelName(info.Name, e.VLMModel()) && !info.Vision {
 					return false, "请在 Ops 中为低价值筛选选用支持图片的标注模型"
 				}
 			}

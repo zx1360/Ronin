@@ -1,5 +1,7 @@
 package review
 
+// 回顾提示词组装与统计文本渲染，供本地大模型生成叙述及端上展示“本次依据”。
+
 import (
 	"fmt"
 	"strings"

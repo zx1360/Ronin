@@ -1,5 +1,8 @@
 package ax.puzzled.torrid
 
+// Flutter 主 Activity：配置原生 HTTPS 自签证书信任（供 ExoPlayer 等组件复用 res/raw/server.crt），
+// 并桥接时迹单调时钟（torrid/trace_clock）、公共媒体导出（torrid/public_media）与缓存分享（torrid/media_share）。
+
 import android.content.ClipData
 import android.content.Intent
 import android.os.SystemClock
@@ -16,6 +19,7 @@ import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.HostnameVerifier
 
 class MainActivity : FlutterActivity() {
+    // 存于 noBackupFilesDir 避免随系统云备份迁移到其他设备；结合 BOOT_COUNT 形成本机单次开机标识。
     private val traceDeviceKey by lazy {
         val file = File(noBackupFilesDir, "trace-clock-id")
         file.takeIf { it.isFile }?.readText()
@@ -25,8 +29,11 @@ class MainActivity : FlutterActivity() {
     companion object {
         private val platformHostnameVerifier = HttpsURLConnection.getDefaultHostnameVerifier()
     }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        // 时迹单调时钟锚点：同时返回 bootKey（设备键:BOOT_COUNT）、开机单调毫秒与墙钟毫秒，
+        // 供 Dart 侧识别设备重启或系统时间跳变，决定计时恢复策略。
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "torrid/trace_clock")
             .setMethodCallHandler { call, result ->
                 if (call.method == "read") {
@@ -49,6 +56,7 @@ class MainActivity : FlutterActivity() {
                     result.notImplemented()
                 }
             }
+        // 系统分享桥接：仅放行 cacheDir/media_share 规范路径内的非空普通文件，通过 FileProvider 临时授权读取。
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "torrid/media_share")
             .setMethodCallHandler { call, result ->
                 if (call.method != "shareFile" && call.method != "shareFiles") {
@@ -81,6 +89,7 @@ class MainActivity : FlutterActivity() {
                         type = mime
                         if (uris.size == 1) putExtra(Intent.EXTRA_STREAM, uris.first())
                         else putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+                        // 同步写入 ClipData 以便系统分享面板与第三方接收方正确继承 FLAG_GRANT_READ_URI_PERMISSION。
                         clipData = ClipData.newUri(contentResolver, files.first().name, uris.first()).also { clip ->
                             uris.drop(1).forEach { clip.addItem(ClipData.Item(it)) }
                         }
@@ -95,6 +104,8 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
+        // 与 Dart 侧 CertTrust 共用内置 R.raw.server 证书：系统主机名校验不通过时（如局域网 IP 访问），
+        // 仅在服务端对端证书 DER 字节与内置证书完全一致时放行，避免全局禁用证书校验。
         val trustedCertificate = resources.openRawResource(R.raw.server).use {
             CertificateFactory.getInstance("X.509").generateCertificate(it).encoded
         }

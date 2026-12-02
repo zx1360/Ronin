@@ -1,3 +1,5 @@
+// 相册 AI 检索标签页：提供语义/文字/文件名检索栏、条件筛选、相关度与时间线排序及多选批量操作。
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:torrid/core/utils/util.dart';
@@ -12,6 +14,7 @@ import 'package:torrid/features/album/widgets/album_tag_picker.dart';
 import 'package:torrid/features/album/providers/album_search_provider.dart';
 import 'package:torrid/features/album/widgets/album_search_filters.dart';
 
+/// 相册检索标签页；保活输入与滚动状态，并维护独立于「照片」页的局部多选集合。
 class AlbumSearchTab extends ConsumerStatefulWidget {
   const AlbumSearchTab({super.key});
 

@@ -1,5 +1,7 @@
 package ai
 
+// 纯 Go 64 位 DCT 感知哈希（pHash）计算与汉明距离比对，用于画廊相似图去重。
+
 import (
 	"fmt"
 	"image"
@@ -8,7 +10,7 @@ import (
 	"os"
 	"sort"
 
-	// 侧车统一输出 JPEG；GIF 取首帧。二者均只需标准库解码器。
+	// 纯 Go 进程内计算，读取画廊 Preview/Thumb 派生图（缺失时回退原图），GIF 取首帧，标准库解码器即可覆盖。
 	_ "image/gif"
 	_ "image/jpeg"
 	_ "image/png"

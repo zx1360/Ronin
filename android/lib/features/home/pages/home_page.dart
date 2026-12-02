@@ -1,3 +1,5 @@
+// 应用首页：全屏展示个性化背景，点击背景拉出左侧功能菜单，并随偏好变更即时刷新。
+
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -22,10 +24,11 @@ const double _dividerThickness = 1.2;
 const double _boxShadowBlurRadius = 14.0;
 const double _boxShadowSpreadRadius = 1.0;
 const Offset _boxShadowOffset = Offset(4, 0);
-const double _imageOpacity = 0.28; // 对应 Color(0x47FFFFFF)
+const double _imageOpacity = 0.28;
 
+/// 应用主入口页，承载全屏背景与侧滑功能抽屉。
 class HomePage extends ConsumerStatefulWidget {
-  /// 背景图片相对路径，为空字符串或null时使用默认背景
+  /// 启动页传入的初始背景图相对路径；为空时随机抽取或回退默认背景。
   final String? bgPath;
   const HomePage({super.key, this.bgPath});
 
@@ -46,8 +49,11 @@ class _HomePageState extends ConsumerState<HomePage>
   String _motto = '';
   File? _bgFile;
   File? _sidebarFile;
+
+  // 递增代际号：防止偏好连续变更时较慢的异步文件读取覆写最新状态。
   int _personalizationLoad = 0;
 
+  // 末项固定作为底部独立展示的「个人」入口，前面项渲染在可滚动列表中。
   final List<ButtonInfo> _buttonInfos = [
     const ButtonInfo(name: "积微", icon: Icons.book, route: "booklet"),
     const ButtonInfo(name: "随笔", icon: Icons.description, route: "essay"),
@@ -279,7 +285,7 @@ class _HomePageState extends ConsumerState<HomePage>
           fit: BoxFit.cover,
           opacity: _imageOpacity,
           onError: (_, __) {
-            // 图片加载失败时不显示图片
+            // 静默忽略解码失败，保留下方纯色容器背景。
           },
         ),
         color: AppTheme.surfaceContainer,

@@ -1,8 +1,11 @@
+// 漫画详情页章节区标题行：提供单部漫画的翻页/下拉阅读模式持久化开关。
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:torrid/features/comic/providers/notifier_provider.dart';
 import 'package:torrid/features/comic/providers/status_provider.dart';
 
+/// 章节列表顶栏与阅读模式切换开关。
 class RowInfoWidget extends ConsumerWidget {
   final String comicId;
   const RowInfoWidget({super.key, required this.comicId});

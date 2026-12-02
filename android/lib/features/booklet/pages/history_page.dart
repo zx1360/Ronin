@@ -1,6 +1,8 @@
+// Booklet 打卡留言历史回看页：按月份分组展示含留言的打卡记录，支持按打卡计划筛选。
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+import 'package:torrid/app/theme/theme_book.dart';
 import 'package:torrid/core/widgets/mood_selector/mood_selector.dart';
 import 'package:torrid/features/booklet/models/history_entry.dart';
 import 'package:torrid/features/booklet/providers/data_source_provider.dart';
@@ -10,6 +12,7 @@ final _fmtDotDate = DateFormat('yyyy.MM.dd');
 final _fmtYearMonth = DateFormat('yyyy年MM月');
 final _fmtMonthDay = DateFormat('MM月dd日');
 
+/// 打卡留言时间轴页面；传入 [styleId] 时默认预选该打卡计划。
 class BookletHistoryPage extends ConsumerStatefulWidget {
   final String? styleId;
   const BookletHistoryPage({super.key, this.styleId});
@@ -35,7 +38,7 @@ class _BookletHistoryPageState extends ConsumerState<BookletHistoryPage> {
         style.id: Colors.primaries[index % Colors.primaries.length].shade600,
     };
     return Scaffold(
-      backgroundColor: const Color(0xFFF5F0E1),
+      backgroundColor: AppTheme.surfaceWarm,
       appBar: AppBar(title: const Text('历史回看')),
       body: Column(
         children: [

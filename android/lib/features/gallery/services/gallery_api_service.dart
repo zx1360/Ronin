@@ -1,3 +1,5 @@
+// Gallery 服务端 API 客户端与媒体 URL 构造工具（在线读写及离线写队列回传的统一入口）。
+
 import 'package:dio/dio.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:torrid/core/services/network/api_client.dart';
@@ -13,13 +15,25 @@ import 'package:torrid/providers/api_client/api_client_provider.dart';
 
 part 'gallery_api_service.g.dart';
 
-// 原文件执行编辑后 URL 随内容变化，避免图片缓存继续显示旧文件。
+/// 构造带 `library_id` 与内容哈希版本号的画廊媒体 URL，避免编辑后命中旧图片缓存。
 String galleryMediaUrl(
   String baseUrl,
   MediaAsset asset, {
   String type = 'file',
 }) => '$baseUrl${galleryMediaPath(asset, type, cacheKey: true)}';
 
+/// 构造不带对象元信息的画廊媒体路径（适用于仅持有 `mediaId` 的 AI/对话场景）。
+String galleryMediaPathById(String mediaId, {String type = 'thumb'}) =>
+    '/API/gallery/$mediaId/$type';
+
+/// 构造仅凭 `mediaId` 访问的画廊媒体完整 URL。
+String galleryMediaUrlById(
+  String baseUrl,
+  String mediaId, {
+  String type = 'thumb',
+}) => '$baseUrl${galleryMediaPathById(mediaId, type: type)}';
+
+/// 构造画廊媒体相对 API 路径（可选附加 `library_id` 与 `v=<hash>` 缓存键）。
 String galleryMediaPath(
   MediaAsset asset,
   String type, {
@@ -35,22 +49,23 @@ String galleryMediaPath(
   ).toString();
 }
 
-/// 媒体查询结果
+/// 服务端媒体分页查询结果。
 typedef MediaQueryResult = ({
   List<MediaAsset> mediaAssets,
   List<MediaTagLink> mediaTagLinks,
   int total,
 });
 
-/// Gallery 服务端操作接口（服务端权威的唯一写入口）
-///
-/// 所有标签/标签关系/媒体标注的修改都通过这里写服务端, 本地表只做缓存.
-/// 失败统一抛出 [ApiException]（含可读 message）.
+/// 提供基于当前活动网络客户端的 [GalleryApiService] 实例。
 @Riverpod(keepAlive: true)
 GalleryApiService galleryApi(Ref ref) {
   return GalleryApiService(ref.watch(apiClientManagerProvider));
 }
 
+/// Gallery 服务端接口封装（服务端权威的唯一写入口）。
+///
+/// 绑定 [libraryId] 时所有路由自动附加 `library_id` 查询参数以防跨图库误写；
+/// 失败统一经 [ApiClient.guard] 映射为 [ApiException]。
 class GalleryApiService {
   GalleryApiService(this._client, {this.libraryId});
 
@@ -59,10 +74,12 @@ class GalleryApiService {
 
   ApiClient get client => _client;
 
+  /// 为路由附加当前绑定的 `library_id` 查询参数（无绑定时原样返回）。
   String path(String route) => libraryId == null
       ? route
       : '$route?library_id=${Uri.encodeQueryComponent(libraryId!)}';
 
+  /// 获取服务端当前激活图库 ID，用于离线工作副本单库绑定校验。
   Future<String> fetchLibraryId() => ApiClient.guard(() async {
     final Response response;
     try {
@@ -81,6 +98,10 @@ class GalleryApiService {
     return id;
   });
 
+  /// 按操作类型回传单条离线队列记录，并校验服务端响应确认。
+  ///
+  /// 协议约束：发送前剥离本地辅助字段（`id`/`deleted_ids`/`affected_ids`）；
+  /// `processed` 要求服务端回显 `request_id` 保证重试幂等；`tagDelete` 将 404 视为已删除。
   Future<void> sendOperation(GalleryOperation operation) => ApiClient.guard(() async {
     final body = Map<String, dynamic>.from(operation.body);
     final id = body.remove('id');

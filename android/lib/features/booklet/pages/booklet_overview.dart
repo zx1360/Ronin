@@ -1,5 +1,7 @@
+// Booklet 历来打卡总览页：支持切换历史样式、新建样式、按单任务筛选日历及进入留言时间轴。
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:torrid/app/theme/theme_book.dart';
 import 'package:torrid/features/booklet/providers/providers.dart';
 import 'package:torrid/features/booklet/pages/history_page.dart';
 import 'package:torrid/features/booklet/widgets/routine/overview/new_style/create_style_sheet.dart';
@@ -11,6 +13,7 @@ import 'package:torrid/features/booklet/widgets/routine/overview/task_simple_wid
 import 'package:torrid/features/booklet/models/style.dart';
 import 'package:torrid/features/booklet/models/record.dart';
 
+/// 打卡统计总览页，默认展示最新样式并允许按任务项联动过滤下方日历视图。
 class BookletOverviewPage extends ConsumerStatefulWidget {
   const BookletOverviewPage({super.key});
 
@@ -35,7 +38,7 @@ class _BookletOverviewPageState extends ConsumerState<BookletOverviewPage> {
     final style = await showModalBottomSheet<Style>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: const Color(0xFFF5F0E1),
+      backgroundColor: AppTheme.surfaceWarm,
       builder: (_) => const CreateStyleSheet(),
     );
     if (!mounted || style == null) return;
@@ -60,7 +63,7 @@ class _BookletOverviewPageState extends ConsumerState<BookletOverviewPage> {
 
     return Scaffold(
       body: Container(
-        color: const Color(0xFFF5F0E1),
+        color: AppTheme.surfaceWarm,
         child: Container(
           decoration: BoxDecoration(
             image: DecorationImage(
@@ -103,7 +106,7 @@ class _BookletOverviewPageState extends ConsumerState<BookletOverviewPage> {
                   ElevatedButton(
                     onPressed: _openCreateStyleBottomSheet,
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF8B5A2B),
+                      backgroundColor: AppTheme.primary,
                       foregroundColor: Colors.white,
                       padding: const EdgeInsets.symmetric(
                         horizontal: 16,
@@ -133,7 +136,7 @@ class _BookletOverviewPageState extends ConsumerState<BookletOverviewPage> {
                         icon: const Icon(Icons.clear, size: 14),
                         label: Text('清除筛选', style: noteSmall),
                         style: TextButton.styleFrom(
-                          foregroundColor: const Color(0xFF8B5A2B),
+                          foregroundColor: AppTheme.primary,
                           padding: const EdgeInsets.symmetric(horizontal: 8),
                           minimumSize: const Size(0, 32),
                         ),
@@ -159,7 +162,7 @@ class _BookletOverviewPageState extends ConsumerState<BookletOverviewPage> {
                         onTap: () {
                           setState(() {
                             if (_selectedTaskId == task.id) {
-                              _selectedTaskId = null; // 再次点击取消选中
+                              _selectedTaskId = null;
                             } else {
                               _selectedTaskId = task.id;
                             }

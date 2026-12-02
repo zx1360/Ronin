@@ -1,15 +1,16 @@
+// 时迹「回顾」分析页：提供日期范围与多维筛选、聚合报表缓存、趋势柱图、分类下钻与按日历史列表。
+
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:torrid/core/services/storage/app_database.dart';
-
-import 'trace_data.dart';
-import 'trace_report.dart';
-import 'trace_scene.dart';
-import 'trace_session_editor.dart';
-import 'trace_timing.dart';
-import 'trace_ui.dart';
+import 'package:torrid/features/trace/trace_data.dart';
+import 'package:torrid/features/trace/trace_report.dart';
+import 'package:torrid/features/trace/trace_scene.dart';
+import 'package:torrid/features/trace/trace_session_editor.dart';
+import 'package:torrid/features/trace/trace_timing.dart';
+import 'package:torrid/features/trace/trace_ui.dart';
 
 enum _Period { today, week, month, all, custom }
 
@@ -20,6 +21,7 @@ final _fmtMonthDay = DateFormat('M月d日');
 final _fmtFullCnDate = DateFormat('yyyy年M月d日');
 final _fmtMonthDayTime = DateFormat('M.d HH:mm');
 
+/// 「回顾」标签页视图，配合 [AutomaticKeepAliveClientMixin] 跨 Tab 保持筛选条件与滚动位置。
 class TraceHistory extends StatefulWidget {
   const TraceHistory({super.key, required this.data});
 
@@ -42,6 +44,7 @@ class _TraceHistoryState extends State<TraceHistory>
   TraceFilters? _reportFilters;
   DateTime? _reportToday;
 
+  // 按输入四元组缓存聚合结果，避免展开分布列表等纯 UI 状态切换重复扫描全量历史会话。
   TraceReport _getReport(
     TraceData data,
     DateTimeRange? range,
@@ -69,6 +72,7 @@ class _TraceHistoryState extends State<TraceHistory>
     super.didUpdateWidget(oldWidget);
     final data = widget.data;
     if (identical(oldWidget.data, data)) return;
+    // 数据快照变更后清洗已失效筛选：被 keep 删除的场景自动迁移到「其他」，失效事项重置为全部。
     var sceneId = _filters.scene;
     if (data.sceneById[sceneId]?.deletion == TraceDeletion.keep.name) {
       sceneId = traceOtherSceneId;

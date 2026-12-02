@@ -1,10 +1,10 @@
-/// 标签模型 - 对应服务端 tags 表 (树状结构)
-library;
+// 树状标签领域模型，对应服务端 tags 与本机 gallery_tags 表。
 
 import 'package:json_annotation/json_annotation.dart';
 
 part 'tag.g.dart';
 
+/// 画廊标签节点，通过 [parentId] 构成多级树并缓存服务端维护的 [fullPath] 与计数。
 @JsonSerializable(fieldRename: FieldRename.snake)
 class Tag {
   final String id;
@@ -12,13 +12,13 @@ class Tag {
   final DateTime updatedAt;
   final String name;
 
-  /// 父标签ID, 根节点为 null
+  /// 父标签 ID，根级标签为 null。
   final String? parentId;
 
-  /// 完整路径 (如 "Family/2023/Xmas")
+  /// 服务端派生的 `/` 分隔完整路径（如 `Family/2023/Xmas`）。
   final String? fullPath;
 
-  /// 快捷标签标记 (服务端持久化, 随标签数据一并下载)
+  /// 快捷标签标记（服务端持久化，随标签列表同步下发）。
   @JsonKey(defaultValue: false)
   final bool isFavorite;
 
@@ -60,10 +60,9 @@ class Tag {
     );
   }
 
-  /// 是否为根标签
   bool get isRoot => parentId == null;
 
-  /// 层级深度 (根据 fullPath 计算)
+  /// 根据 [fullPath] 路径段数估算的层级深度（从 1 开始）。
   int get depth => fullPath?.split('/').length ?? 1;
 
   factory Tag.fromJson(Map<String, dynamic> json) => _$TagFromJson(json);

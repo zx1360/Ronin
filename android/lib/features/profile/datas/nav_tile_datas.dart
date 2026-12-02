@@ -1,3 +1,5 @@
+// 个人页二级路由与列表项注册表：统一声明设置与关于页的 GoRouter 路由元信息及页面构建器。
+
 import 'package:flutter/material.dart';
 import 'package:torrid/features/profile/second_page/about/profile_about.dart';
 import 'package:torrid/features/profile/second_page/data/data_transfer.dart';
@@ -5,15 +7,14 @@ import 'package:torrid/features/profile/second_page/network/profile_network.dart
 import 'package:torrid/features/profile/second_page/preferences/profile_preferences.dart';
 import 'package:torrid/features/profile/second_page/storage/profile_storage.dart';
 
-
-// 页面配置模型：统一管理页面元信息
+/// 个人模块二级页面的路由与导航列表项元信息。
 class ProfilePageConfig {
-  final String name; // 路由名称
-  final String path; // 路由路径
-  final String title; // 页面标题
-  final String subtitle; // 列表项副标题
-  final IconData icon; // 列表项图标
-  final WidgetBuilder builder; // 页面构建器
+  final String name;
+  final String path;
+  final String title;
+  final String subtitle;
+  final IconData icon;
+  final WidgetBuilder builder;
 
   const ProfilePageConfig({
     required this.name,
@@ -25,9 +26,8 @@ class ProfilePageConfig {
   });
 }
 
-// 所有页面的配置列表：集中管理路由和页面信息
+/// “设置”分组页面配置，供 GoRouter 注册与 `ProfilePage` 列表渲染共用。
 final List<ProfilePageConfig> settingPages = [
-  // 设置
   ProfilePageConfig(
     name: 'profile_preferences',
     path: 'preferences',
@@ -61,8 +61,9 @@ final List<ProfilePageConfig> settingPages = [
     builder: (context) => const DataTransferPage(),
   ),
 ];
+
+/// “关于”分组页面配置。
 final List<ProfilePageConfig> aboutPages = [
-  // 关于
   ProfilePageConfig(
     name: 'profile_about',
     path: 'about',

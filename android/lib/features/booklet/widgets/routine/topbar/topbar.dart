@@ -1,7 +1,9 @@
+// Booklet 日常打卡页顶部统计概览栏：展示当前样式的累计打卡、全通天数与当前连续天数。
 import 'package:flutter/material.dart';
 import 'package:torrid/features/booklet/models/style.dart';
 import 'package:torrid/features/booklet/widgets/routine/topbar/stat_item.dart';
 
+/// 打卡页顶部汇总横幅；[style] 为空时展示“点击以新建样式”引导文案。
 class Topbar extends StatelessWidget {
   const Topbar({super.key, required this.style, required this.latestStreak});
 

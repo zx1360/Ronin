@@ -1,8 +1,10 @@
+// 随笔浏览页主体：以 PageView 承载总览页（year='-1'）与各年份页，并在年份列表变更时保持页码对齐。
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:torrid/features/essay/pages/browse_list.dart';
 import 'package:torrid/features/essay/providers/status_provider.dart';
 
+/// 随笔浏览分页容器，第 0 页为全部年份总览，其余页按降序年份排列。
 class BrowseBody extends ConsumerStatefulWidget {
   const BrowseBody({super.key});
 
@@ -10,12 +12,12 @@ class BrowseBody extends ConsumerStatefulWidget {
   ConsumerState<BrowseBody> createState() => BrowseBodyState();
 }
 
+/// 暴露 [scrollToTop] 给外层控制，内部维护各年份列表的滚动引用与页面切换对齐。
 class BrowseBodyState extends ConsumerState<BrowseBody> {
   final _controller = PageController();
   final _currentPage = ValueNotifier(0);
   bool _hasData = false;
 
-  // 用于各页面滚动到顶部的 GlobalKey
   final GlobalKey<BrowseListState> _allYearsKey = GlobalKey();
   final Map<String, GlobalKey<BrowseListState>> _partKeys = {};
   List<String> _years = [];
@@ -27,7 +29,7 @@ class BrowseBodyState extends ConsumerState<BrowseBody> {
     super.dispose();
   }
 
-  /// 滚动当前页面到顶部
+  /// 滚动当前激活页列表至顶部。
   void scrollToTop() {
     final page = _currentPage.value;
     if (page == 0) {
@@ -79,7 +81,7 @@ class BrowseBodyState extends ConsumerState<BrowseBody> {
     _years = ref.watch(browseYearsProvider);
     _partKeys.removeWhere((year, _) => !_years.contains(year));
 
-    // 当数据首次变为非空时，跳转到第一个年份页（index=1）
+    // 首次载入非空年份列表时默认落在最新年份页（index=1）；后续筛选变化时追踪原激活年份的新索引。
     if (!_hasData && _years.isNotEmpty) {
       _jumpAfterLayout(1);
     } else if (activeYear != null) {
@@ -136,9 +138,7 @@ class BrowseBodyState extends ConsumerState<BrowseBody> {
             controller: _controller,
             onPageChanged: (page) => _currentPage.value = page,
             children: [
-              // "-1页"：全部年份汇总
               BrowseList(key: _allYearsKey, year: '-1'),
-              // 各年份页面
               ..._years.map(
                 (year) => BrowseList(key: _getPartKey(year), year: year),
               ),

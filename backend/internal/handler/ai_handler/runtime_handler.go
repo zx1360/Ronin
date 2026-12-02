@@ -1,5 +1,7 @@
 package ai_handler
 
+// 处理 AI 引擎状态与进度查询、能力清单、模型/侧车进程启停、内存索引重建及运行时配置更新。
+
 import (
 	"context"
 	"net/http"
@@ -13,7 +15,7 @@ import (
 	"monarch/internal/service/ai"
 )
 
-// Status 处理 GET /API/ai/status
+// Status 返回 AI 引擎综合状态；refresh=true 时先刷新侧车与 Ollama 诊断探测。
 func Status(c *gin.Context) {
 	e := engine(c)
 	if e == nil {
@@ -25,22 +27,15 @@ func Status(c *gin.Context) {
 	c.JSON(http.StatusOK, e.Status(c.Request.Context()))
 }
 
+// Progress 返回轻量级队列处理进度摘要，供前端高频轮询。
 func Progress(c *gin.Context) {
 	if e := engine(c); e != nil {
 		c.JSON(http.StatusOK, e.Progress(c.Request.Context()))
 	}
 }
 
-func ChatInfo(c *gin.Context) {
-	if e := engine(c); e != nil {
-		if c.Query("refresh") == "true" {
-			e.OllamaProvider().RefreshModels()
-		}
-		c.JSON(http.StatusOK, e.ChatInfo(c.Request.Context()))
-	}
-}
-
-// StartModel 处理 POST /API/ai/process/:capability/start：预热（拉起进程/模型）。
+// StartModel 按能力预热对应执行进程或模型（限时 3 分钟）；
+// vlm/cleanup 拉起 Ollama，侧车能力执行 Warm，pHash 为进程内实现直接返回成功。
 func StartModel(c *gin.Context) {
 	e := engine(c)
 	if e == nil {
@@ -74,6 +69,7 @@ func StartModel(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"started": true, "capability": capability})
 }
 
+// StopModel 停止指定能力对应的常驻进程（vlm/cleanup 停自拉 Ollama，侧车停对应子进程，pHash 无常驻进程）。
 func StopModel(c *gin.Context) {
 	e := engine(c)
 	if e == nil {
@@ -98,7 +94,7 @@ func StopModel(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"stopped": true, "capability": capability})
 }
 
-// RebuildIndex 处理 POST /API/ai/index/rebuild：丢弃并重建内存向量索引。
+// RebuildIndex 丢弃并从数据库全量重建内存向量索引。
 func RebuildIndex(c *gin.Context) {
 	e := engine(c)
 	if e == nil || !schemaGuard(c) {
@@ -126,6 +122,7 @@ func settingsPayload(e *ai.Engine) gin.H {
 	}
 }
 
+// ListCapabilities 返回各能力的输入档位、执行者签名、可用候选列表及当前运行时设置。
 func ListCapabilities(c *gin.Context) {
 	e := engine(c)
 	if e == nil || !schemaGuard(c) {
@@ -151,6 +148,7 @@ func ListCapabilities(c *gin.Context) {
 	})
 }
 
+// GetSettings 返回当前 AI 运行时配置、配置文件路径及全部受支持能力列表。
 func GetSettings(c *gin.Context) {
 	e := engine(c)
 	if e == nil {
@@ -161,6 +159,8 @@ func GetSettings(c *gin.Context) {
 	c.JSON(http.StatusOK, body)
 }
 
+// UpdateSettings 局部校验并持久化 AI 运行时配置并唤醒 worker；
+// cleanup 禁止加入自动能力，置空 vlm_model 时会触发默认模型重新解析。
 func UpdateSettings(c *gin.Context) {
 	e := engine(c)
 	if e == nil {

@@ -1,7 +1,7 @@
-// Package processor 负责图片/视频的缩略图与预览图生成。
+// Package processor 负责画廊图片/视频的缩略图、预览图生成与离线编辑执行。
 //
-// 所有派生图都写到调用方给定的绝对路径；源文件只读。视频取帧依赖 PATH 中的
-// ffmpeg/ffprobe，原生解码失败时也会退回 ffmpeg 转换。
+// 所有输出文件均写到调用方给定的路径；源文件只读。视频取帧与剪辑依赖 PATH 中的
+// ffmpeg/ffprobe，静态图原生解码失败时也会退回 ffmpeg 转换。
 package processor
 
 import (
@@ -48,18 +48,18 @@ type GenerateRequest struct {
 	PreviewSize int
 }
 
-// Processor 媒体处理器
+// Processor 绑定缩略图与预览图输出根目录并调度派生图生成。
 type Processor struct {
 	thumbsDir  string
 	previewDir string
 }
 
-// NewProcessor 创建新的处理器
+// NewProcessor 创建绑定指定缩略图与预览图根目录的处理器。
 func NewProcessor(thumbsDir, previewDir string) *Processor {
 	return &Processor{thumbsDir: thumbsDir, previewDir: previewDir}
 }
 
-// ProcessResult 处理结果（相对路径）
+// ProcessResult 返回相对于 thumbsDir/previewDir 的派生图路径。
 type ProcessResult struct {
 	ThumbPath   string
 	PreviewPath string
@@ -130,7 +130,7 @@ func Generate(srcPath, thumbPath, previewPath string, req GenerateRequest, isVid
 	return processImage(srcPath, thumbPath, previewPath, req)
 }
 
-// processImage 处理静态图片
+// processImage 解码静态图（自动校正 EXIF 方向）并按需写出中心裁剪缩略图与等比预览图。
 func processImage(srcPath, thumbPath, previewPath string, req GenerateRequest) error {
 	src, err := openImageWithFallback(srcPath)
 	if err != nil {
@@ -215,6 +215,7 @@ func processAnimatedGif(srcPath, thumbPath, previewPath string, req GenerateRequ
 	return nil
 }
 
+// writeAtomic 先写入同目录临时文件再原子改名，避免中断留下半成品派生图。
 func writeAtomic(path string, encode func(io.Writer) error) error {
 	file, err := os.CreateTemp(filepath.Dir(path), ".ronin-derived-*.tmp")
 	if err != nil {
@@ -353,7 +354,7 @@ func openImageWithFallback(srcPath string) (image.Image, error) {
 	return src, nil
 }
 
-// getVideoDuration 获取视频时长（秒）
+// getVideoDuration 通过 ffprobe 探测容器时长（秒）。
 func getVideoDuration(videoPath string) (float64, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), ffmpegTimeout)
 	defer cancel()

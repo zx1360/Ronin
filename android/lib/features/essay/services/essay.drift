@@ -1,5 +1,7 @@
+-- 随笔域本机 SQLite 表定义：随笔正文、层级标签、有序关联及仅留本机的草稿。
 import '../../../core/services/storage/storage_types.dart';
 
+-- updated_at 追踪正文/图片/留言/心情版本，labels_updated_at 单独追踪标签变更以支持双版本合并。
 CREATE TABLE essay_entries (
   id TEXT NOT NULL PRIMARY KEY,
   date INTEGER MAPPED BY `const EpochMicros()` NOT NULL,
@@ -17,18 +19,22 @@ CREATE TABLE essay_entries (
 CREATE TABLE essay_labels (
   id TEXT NOT NULL PRIMARY KEY,
   name TEXT NOT NULL,
+  -- 延迟外键校验，允许同步事务中乱序批量写入父子标签。
   parent_id TEXT REFERENCES essay_labels (id) DEFERRABLE INITIALLY DEFERRED,
   updated_at INTEGER MAPPED BY `const EpochMicros()` NOT NULL
 );
 
 CREATE TABLE essay_links (
   essay_id TEXT NOT NULL REFERENCES essay_entries (id) ON DELETE CASCADE,
+  -- 延迟外键校验，配合同事务标签更新与重排。
   label_id TEXT NOT NULL REFERENCES essay_labels (id) DEFERRABLE INITIALLY DEFERRED,
+  -- 维护单篇随笔内标签顺序；UNIQUE 约束防止同一随笔重复挂接同一标签。
   position INTEGER NOT NULL,
   PRIMARY KEY (essay_id, position),
   UNIQUE (label_id, essay_id)
 );
 
+-- 仅留本机的编辑草稿（不参与跨端同步）；essay/original 存随笔 JSON 字符串。
 CREATE TABLE essay_drafts (
   id TEXT NOT NULL PRIMARY KEY,
   edited_at INTEGER MAPPED BY `const EpochMicros()` NOT NULL,
@@ -36,4 +42,5 @@ CREATE TABLE essay_drafts (
   original TEXT
 ) AS EssayDraftRow;
 
+-- 支撑按日期倒序浏览与同日期按 id 稳定排序。
 CREATE INDEX essay_entries_date ON essay_entries (date, id);

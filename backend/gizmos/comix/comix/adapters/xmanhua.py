@@ -6,18 +6,24 @@
   需在纯 Python 中解码（无需浏览器执行）；
 - 搜索端点为 /search?title={关键词}（见 search.js），需桌面 UA。
 """
+
 from __future__ import annotations
 
 import re
 from functools import cache
-from typing import List, Tuple
+from typing import TYPE_CHECKING
 from urllib.parse import quote, urljoin
 
 from fake_useragent import UserAgent
 from lxml import etree
 
+from util.common import get_random_headers
+
 from ..models import ChapterInfo, ComicDetail, ComicInfo
 from .base import BaseAdapter
+
+if TYPE_CHECKING:
+    import requests
 
 # 详情页链接形如 /335xm/
 _DETAIL_RE = re.compile(r"/(\d+xm)/?$")
@@ -35,16 +41,18 @@ class XmanhuaAdapter(BaseAdapter):
     base_url = "https://www.xmanhua.net/"
     strict_expected_total = True
 
-    def headers(self, referer: str = "") -> dict:
-        h = super().headers(referer)
-        h["User-Agent"] = _desktop_ua().random
+    def headers(self, referer: str = "") -> dict[str, str]:
+        """直接构造桌面 UA 请求头，避免经由基类触发多余的随机 UA 生成。"""
+        h = get_random_headers(user_agent=_desktop_ua().random)
+        if referer:
+            h["Referer"] = referer
         return h
 
-    def search(self, name: str) -> List[ComicInfo]:
+    def search(self, name: str) -> list[ComicInfo]:
         url = f"{self.base_url}search?title={quote(name)}"
         root = etree.HTML(self.get(url).text)
 
-        results: List[ComicInfo] = []
+        results: list[ComicInfo] = []
         seen: set[str] = set()
         for a in root.xpath("//a[@href]"):
             m = _DETAIL_RE.search(a.get("href", ""))
@@ -75,7 +83,7 @@ class XmanhuaAdapter(BaseAdapter):
             raise RuntimeError("未能解析漫画名称，请检查页面结构是否变更")
         comic_name = comic_name_raw[0].strip()
 
-        raw: list[Tuple[str, str]] = []
+        raw: list[tuple[str, str]] = []
         for link in root.xpath('//div[contains(@class, "detail-list-form-con")]/a'):
             href = link.get("href")
             if not href:
@@ -117,7 +125,7 @@ class XmanhuaAdapter(BaseAdapter):
         tail = chr(num % base + 29) if num % base > 35 else self._base36(num % base)
         return head + tail
 
-    def decode_packer(self, js: str) -> str | None:
+    def _decode_packer(self, js: str) -> str | None:
         match = self._PACKER_ARGS_RE.search(js)
         if not match:
             return None
@@ -141,7 +149,7 @@ class XmanhuaAdapter(BaseAdapter):
         return match.group(1) or match.group(2) or match.group(3)
 
     def _parse_ashx_response(self, text: str) -> list[str]:
-        decoded = self.decode_packer(text)
+        decoded = self._decode_packer(text)
         if not decoded:
             direct = re.findall(
                 r"https?://[^\"'\s\\]+?\.(?:jpg|jpeg|png|webp)",
@@ -167,8 +175,16 @@ class XmanhuaAdapter(BaseAdapter):
             for part in parts
         ]
 
-    def _fetch_ashx_page(self, session, chapter_url: str, cid: str, mid: str,
-                        page: int, sign: str, dt: str) -> list[str]:
+    def _fetch_ashx_page(
+        self,
+        session: requests.Session,
+        chapter_url: str,
+        cid: str,
+        mid: str,
+        page: int,
+        sign: str,
+        dt: str,
+    ) -> list[str]:
         params = {
             "cid": cid, "page": page, "key": "",
             "_cid": cid, "_mid": mid, "_dt": dt, "_sign": sign,
@@ -177,46 +193,44 @@ class XmanhuaAdapter(BaseAdapter):
         resp = session.get(
             url,
             params=params,
-            headers={**self.headers(), "Referer": chapter_url, "X-Requested-With": "XMLHttpRequest"},
-            timeout=self.img_timeout_sec,
+            headers={**self.headers(chapter_url), "X-Requested-With": "XMLHttpRequest"},
+            timeout=self.page_timeout_sec,
         )
         resp.raise_for_status()
         return self._parse_ashx_response(resp.text)
 
-    def _fetch_chapter_image_urls(self, chapter_url: str) -> Tuple[List[str], int]:
-        last_error: Exception | None = None
-        for _ in range(self.chapter_retry_times):
-            try:
-                urls_map: dict[int, str] = {}
-                with self.session() as session:
-                    response = session.get(chapter_url, headers=self.headers(), timeout=self.img_timeout_sec)
-                    response.raise_for_status()
-                    html = response.text
-                    cid = self._extract_js_var(html, "XMANHUA_CID")
-                    mid = self._extract_js_var(html, "XMANHUA_MID")
-                    image_count = int(self._extract_js_var(html, "XMANHUA_IMAGE_COUNT"))
-                    sign = self._extract_js_var(html, "XMANHUA_VIEWSIGN")
-                    dt = self._extract_js_var(html, "XMANHUA_VIEWSIGN_DT")
+    def _fetch_chapter_image_urls(self, chapter_url: str) -> tuple[list[str], int]:
+        def _attempt() -> tuple[list[str], int]:
+            urls_map: dict[int, str] = {}
+            with self.session() as session:
+                response = session.get(
+                    chapter_url, headers=self.headers(), timeout=self.page_timeout_sec
+                )
+                response.raise_for_status()
+                html = response.text
+                cid = self._extract_js_var(html, "XMANHUA_CID")
+                mid = self._extract_js_var(html, "XMANHUA_MID")
+                image_count = int(self._extract_js_var(html, "XMANHUA_IMAGE_COUNT"))
+                sign = self._extract_js_var(html, "XMANHUA_VIEWSIGN")
+                dt = self._extract_js_var(html, "XMANHUA_VIEWSIGN_DT")
 
-                    # 接口按页返回滑动窗口，按文件名页码收集去重。
-                    for page in range(1, image_count + 1):
-                        for url in self._fetch_ashx_page(session, chapter_url, cid, mid, page, sign, dt):
-                            matched = re.search(r"/(\d+)_", url)
-                            if not matched:
-                                continue
-                            page_no = int(matched.group(1))
-                            if 1 <= page_no <= image_count:
-                                urls_map.setdefault(page_no, url)
-                        if len(urls_map) >= image_count:
-                            break
-                        if page % 10 == 0:
-                            self.sleep()
+                # 接口按页返回滑动窗口，按文件名页码收集去重。
+                for page in range(1, image_count + 1):
+                    for url in self._fetch_ashx_page(session, chapter_url, cid, mid, page, sign, dt):
+                        matched = re.search(r"/(\d+)_", url)
+                        if not matched:
+                            continue
+                        page_no = int(matched.group(1))
+                        if 1 <= page_no <= image_count:
+                            urls_map.setdefault(page_no, url)
+                    if len(urls_map) >= image_count:
+                        break
+                    if page % 10 == 0:
+                        self.sleep()
 
-                if len(urls_map) < image_count:
-                    missing = [i for i in range(1, image_count + 1) if i not in urls_map]
-                    raise RuntimeError(f"图片收集不完整，缺失页: {missing}")
-                return [urls_map[i] for i in range(1, image_count + 1)], image_count
-            except Exception as exc:
-                last_error = exc
-                self.sleep()
-        raise RuntimeError(f"章节页面抓取失败: {last_error}")
+            if len(urls_map) < image_count:
+                missing = [i for i in range(1, image_count + 1) if i not in urls_map]
+                raise RuntimeError(f"图片收集不完整，缺失页: {missing}")
+            return [urls_map[i] for i in range(1, image_count + 1)], image_count
+
+        return self.retry_chapter(_attempt)

@@ -1,16 +1,18 @@
+// 时迹目录管理页：维护场景、场景下属事项及跨场景标签的创建、编辑、归档恢复与双策略软删除。
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:torrid/core/modals/text_input_dialog.dart';
 import 'package:torrid/core/services/storage/app_database.dart';
 import 'package:torrid/core/widgets/async_value_widget/async_value_widget.dart';
+import 'package:torrid/features/trace/trace_color_picker.dart';
+import 'package:torrid/features/trace/trace_data.dart';
+import 'package:torrid/features/trace/trace_scene.dart';
+import 'package:torrid/features/trace/trace_store.dart';
+import 'package:torrid/features/trace/trace_timing.dart';
+import 'package:torrid/features/trace/trace_ui.dart';
 
-import 'trace_data.dart';
-import 'trace_color_picker.dart';
-import 'trace_scene.dart';
-import 'trace_store.dart';
-import 'trace_timing.dart';
-import 'trace_ui.dart';
-
+/// 场景与标签目录管理页面；点击具体场景进入二级事项管理视图。
 class TraceCatalogPage extends ConsumerWidget {
   const TraceCatalogPage({super.key});
 
@@ -113,6 +115,7 @@ class TraceCatalogPage extends ConsumerWidget {
   }
 }
 
+// 单场景详情管理页：支持编辑场景信息、归档/恢复、双策略软删及维护下属事项（归档态禁止新建事项）。
 class _SceneCatalog extends ConsumerWidget {
   const _SceneCatalog({required this.sceneId});
 
@@ -295,6 +298,7 @@ class _SceneCatalog extends ConsumerWidget {
   }
 }
 
+// 无历史记录时仅做一次性确认（以 keep 模式落软删墓碑）；存在历史记录时提供「保留并归并 / 连同记录删除」双选项。
 Future<TraceDeletion?> _confirmDeletion(
   BuildContext context, {
   required String name,

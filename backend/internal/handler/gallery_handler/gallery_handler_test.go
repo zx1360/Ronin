@@ -1,5 +1,7 @@
 package gallery_handler
 
+// 测试 edit_params JSON 归一化、UUID 列表校验与视频资产判定规则。
+
 import (
 	"testing"
 

@@ -1,20 +1,22 @@
+// 时迹「计时」工作台：展示进行中计时卡片、今日/本周投入概览、上次复用快捷条与场景栅格。
+
 import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:torrid/core/modals/snack_bar.dart';
 import 'package:torrid/core/services/storage/app_database.dart';
-
-import 'trace_catalog_page.dart';
-import 'trace_clock.dart';
-import 'trace_data.dart';
-import 'trace_session_editor.dart';
-import 'trace_store.dart';
-import 'trace_timing.dart';
-import 'trace_ui.dart';
+import 'package:torrid/features/trace/trace_catalog_page.dart';
+import 'package:torrid/features/trace/trace_clock.dart';
+import 'package:torrid/features/trace/trace_data.dart';
+import 'package:torrid/features/trace/trace_session_editor.dart';
+import 'package:torrid/features/trace/trace_store.dart';
+import 'package:torrid/features/trace/trace_timing.dart';
+import 'package:torrid/features/trace/trace_ui.dart';
 
 enum _TimerAction { details, adjust, discard }
 
+/// 「计时」标签页内容视图：维护按场景/会话 ID 互斥的写操作状态与滚动定位。
 class TraceDesk extends StatefulWidget {
   const TraceDesk({super.key, required this.data, required this.store});
 
@@ -27,6 +29,8 @@ class TraceDesk extends StatefulWidget {
 
 class _TraceDeskState extends State<TraceDesk> {
   final _scroll = ScrollController();
+
+  // 记录正在异步写入的场景 ID 或会话 ID，防止双击触发重复启停。
   final _pending = <String>{};
 
   @override
@@ -87,6 +91,7 @@ class _TraceDeskState extends State<TraceDesk> {
         label: '编辑',
         onPressed: () async {
           await traceAction(context, () async {
+            // 结束后的 SnackBar 停留期间记录可能再次变更，打开编辑器前重读最新版本。
             final latest = await widget.store.sessionById(saved.id);
             if (mounted && latest != null) {
               await openTraceEditor(context, latest.sceneId, session: latest);
@@ -472,6 +477,8 @@ class _DeskArt extends CustomPainter {
   bool shouldRepaint(_DeskArt oldDelegate) => false;
 }
 
+// 进行中计时卡片列表：仅在顶层路由、选中「计时」Tab 且应用处于 resumed 前台时启动 1 秒刷新，
+// 通过单次原生时钟采样 + 本地 Stopwatch 递增推算显示读数，避免后台空转与高频跨端通道调用。
 class _RunningTimers extends StatefulWidget {
   const _RunningTimers({
     required this.data,

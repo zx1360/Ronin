@@ -1,3 +1,5 @@
+// 存储与缓存管理页：展示图片缓存和临时文件占用、提供手动清理确认及启动自动清理策略配置。
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:torrid/app/theme/theme_book.dart';
@@ -5,6 +7,7 @@ import 'package:torrid/core/constants/spacing.dart';
 import 'package:torrid/core/modals/confirm_modal.dart';
 import 'package:torrid/providers/storage/cache_provider.dart';
 
+/// 个人模块“存储设置”二级页面，仅操作网络图片缓存与过期临时文件，不影响业务数据与离线资源。
 class ProfileStorage extends ConsumerWidget {
   const ProfileStorage({super.key});
 

@@ -1,6 +1,8 @@
+// 通用单/多行文本输入对话框封装。
+
 import 'package:flutter/material.dart';
 
-/// 文本输入对话框; 返回 null 表示取消
+/// 弹出文本输入对话框，提交时自动去除首尾空白；取消返回 `null`，`allowEmpty` 为 `false` 时禁止空提交。
 Future<String?> showTextInputDialog(
   BuildContext context, {
   required String title,

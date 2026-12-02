@@ -1,5 +1,7 @@
 package util_handler
 
+// 按对端 IP 实现鉴权失败滑动窗口限流与持久化封禁日志（10 分钟内失败 10 次封禁 3 天）。
+
 import (
 	"fmt"
 	"log"
@@ -25,6 +27,7 @@ type ipRateLimiter struct {
 	nextCleanup time.Time
 }
 
+// newIPRateLimiter 构造限流器并从封禁日志中恢复尚未过期的非回环 IP 封禁记录。
 func newIPRateLimiter(path string) *ipRateLimiter {
 	l := &ipRateLimiter{logPath: path, attempts: make(map[string][]time.Time), bans: make(map[string]time.Time)}
 	data, _ := os.ReadFile(path)

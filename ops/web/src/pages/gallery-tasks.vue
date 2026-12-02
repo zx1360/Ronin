@@ -1,4 +1,6 @@
 <script setup>
+// 媒体库维护子视图（嵌入 /tasks）：提交 ingest/execute/refresh CLI 任务并追踪活动任务状态。
+
 import { ref, computed, onMounted } from 'vue';
 import { useApi } from '../api.js';
 import { state, navigate, toast, confirmAction } from '../store.js';
@@ -13,6 +15,7 @@ const MODES = [
   { value: 'refresh', label: '修复预览与缩略图', action: '开始修复', hint: '补齐或重建派生图片；原件缺失时报告问题并保留记录。' },
 ];
 
+// 由父级 tasks.vue 持有可变 form 对象，在「任务与日志 / 媒体库维护」Tab 切换间保活表单输入。
 const props = defineProps({ form: { type: Object, required: true } });
 
 const api = useApi();
@@ -45,12 +48,12 @@ const canStart = computed(() => state.cli.gallery.available && !loading.value &&
 const start = async () => {
   if (!canStart.value) return;
   const mode = currentMode.value;
+  const ok = await confirmAction(
+    `即将执行「${mode.label}」。\n${mode.hint}\n\n媒体库根目录: ${state.paths.galleryDir}`,
+    { title: '确认媒体库维护', danger: true },
+  );
+  if (!ok || !canStart.value) return;
   await run(async () => {
-    const ok = await confirmAction(
-      `即将执行「${mode.label}」。\n${mode.hint}\n\n媒体库根目录: ${state.paths.galleryDir}`,
-      { title: '确认媒体库维护', danger: true },
-    );
-    if (!ok) return;
     const { form } = props;
     const payload = { mode: form.mode, concurrency: form.concurrency, batch: form.batch };
     if (form.mode === 'refresh') {
@@ -88,6 +91,7 @@ const start = async () => {
         </label>
         <div class="small muted">{{ currentMode.hint }}</div>
 
+        <!-- 捕获折叠态子项的 HTML5 校验失败事件并自动展开，避免浏览器无法聚焦报错控件 -->
         <details @invalid.capture="$event.currentTarget.open = true">
           <summary>高级设置</summary>
           <div class="grid cols-2">

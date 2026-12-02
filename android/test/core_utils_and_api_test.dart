@@ -1,3 +1,5 @@
+// 核心工具函数（文件大小、路径、分块、时长格式化）与 ApiClient 错误映射、重试上限单元测试。
+
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:torrid/core/services/network/api_client.dart';

@@ -1,9 +1,11 @@
+// 局域网 mDNS 服务发现：扫描 `_monarch._tcp` 广播并解析 Monarch 实例的主机地址、端口与协议元信息。
+
 import 'dart:async';
 import 'dart:io';
 
 import 'package:multicast_dns/multicast_dns.dart';
 
-/// mDNS 服务发现结果
+/// mDNS 发现到的单个 Monarch 服务元信息。
 class DiscoveredService {
   final String name;
   final String host;
@@ -21,16 +23,14 @@ class DiscoveredService {
     required this.txtRecords,
   });
 
-  /// 构建 API Base URL
+  /// 拼装服务根地址（`$scheme://$host:$port`）。
   String get baseUrl => '$scheme://$host:$port';
 
   @override
   String toString() => 'DiscoveredService($name, $baseUrl)';
 }
 
-/// mDNS 服务发现客户端
-///
-/// 通过组播 DNS 自动发现局域网内的 Monarch 服务。
+/// 局域网 Monarch 服务 mDNS 发现客户端。
 class MDnsDiscovery {
   MDnsDiscovery._();
 

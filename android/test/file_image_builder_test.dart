@@ -1,3 +1,5 @@
+// FileImageBuilder 组件测试：验证本机附件缺失占位与文件补齐后同路径重建自动显示图片。
+
 import 'dart:convert';
 import 'dart:io';
 

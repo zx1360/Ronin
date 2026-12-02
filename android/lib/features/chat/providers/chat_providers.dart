@@ -1,3 +1,5 @@
+// 对话状态管理与流式推理编排：维护多会话内存态、按上下文预算裁剪请求、控制取消令牌与附件生命周期。
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:isolate';
@@ -75,9 +77,13 @@ class ChatState {
   }
 }
 
-/// 聊天控制器：本地会话读写 + 流式请求编排。
+/// 聊天控制器：编排本地会话持久化、上下文裁剪、附件编码与 NDJSON 流式推理。
 ///
-/// 流式增量只更新内存，用户消息和一轮结束的回复分别落库。
+/// 持久化与并发不变量：
+/// - 发起本轮前即写入用户消息与占位助手消息，流式增量仅更新内存，本轮结束/取消/异常后在 `finally` 统一落库；
+/// - 每次请求生成独立 [CancelToken]，所有异步回写以 `identical(_cancelToken, cancelToken)` 护卫，
+///   避免被删除或中断的旧流覆写新状态；
+/// - 画廊图片只下发 `media_ids` 由后端就地读取，本地图片在后台 Isolate 转 base64，删会话时同步删除本地图片文件。
 @Riverpod(keepAlive: true)
 class ChatController extends _$ChatController {
   CancelToken? _cancelToken;
@@ -218,11 +224,11 @@ class ChatController extends _$ChatController {
   /// 清除一次性提示（页面展示后调用）。
   void clearNotice() => _chat = _chat.copyWith(clearNotice: true);
 
+  /// 判断指定会话当前是否正处于流式生成中。
   bool isGenerating(String id) =>
       _chat.streaming && _runningConversationId == id;
 
-  // ---------- 内部 ----------
-
+  /// 执行一轮流式推理并在终态落库，通过 token 身份比对隔离并发取消或删会话。
   Future<void> _runTurn(
     String conversationId,
     String assistantMessageId,
@@ -516,13 +522,4 @@ Future<String?> readLocalImage(String relativePath) async {
   } catch (_) {
     return null;
   }
-}
-
-/// 服务端在流式事件里返回的错误（对话 / 回顾共用）。
-class AiStreamException implements Exception {
-  final String message;
-  const AiStreamException(this.message);
-
-  @override
-  String toString() => message;
 }

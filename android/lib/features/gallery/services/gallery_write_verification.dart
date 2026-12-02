@@ -1,9 +1,18 @@
+// 画廊离线写队列回传后的一致性校验器，逐项比对本地镜像与服务端权威状态。
+
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:torrid/features/gallery/services/gallery_api_service.dart';
 import 'package:torrid/features/gallery/services/gallery_database_service.dart';
 
+/// 核验 [operations] 触及的所有媒体字段、标签关联与标签树是否与服务端一致。
+///
+/// 校验口径：
+/// - `edit_params` 按键排序规范化后比较 JSON，忽略键序差异；
+/// - `message` 将 `null` 与空串视为等价；
+/// - `group_id` 若本机为 null 而服务端指向未下载到本机的主文件，视为合法；
+/// - 任意偏差均抛出 [StateError]，阻止后续批次清理以保全本地操作记录。
 Future<void> verifyGalleryWrites(
   GalleryDatabaseService db,
   GalleryApiService api,

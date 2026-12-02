@@ -1,3 +1,5 @@
+// 时迹模块视觉主题（纸墨森绿配色）、通用容器组件、错误映射与二次确认弹窗。
+
 import 'package:flutter/material.dart';
 import 'package:torrid/core/modals/snack_bar.dart';
 
@@ -7,6 +9,7 @@ const tracePaper = Color(0xfff7f6f0);
 const traceLine = Color(0xffdedfd4);
 const tracePanel = Color(0xfffffffb);
 
+/// 基于宿主主题派生时迹专用主题，隔离全局主题色以免子页与弹窗风格割裂。
 ThemeData traceTheme(ThemeData base) {
   final colors = ColorScheme.fromSeed(seedColor: traceForest).copyWith(
     primary: traceForest,
@@ -59,10 +62,12 @@ ThemeData traceTheme(ThemeData base) {
   );
 }
 
+/// 创建套用 [traceTheme] 的子页面路由，确保独立推栈页与时迹主壳样式一致。
 MaterialPageRoute<T> traceRoute<T>(Widget page) => MaterialPageRoute<T>(
   builder: (context) => Theme(data: traceTheme(Theme.of(context)), child: page),
 );
 
+/// 时迹模块统一描边圆角卡片容器。
 class TracePanel extends StatelessWidget {
   const TracePanel({
     super.key,
@@ -87,9 +92,11 @@ class TracePanel extends StatelessWidget {
   );
 }
 
+/// 将已规范化的 `#RRGGBB` 场景色值解析为不透明 [Color]。
 Color traceSceneColor(String hex) =>
     Color(0xff000000 | int.parse(hex.substring(1), radix: 16));
 
+/// 用于场景/状态标识的纯色圆点指示器。
 class TraceDot extends StatelessWidget {
   const TraceDot(this.color, {super.key, this.size = 9});
 
@@ -104,12 +111,14 @@ class TraceDot extends StatelessWidget {
   );
 }
 
+/// 将领域抛出的 `StateError`/`ArgumentError` 直接暴露为用户提示，其他异常折叠为通用重试文案。
 String traceError(Object error) => switch (error) {
   StateError(:final message) => message,
   ArgumentError(:final message) => '$message',
   _ => '操作未完成，请重试。',
 };
 
+/// 执行异步写操作，捕获异常后经 [displaySnackBar] 展示映射后的错误文案。
 Future<void> traceAction(
   BuildContext context,
   Future<void> Function() action,
@@ -121,6 +130,7 @@ Future<void> traceAction(
   }
 }
 
+/// 弹出时迹主题风格的二次确认对话框（默认按破坏性操作着色主按钮）。
 Future<bool> confirmTraceDiscard(
   BuildContext context,
   String title,

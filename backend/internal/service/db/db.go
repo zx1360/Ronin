@@ -1,4 +1,4 @@
-// 数据库连接（单文件 SQLite）
+// Package db 管理单文件 SQLite 连接池、初始化迁移与写锁退避重试。
 //
 // 单写者模型：全部写入走只开一个连接的 writePool（`_txlock=immediate`，
 // 事务一开始就取写锁，避免读→写升级时的死锁），读取走可并发的 readPool
@@ -38,6 +38,7 @@ var (
 	dbFile    string
 )
 
+// 注册确定性标量函数 media_basename，供 SQL 跨平台提取路径末段文件名。
 func init() {
 	sqlite.MustRegisterDeterministicScalarFunction("media_basename", 1, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
 		path, _ := args[0].(string)
@@ -179,7 +180,7 @@ func GetDefaultCtx() (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.Background(), 5*time.Second)
 }
 
-// GetLongCtx 返回长超时（5min）的上下文，适用于批量写入与全量替换类操作。
+// GetLongCtx 返回长超时（5min）的上下文，适用于批量写入与同步合并类操作。
 func GetLongCtx() (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.Background(), 5*time.Minute)
 }

@@ -1,4 +1,6 @@
 <script setup>
+// 工作台页：展示服务状态、数据库连接、本机依赖与存储用量；目录统计尚未就绪时缩短为 1 秒轮询。
+
 import { ref, computed, onMounted } from 'vue';
 import { useApi } from '../api.js';
 import { state } from '../store.js';
@@ -22,18 +24,19 @@ const error = ref('');
 const updatedAt = ref(null);
 const loading = ref(false);
 
-const load = async () => {
-  if (loading.value || api.signal.aborted) return;
+// 单航班互斥由 usePolling 保证，loading 仅用于刷新按钮展示态；透传 signal 以便卸载时中止请求。
+const load = async (signal) => {
   loading.value = true;
   try {
-    overview.value = await api.get('/API/ops/overview', { timeoutMs: 30000 });
+    overview.value = await api.get('/API/ops/overview', { signal, timeoutMs: 30000 });
+    if (signal.aborted) return;
     error.value = '';
     updatedAt.value = new Date().toISOString();
   } catch (err) {
-    if (api.signal.aborted) return;
+    if (api.signal.aborted || signal.aborted) return;
     error.value = err.message;
   } finally {
-    loading.value = false;
+    if (!signal.aborted) loading.value = false;
   }
 };
 

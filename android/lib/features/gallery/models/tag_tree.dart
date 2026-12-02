@@ -1,9 +1,12 @@
+// 标签树纯函数集合，提供索引、按父分组、扁平展开、搜索匹配与防成环祖先判定。
+
 import 'package:torrid/features/gallery/models/tag.dart';
 
 /// 同级排序：按完整路径（层级内等价于按名称，跨层时更符合阅读顺序）。
 int compareTagsByPath(Tag a, Tag b) =>
     (a.fullPath ?? a.name).compareTo(b.fullPath ?? b.name);
 
+/// 同级排序：按直接关联媒体数降序，平局再按路径与 id 稳定排序。
 int compareTagsByMediaCount(Tag a, Tag b) {
   final count = b.mediaCount.compareTo(a.mediaCount);
   if (count != 0) return count;

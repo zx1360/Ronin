@@ -1,3 +1,5 @@
+// 漫画详情页：展示封面头部信息、继续阅读入口、阅读模式开关及本地/在线章节网格。
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:torrid/features/comic/common/reader_utils.dart';
@@ -9,6 +11,7 @@ import 'package:torrid/features/comic/widgets/detail_page/comic_header.dart';
 import 'package:torrid/features/comic/widgets/detail_page/continue_read_btn.dart';
 import 'package:torrid/features/comic/widgets/detail_page/row_info_widget.dart';
 
+/// 单部漫画详情与选章页，根据 [isLocal] 决定从本地 Drift 流或服务端接口读取章节列表。
 class ComicDetailPage extends ConsumerWidget {
   final ComicInfo comicInfo;
   final bool isLocal;

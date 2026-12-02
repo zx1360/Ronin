@@ -1,4 +1,6 @@
 <script setup>
+// 媒体/漫画网格缩略卡片：支持选中态、懒加载与图片加载失败回退占位。
+
 import { ref, watch } from 'vue';
 
 const props = defineProps({

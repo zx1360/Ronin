@@ -1,3 +1,5 @@
+// MediasBrowserPage 网格单项瓦片：按需解码本地缩略图/预览图、叠加状态与分组角标，支持双击撤销删除。
+
 part of '../../pages/medias_browser_page.dart';
 
 class _GridTile extends ConsumerStatefulWidget {

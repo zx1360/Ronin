@@ -1,7 +1,9 @@
+// 首页侧边菜单导航项数据模型与交互按钮组件。
+
 import 'package:flutter/material.dart';
 import 'package:torrid/app/theme/theme_book.dart';
 
-// 按钮数据模型
+/// 侧边菜单单项元信息，[route] 对应 GoRouter 命名路由名。
 class ButtonInfo {
   final String name;
   final IconData icon;
@@ -14,7 +16,7 @@ class ButtonInfo {
   });
 }
 
-// 菜单按钮组件
+/// 侧边菜单中的单个导航按钮，点击后以 [ButtonInfo.route] 回调上层跳转。
 class MenuButton extends StatelessWidget {
   final ButtonInfo info;
   final Function(String route) func;

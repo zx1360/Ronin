@@ -1,4 +1,6 @@
 <script setup>
+// Northstar 应用外壳：侧栏 Hash 路由切换、异步离开守卫拦截与本机引导状态展示。
+
 import { computed, onMounted, onUnmounted } from 'vue';
 import { state, bootstrap, navigate, parseRoute, canLeave } from './store.js';
 import Toasts from './components/Toasts.vue';
@@ -29,6 +31,10 @@ const groups = [...new Set(routes.map((item) => item.group))].map((label) => ({
   items: routes.filter((item) => item.group === label),
 }));
 
+const origin = window.location.origin;
+
+// 异步离开守卫并发去重：等待确认弹窗或草稿落盘期间复用同一 Promise；
+// 若用户再次改 hash 则丢弃旧结果，被拦截时用 replaceState 回滚地址以免递归触发 hashchange。
 let navigation;
 const onHashChange = async () => {
   const hash = window.location.hash;
@@ -80,7 +86,7 @@ onUnmounted(() => window.removeEventListener('hashchange', onHashChange));
   <div v-else>
     <div class="placeholder error" v-if="state.bootError">
       {{ state.bootError }}
-      请确认 Monarch 正在运行, 并通过本机地址访问本页面: http://127.0.0.1:7275
+      请确认 Monarch 正在运行，并通过本机地址访问本页面：{{ origin }}
     </div>
     <div class="boot" v-else>正在连接 Monarch…</div>
     <div v-if="state.bootError" class="content">

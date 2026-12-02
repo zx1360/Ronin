@@ -1,3 +1,5 @@
+// 随笔浏览页组件与状态测试：趋势图排版、320dp 两级概览布局、跨年直达、标签树过滤与详情返回滚动位置保持。
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';

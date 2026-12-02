@@ -1,3 +1,6 @@
+// 应用顶层路由表：注册主功能入口及 `/chat`、`/profile` 子路由。
+// `/others` 下的子功能页采用 `Navigator.push` 局部导航，不在此处声明。
+
 import 'package:go_router/go_router.dart';
 
 import 'package:torrid/features/home/back_handler.dart';
@@ -21,6 +24,7 @@ import 'package:torrid/features/profile/second_page/user/profile_user.dart';
 import 'package:torrid/features/profile/second_page/preferences/background_setting_page.dart';
 import 'package:torrid/features/profile/second_page/preferences/motto_setting_page.dart';
 
+/// 供 `GoRouter` 使用的完整路由列表。
 final List<RouteBase> routes = [
   GoRoute(
     path: "/splash",
@@ -31,6 +35,7 @@ final List<RouteBase> routes = [
     path: "/home",
     name: "home",
     builder: (context, state) {
+      // 启动页可选透传已选背景图路径，避免首页首帧再次随机切换造成闪烁。
       final String? bgPath = state.uri.queryParameters['bgPath'];
       return HomePage(bgPath: bgPath);
     },
@@ -106,32 +111,21 @@ final List<RouteBase> routes = [
         name: 'profile_motto',
         builder: (context, state) => const MottoSettingPage(),
       ),
-      ...settingPages.map(
-        (config) => GoRoute(
-          path: config.path,
-          name: config.name,
-          builder: (context, state) {
-            final extra = state.extra as Map<String, dynamic>?;
-            return ProfileDetailShell(
-              title: extra?['title'] ?? config.title,
-              child: config.builder(context),
-            );
-          },
-        ),
-      ),
-      ...aboutPages.map(
-        (config) => GoRoute(
-          path: config.path,
-          name: config.name,
-          builder: (context, state) {
-            final extra = state.extra as Map<String, dynamic>?;
-            return ProfileDetailShell(
-              title: extra?['title'] ?? config.title,
-              child: config.builder(context),
-            );
-          },
-        ),
-      ),
+      for (final config in [...settingPages, ...aboutPages])
+        _profileDetailRoute(config),
     ],
   ),
 ];
+
+/// 将配置驱动的个人中心二级页统一包入 `ProfileDetailShell`，允许 `extra['title']` 覆写标题。
+GoRoute _profileDetailRoute(ProfilePageConfig config) => GoRoute(
+  path: config.path,
+  name: config.name,
+  builder: (context, state) {
+    final extra = state.extra as Map<String, dynamic>?;
+    return ProfileDetailShell(
+      title: extra?['title'] ?? config.title,
+      child: config.builder(context),
+    );
+  },
+);

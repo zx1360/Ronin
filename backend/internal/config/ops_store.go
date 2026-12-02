@@ -1,7 +1,10 @@
 package config
 
+// 管理 Northstar 运维页偏好与 AI 队列暂停状态的持久化存储（ops_web.json）。
+
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"sync"
@@ -37,12 +40,14 @@ var opsSettingsKeys = []string{
 	"confirm_destructive", "ai_paused",
 }
 
+// OpsStore 并发安全地读写 ops_web.json 偏好配置。
 type OpsStore struct {
 	path string
 	mu   sync.RWMutex
 	cur  OpsSettings
 }
 
+// NewOpsStore 构造指向 path 的运维偏好存储，初始内存状态为默认值。
 func NewOpsStore(path string) *OpsStore {
 	return &OpsStore{path: path, cur: defaultOpsSettings()}
 }
@@ -55,7 +60,7 @@ func (s *OpsStore) Load() error {
 	s.cur = defaultOpsSettings()
 	raw, err := os.ReadFile(s.path)
 	if err != nil {
-		if !os.IsNotExist(err) {
+		if !errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("读取网页端偏好失败: %w", err)
 		}
 		return s.saveLocked()
@@ -88,6 +93,7 @@ func hasMissingOpsKey(raw []byte) bool {
 	return false
 }
 
+// Snapshot 返回当前运维偏好的深拷贝快照，可安全并发读取。
 func (s *OpsStore) Snapshot() OpsSettings {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -114,6 +120,7 @@ func (s *OpsStore) Update(update OpsSettings) error {
 	return nil
 }
 
+// Path 返回底层配置文件路径。
 func (s *OpsStore) Path() string { return s.path }
 
 func (s *OpsStore) saveLocked() error {

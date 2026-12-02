@@ -1,5 +1,7 @@
 package comix
 
+// comix CLI 参数构造、JSON 协议解析与退出码 2 业务错误保留测试。
+
 import (
 	"errors"
 	"strings"

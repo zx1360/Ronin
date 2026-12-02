@@ -1,5 +1,7 @@
 package ai
 
+// 验证对账入队幂等性、空队列零外部探测以及向量索引空闲回收与重载行为。
+
 import (
 	"context"
 	"net/http"

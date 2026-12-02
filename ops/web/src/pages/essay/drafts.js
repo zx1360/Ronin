@@ -1,3 +1,6 @@
+// 随笔本机草稿 IndexedDB 存储封装：维护单连接缓存与事务提交级落盘确认。
+
+// 单例连接 Promise：在打开失败、被阻塞、连接关闭或版本变更时置空，使后续操作自动重建连接。
 let database = null;
 
 function open() {
@@ -29,6 +32,7 @@ export async function draftStore(action, value) {
   return new Promise((resolve, reject) => {
     const tx = db.transaction('drafts', action === 'getAll' ? 'readonly' : 'readwrite');
     const request = tx.objectStore('drafts')[action](value);
+    // 等 tx.oncomplete 而非 request.onsuccess 才兑现，确保事务已真正提交落盘后才通知离开守卫或发布流程。
     tx.oncomplete = () => resolve(request.result);
     tx.onerror = () => reject(tx.error);
     tx.onabort = () => reject(tx.error || new Error('草稿保存已中断'));

@@ -6,7 +6,7 @@ import json
 import os
 import sys
 import traceback
-from typing import Any, Dict, List
+from typing import Any, TextIO
 
 from .probe import run_probe
 from .threads import intra_op_threads
@@ -14,7 +14,18 @@ from .threads import intra_op_threads
 PROTOCOL_VERSION = 1
 
 
-def emit(payload: Dict[str, Any]) -> None:
+def configure_utf8_stdio() -> None:
+    """强制标准流使用 UTF-8，避免 Windows 默认代码页损坏中文路径与 JSON。"""
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if callable(reconfigure):
+            try:
+                reconfigure(encoding="utf-8")
+            except Exception:
+                pass
+
+
+def emit(payload: dict[str, Any]) -> None:
     """向 stdout 写一行 JSON 并立即刷新（Go 侧按行阻塞读取）。"""
     sys.stdout.write(json.dumps(payload, ensure_ascii=False))
     sys.stdout.write("\n")
@@ -27,34 +38,37 @@ def log(message: str) -> None:
     sys.stderr.flush()
 
 
-def _handler_for(capability: str):
+def _handler_for(capability: str) -> Any:
     """按能力懒加载对应处理器（导入即拉起 onnxruntime，故延迟到此处）。"""
     if capability in ("embed", "embed_text"):
         from .embedder import get_embedder
+
         return get_embedder()
     if capability == "face":
         from .faces import get_face_engine
+
         return get_face_engine()
     if capability == "ocr":
         from .ocr import get_ocr_engine
+
         return get_ocr_engine()
     raise ValueError(f"未知能力: {capability}")
 
 
-def _process(handler, capability: str, item: Dict[str, Any], params: Dict[str, Any]) -> Dict[str, Any]:
+def _process(handler: Any, capability: str, item: dict[str, Any]) -> dict[str, Any]:
     if capability == "embed":
         return handler.embed_image(item["path"])
     if capability == "embed_text":
         return handler.embed_text(item.get("text", ""))
     if capability == "face":
-        return handler.detect(item["path"], params)
+        return handler.detect(item["path"])
     if capability == "ocr":
         return handler.recognize(item["path"])
     raise ValueError(f"未知能力: {capability}")
 
 
-def _read_header(stream) -> Dict[str, Any] | None:
-    """读取一行并解析为请求头；EOF 返回 None。"""
+def _read_json_line(stream: TextIO) -> dict[str, Any] | None:
+    """跳过空行读取一条 JSON 对象；EOF 返回 None。"""
     while True:
         line = stream.readline()
         if not line:
@@ -69,7 +83,7 @@ def run_loop() -> int:
     stream = sys.stdin
     try:
         while True:
-            header = _read_header(stream)
+            header = _read_json_line(stream)
             if header is None:
                 return 0  # stdin 关闭 → 正常退出（Go 侧的空闲回收路径）
 
@@ -82,14 +96,12 @@ def run_loop() -> int:
             params = header.get("params") or {}
             count = int(header.get("count", 0))
 
-            items: List[Dict[str, Any]] = []
-            for _ in range(count):
-                line = stream.readline()
-                if not line:
+            items: list[dict[str, Any]] = []
+            while len(items) < count:
+                item = _read_json_line(stream)
+                if item is None:
                     return 0
-                line = line.strip()
-                if line:
-                    items.append(json.loads(line))
+                items.append(item)
 
             try:
                 handler = _handler_for(capability)
@@ -97,13 +109,12 @@ def run_loop() -> int:
                     handler.ensure_loaded(params, text=True)
                 else:
                     handler.ensure_loaded(params)
-                handler_params = params or {}
                 if count == 0:
                     # count=0 为预热请求：加载完成即回报就绪
                     emit({"ready": True, "models": handler.loaded_models()})
                     continue
                 for item in items:
-                    emit(_process_one(handler, capability, item, handler_params))
+                    emit(_process_one(handler, capability, item))
             except Exception as exc:  # 加载失败等：整批回报错误，由 Go 侧重试
                 log(f"批次处理失败: {exc}")
                 log(traceback.format_exc())
@@ -111,19 +122,22 @@ def run_loop() -> int:
                     emit({"ready": False, "error": f"{type(exc).__name__}: {exc}"})
                     continue
                 for item in items:
-                    emit({"id": item.get("id"), "ok": False,
-                          "error": f"{type(exc).__name__}: {exc}"})
+                    emit({
+                        "id": item.get("id"),
+                        "ok": False,
+                        "error": f"{type(exc).__name__}: {exc}",
+                    })
     except KeyboardInterrupt:
         return 0
     except BrokenPipeError:
         return 0
 
 
-def _process_one(handler, capability: str, item: Dict[str, Any], params: Dict[str, Any]) -> Dict[str, Any]:
+def _process_one(handler: Any, capability: str, item: dict[str, Any]) -> dict[str, Any]:
     """处理单条并包成响应；单条失败不影响同批其它条目。"""
     item_id = item.get("id")
     try:
-        result = _process(handler, capability, item, params)
+        result = _process(handler, capability, item)
         return {"id": item_id, "ok": True, "result": result}
     except Exception as exc:
         # 逐条失败也要留完整堆栈：Go 侧只回报一行错误信息，排查依赖这里的日志
@@ -132,7 +146,8 @@ def _process_one(handler, capability: str, item: Dict[str, Any], params: Dict[st
         return {"id": item_id, "ok": False, "error": f"{type(exc).__name__}: {exc}"}
 
 
-def main(argv: List[str] | None = None) -> int:
+def main(argv: list[str] | None = None) -> int:
+    configure_utf8_stdio()
     argv = list(sys.argv[1:] if argv is None else argv)
     if "--probe" in argv:
         emit(run_probe())

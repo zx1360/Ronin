@@ -1,16 +1,18 @@
+// 时迹模块主页壳层：承载「计时」「回顾」双标签页、目录管理入口、备份同步与导入会话恢复。
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:torrid/core/modals/snack_bar.dart';
 import 'package:torrid/features/profile/second_page/data/models/transfer_progress.dart';
 import 'package:torrid/features/profile/second_page/data/services/transfer_controller.dart';
+import 'package:torrid/features/trace/trace_catalog_page.dart';
+import 'package:torrid/features/trace/trace_desk.dart';
+import 'package:torrid/features/trace/trace_history.dart';
+import 'package:torrid/features/trace/trace_store.dart';
+import 'package:torrid/features/trace/trace_timing.dart';
+import 'package:torrid/features/trace/trace_ui.dart';
 
-import 'trace_catalog_page.dart';
-import 'trace_desk.dart';
-import 'trace_history.dart';
-import 'trace_store.dart';
-import 'trace_timing.dart';
-import 'trace_ui.dart';
-
+/// 时迹顶层页面，注入独立 [traceTheme] 并在首帧与同步后检查待恢复的导入会话。
 class TracePage extends ConsumerStatefulWidget {
   const TracePage({super.key});
 
@@ -26,10 +28,12 @@ class _TracePageState extends ConsumerState<TracePage> {
   @override
   void initState() {
     super.initState();
+    // 回到前台时触发重建，刷新跨天后的「今日/本周」墙钟统计边界。
     _lifecycle = AppLifecycleListener(onResume: () => setState(() {}));
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
       await traceAction(context, () async {
+        // 仅检查外部同步导入的缺锚点会话或已删场景会话；常规冷启动恢复已由 SplashPage 完成。
         await recoverTrace(
           context,
           ref.read(traceStoreProvider),
@@ -56,6 +60,7 @@ class _TracePageState extends ConsumerState<TracePage> {
     try {
       var result = await transfer();
       if (!mounted) return;
+      // 若同步拉回了远端未结束计时并由用户完成结束/丢弃，追加一次同步把确认结果写回服务端。
       if (await recoverTrace(context, store, importedOnly: true) && mounted) {
         result = await transfer();
       }

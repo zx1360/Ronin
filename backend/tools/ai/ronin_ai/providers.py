@@ -1,17 +1,15 @@
-"""ONNX Runtime 执行提供者（EP）选择。
+"""ONNX Runtime 执行提供者（EP）选择与会话创建。
 
-DirectML 在部分算子上走低精度路径，对本项目三个模型的影响实测差异极大：
-
-  - face：ArcFace 输出与 CPU 逐位一致（余弦 1.00000000），SCRFD 各输出最大差 3.6e-6；
-  - ocr：4 个真实样本文本逐字相同；
-  - embed：SigLIP 视觉塔向量明显偏移（同图余弦中位 0.9898，top-10 近邻重合度仅 80%），
-    而提速只有 1.8 倍——既破坏既有向量空间又降低检索质量，不值得。
-
-因此只给人脸与 OCR 开 GPU（实测提速 63 倍 / 约 1.8 倍）。若将来换 CUDA EP，
-这里换掉 provider 名即可，但换 EP 会改变向量数值，需要重算 embeddings。
+当前策略：
+- face / ocr 在非 cpu 模式下优先启用 DirectML，CPU 兜底；
+- embed / embed_text 固定走 CPUExecutionProvider，避免 DirectML 低精度路径导致
+  SigLIP 向量空间偏移（切换向量编码 EP 须重算全库 embeddings）。
 """
 
 from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
 
 CPU = "CPUExecutionProvider"
 DIRECTML = "DmlExecutionProvider"
@@ -21,7 +19,7 @@ GPU_CAPABILITIES = frozenset({"face", "ocr"})
 
 
 def use_gpu(capability: str, device: str) -> bool:
-    """该能力在当前 device 设置下是否应使用 GPU。"""
+    """判断指定能力在当前 device 配置与运行时环境下是否启用 DirectML。"""
     if (device or "").strip().lower() == "cpu":
         return False
     if capability not in GPU_CAPABILITIES:
@@ -32,5 +30,26 @@ def use_gpu(capability: str, device: str) -> bool:
 
 
 def providers_for(capability: str, device: str) -> list[str]:
-    """该能力的 session provider 列表；CPU 始终兜底，DirectML 未支持的算子自动回退。"""
+    """返回该能力的 session provider 列表；CPU 始终兜底，未支持算子自动回退。"""
     return [DIRECTML, CPU] if use_gpu(capability, device) else [CPU]
+
+
+def create_onnx_session(
+    path: Path,
+    capability: str,
+    device: str,
+    *,
+    label: str = "ONNX 模型",
+) -> Any:
+    """按统一线程数、图优化级别与 EP 策略创建 ONNX Runtime InferenceSession。"""
+    import onnxruntime as ort
+
+    from .protocol import log
+    from .threads import intra_op_threads
+
+    options = ort.SessionOptions()
+    options.intra_op_num_threads = intra_op_threads()
+    options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+    chosen = providers_for(capability, device)
+    log(f"加载 {label}: {path.name}（{chosen[0]}）")
+    return ort.InferenceSession(str(path), sess_options=options, providers=chosen)

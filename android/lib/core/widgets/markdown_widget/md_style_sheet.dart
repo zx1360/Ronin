@@ -1,6 +1,9 @@
+// Markdown 主题样式表构建器：按当前明暗主题生成 flutter_markdown_plus 排版与配色配置。
+
 import 'package:flutter/material.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 
+/// 根据当前 [ThemeData.brightness] 构造自适应亮/暗模式的 [MarkdownStyleSheet]。
 class MdStyleSheet {
   MdStyleSheet._();
 

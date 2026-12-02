@@ -1,3 +1,5 @@
+// Gallery 主视图媒体容器：承接当前项展示、已删除项自动跳过、图片手势导航、视频浮控条与邻近原图预缓存。
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -56,8 +58,6 @@ class _ContentWidgetState extends ConsumerState<ContentWidget> {
     );
   }
 
-  // 静态状态
-
   Widget _buildCentered(Widget child) => Container(
     color: Colors.black,
     child: Center(child: child),
@@ -85,8 +85,6 @@ class _ContentWidgetState extends ConsumerState<ContentWidget> {
       ),
     ),
   );
-
-  // 数据状态
 
   Widget _buildData(List<MediaAsset> assets, int currentIndex) {
     if (assets.isEmpty) {
@@ -198,8 +196,6 @@ class _ContentWidgetState extends ConsumerState<ContentWidget> {
     onAspectRatio: (ratio) => widget.onAspectRatio?.call(asset.id, ratio),
   );
 
-  // 图片手势
-
   Widget _buildImageGestures(List<MediaAsset> assets, int currentIndex) {
     final hasPrev = _hasLiveBefore(assets, currentIndex);
     final hasNext = _hasLiveAfter(assets, currentIndex);
@@ -280,8 +276,6 @@ class _ContentWidgetState extends ConsumerState<ContentWidget> {
     );
   }
 
-  // 视频浮动控制
-
   Widget _buildVideoControls(List<MediaAsset> assets, int currentIndex) {
     final style = IconButton.styleFrom(
       backgroundColor: Colors.black54,
@@ -321,8 +315,6 @@ class _ContentWidgetState extends ConsumerState<ContentWidget> {
       ],
     );
   }
-
-  // 辅助
 
   bool _hasLiveBefore(List<MediaAsset> assets, int idx) {
     for (int i = idx - 1; i >= 0; i--) {

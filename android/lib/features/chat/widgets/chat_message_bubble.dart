@@ -1,3 +1,5 @@
+// 单条对话消息气泡：渲染图片附件、可折叠思考链、Markdown 正文、中断/错误态与长按复制。
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -6,6 +8,7 @@ import 'package:torrid/app/theme/theme_book.dart';
 import 'package:torrid/core/widgets/file_img_builder/file_img_builder.dart';
 import 'package:torrid/core/widgets/markdown_widget/md_viewer.dart';
 import 'package:torrid/features/chat/models/chat_models.dart';
+import 'package:torrid/features/gallery/services/gallery_api_service.dart';
 import 'package:torrid/providers/api_client/api_client_provider.dart';
 
 /// 单条消息气泡：图片附件 + 思考链（可折叠）+ 正文 + 失败重试。
@@ -190,7 +193,6 @@ class _ChatMessageBubbleState extends ConsumerState<ChatMessageBubble> {
   }
 }
 
-/// 助手头像。
 class _Avatar extends StatelessWidget {
   const _Avatar();
 
@@ -209,7 +211,6 @@ class _Avatar extends StatelessWidget {
   }
 }
 
-/// 思考链面板。
 class _ThinkingPanel extends StatelessWidget {
   const _ThinkingPanel({
     required this.text,
@@ -284,7 +285,6 @@ class _ThinkingPanel extends StatelessWidget {
   }
 }
 
-/// 消息附带的图片。
 class _AttachmentStrip extends ConsumerWidget {
   const _AttachmentStrip({required this.attachments});
 
@@ -307,8 +307,10 @@ class _AttachmentStrip extends ConsumerWidget {
                 height: 96,
                 child: item.isMedia
                     ? CachedNetworkImage(
-                        imageUrl:
-                            '${api.baseUrl}/API/gallery/${item.mediaId}/thumb',
+                        imageUrl: galleryMediaUrlById(
+                          api.baseUrl,
+                          item.mediaId!,
+                        ),
                         httpHeaders: api.headers,
                         fit: BoxFit.cover,
                         errorWidget: (_, __, ___) => const _BrokenImage(),
@@ -341,7 +343,6 @@ class _BrokenImage extends StatelessWidget {
   }
 }
 
-/// 输出中的加载指示器。
 class _TypingDots extends StatelessWidget {
   const _TypingDots();
 

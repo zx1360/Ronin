@@ -1,5 +1,7 @@
 package ai_handler
 
+// 测试回顾时间范围解析优先级、非法边界拒绝及抽样条数校验。
+
 import (
 	"testing"
 	"time"

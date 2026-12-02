@@ -1,5 +1,8 @@
+// 通用二元确认对话框封装。
+
 import 'package:flutter/material.dart';
 
+/// 弹出确认对话框；点击取消或外部区域返回 `false`，`danger` 为真时以错误色强调确认按钮。
 Future<bool> showConfirmDialog({
   required BuildContext context,
   required String title,

@@ -1,5 +1,7 @@
 package ai_repo
 
+// 去重人工判定（duplicate_ignores）读写：被标记为"非重复"的媒体不再参与近重复分组与清理推荐。
+
 import (
 	"database/sql"
 	"strings"
@@ -9,8 +11,6 @@ import (
 	"monarch/internal/dbutil"
 	"monarch/internal/service/db"
 )
-
-// 去重人工判定：被标记为"非重复"的媒体不再参与近重复分组。
 
 // ListDuplicateIgnoreIDs 返回全部被标记为"非重复"的媒体 ID（按标记时间倒序）。
 func ListDuplicateIgnoreIDs() ([]uuid.UUID, error) {

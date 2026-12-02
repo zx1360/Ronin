@@ -1,7 +1,10 @@
 package config
 
+// 管理回顾角色预设的校验与持久化存储（review_presets.json）。
+
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -11,7 +14,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// 客户端整体提交预设，以服务端保存结果为准。
+// ReviewPreset 表示单条回顾角色预设；客户端整体提交列表，以服务端校验落盘结果为准。
 type ReviewPreset struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
@@ -19,6 +22,7 @@ type ReviewPreset struct {
 	Tone string `json:"tone"`
 }
 
+// 回顾预设条数与字段字数上限（导出常量同时供回顾接口校验复用）。
 const (
 	maxReviewPresets   = 20
 	maxReviewNameRunes = 40
@@ -26,6 +30,7 @@ const (
 	ReviewMaxToneRunes = 500
 )
 
+// ReviewPresetStore 并发安全地管理 review_presets.json 中的回顾预设列表。
 type ReviewPresetStore struct {
 	path string
 
@@ -33,10 +38,12 @@ type ReviewPresetStore struct {
 	presets []ReviewPreset
 }
 
+// NewReviewPresetStore 构造指向 path 的回顾预设存储。
 func NewReviewPresetStore(path string) *ReviewPresetStore {
 	return &ReviewPresetStore{path: path}
 }
 
+// Path 返回预设配置文件路径。
 func (s *ReviewPresetStore) Path() string { return s.path }
 
 // Load 读取预设；文件缺失时按内置默认值新建，损坏时明确报错而不静默重置。
@@ -46,7 +53,7 @@ func (s *ReviewPresetStore) Load() error {
 
 	raw, err := os.ReadFile(s.path)
 	if err != nil {
-		if !os.IsNotExist(err) {
+		if !errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("读取回顾预设失败: %w", err)
 		}
 		s.presets = defaultReviewPresets()
@@ -67,6 +74,7 @@ func (s *ReviewPresetStore) Load() error {
 	return nil
 }
 
+// Snapshot 返回当前回顾预设列表的拷贝切片。
 func (s *ReviewPresetStore) Snapshot() []ReviewPreset {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -142,6 +150,7 @@ func validateReviewPresets(presets []ReviewPreset) ([]ReviewPreset, error) {
 	return result, nil
 }
 
+// CheckRunes 校验文本 rune 数量不超过 limit，超限时返回带中文标签的错误。
 func CheckRunes(label, value string, limit int) error {
 	if utf8.RuneCountInString(value) > limit {
 		return fmt.Errorf("%s最多 %d 字", label, limit)

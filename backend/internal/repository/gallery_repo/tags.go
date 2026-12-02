@@ -1,5 +1,7 @@
 package gallery_repo
 
+// 画廊层级标签树的查询、子孙展开、增删改查与 full_path 维护。
+
 import (
 	"context"
 	"database/sql"
@@ -13,6 +15,7 @@ import (
 	"monarch/internal/service/db"
 )
 
+// 画廊标签与媒体变更的业务哨兵错误，由上层映射为对应 HTTP 状态码。
 var (
 	ErrTagNotFound         = errors.New("标签不存在")
 	ErrTagNameConflict     = errors.New("同级已存在同名标签")
@@ -27,6 +30,7 @@ var (
 	ErrMediaKept           = errors.New("选中的文件中有已保留项目，请先恢复其推荐资格")
 )
 
+// TagPatch 描述标签更新补丁；MoveToRoot 为 true 时移至根级，非 nil 字段才会更新。
 type TagPatch struct {
 	Name       *string
 	ParentID   *uuid.UUID
@@ -34,6 +38,7 @@ type TagPatch struct {
 	IsFavorite *bool
 }
 
+// FetchAllTags 按 full_path 升序读取全部标签，并统计每个标签下未删除媒体的关联数。
 func FetchAllTags() ([]model.Tag, error) {
 	ctx, cancel := db.GetDefaultCtx()
 	defer cancel()
@@ -69,6 +74,7 @@ func FetchAllTags() ([]model.Tag, error) {
 	return tags, nil
 }
 
+// FetchMediaTagLinks 批量查询指定媒体 ID 集合的标签关联记录。
 func FetchMediaTagLinks(mediaIDs []uuid.UUID) ([]model.MediaTagLink, error) {
 	ctx, cancel := db.GetDefaultCtx()
 	defer cancel()
@@ -101,6 +107,7 @@ func fetchMediaTagLinks(ctx context.Context, mediaIDs []uuid.UUID) ([]model.Medi
 	return links, nil
 }
 
+// FetchTagByID 按 ID 读取单个标签（不含 media_count）；不存在时返回 (nil, nil)。
 func FetchTagByID(id uuid.UUID) (*model.Tag, error) {
 	ctx, cancel := db.GetDefaultCtx()
 	defer cancel()
@@ -237,10 +244,12 @@ func rebuildTagPaths(ctx context.Context, tx *sql.Tx) error {
 	return nil
 }
 
+// CreateTag 生成新 UUID 创建标签，并同事务校验同级唯一性与重建 full_path。
 func CreateTag(name string, parentID *uuid.UUID) (*model.Tag, error) {
 	return CreateTagWithID(uuid.New(), name, parentID)
 }
 
+// CreateTagWithID 按指定 ID 创建标签；若 ID 已存在且名称和父节点完全一致则幂等返回，内容不同返回 ErrTagIDConflict。
 func CreateTagWithID(id uuid.UUID, name string, parentID *uuid.UUID) (*model.Tag, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
@@ -287,6 +296,7 @@ func CreateTagWithID(id uuid.UUID, name string, parentID *uuid.UUID) (*model.Tag
 	return FetchTagByID(id)
 }
 
+// UpdateTag 更新标签名称、父节点或收藏状态，校验防环与同级唯一性并级联重建 full_path。
 func UpdateTag(id uuid.UUID, patch TagPatch) (*model.Tag, error) {
 	ctx, cancel := db.GetDefaultCtx()
 	defer cancel()
@@ -366,6 +376,7 @@ func UpdateTag(id uuid.UUID, patch TagPatch) (*model.Tag, error) {
 	return FetchTagByID(id)
 }
 
+// DeleteTag 删除指定标签（由外键级联清理子孙标签与媒体关联），返回含自身在内的全部已删标签 ID。
 func DeleteTag(id uuid.UUID) ([]uuid.UUID, error) {
 	ctx, cancel := db.GetDefaultCtx()
 	defer cancel()

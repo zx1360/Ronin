@@ -1,5 +1,7 @@
 package gallery_repo
 
+// 校验画廊查询 SQL 构造（列投影、WHERE/ORDER BY、白名单）、UUID 列表解析及 UPDATE 构造器。
+
 import (
 	"strings"
 	"testing"

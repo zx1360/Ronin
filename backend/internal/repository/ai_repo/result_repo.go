@@ -1,5 +1,7 @@
 package ai_repo
 
+// AI 产物（感知哈希、OCR、VLM 描述与标签、图像向量）的读写与覆盖率统计。
+
 import (
 	"context"
 	"database/sql"

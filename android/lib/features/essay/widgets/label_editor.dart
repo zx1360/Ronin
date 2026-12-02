@@ -1,3 +1,4 @@
+// 随笔标签新增与编辑弹窗：修改标签名称与上级节点，并排除自身子树防止成环。
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:torrid/features/essay/models/label.dart';
@@ -5,6 +6,7 @@ import 'package:torrid/features/essay/models/label_tree.dart';
 import 'package:torrid/features/essay/providers/essay_data_provider.dart';
 import 'package:torrid/features/essay/providers/status_provider.dart';
 
+/// 打开标签编辑对话框；[label] 为 `null` 时新增（可指定默认 [parentId]），否则编辑已有标签并过滤掉自身及其后代作为可选上级。
 Future<void> showLabelEditor(
   BuildContext context,
   WidgetRef ref, {

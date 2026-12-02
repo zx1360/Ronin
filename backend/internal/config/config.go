@@ -1,3 +1,4 @@
+// Package config 加载环境变量与 .env 配置，并管理 AI 运行时参数、运维网页偏好与回顾预设的持久化 JSON 存储。
 package config
 
 import (
@@ -13,38 +14,43 @@ import (
 	"monarch/internal/dbutil"
 )
 
+// AppConfig 定义静态资源、数据文件与画廊媒体目录路径。
 type AppConfig struct {
 	StaticDir  string
 	DataDir    string
 	GalleryDir string
 }
 
-// HTTPS 对局域网开放，HTTP 仅监听回环。
+// NetConfig 定义服务端监听端口；HTTPS 对局域网开放，HTTP 仅监听回环。
 type NetConfig struct {
 	LocalPort     string // HTTPS
 	LocalHTTPPort string // HTTP
 }
 
+// DbConfig 定义 SQLite 数据库文件与幂等建表脚本路径。
 type DbConfig struct {
 	File       string // 数据库文件（相对路径按 backend/ 解析）
 	SchemaFile string // 幂等建表脚本（references/db/sqlite.sql）
 }
 
-// ComixConfig comix 爬虫集成配置（子进程调用 python -m comix.cli）
+// ComixConfig 定义 comix 爬虫集成配置（子进程调用 python -m comix.cli）。
 type ComixConfig struct {
 	Python      string // python 可执行文件（默认 "python"）
 	Root        string // comix 项目根目录（含 comix 包与 util 包）
 	StorageRoot string // 漫画图片存储根目录（COMIC_STORAGE_ROOT）
 }
 
+// GalleryConfig 定义 Gallery CLI 可执行文件路径配置。
 type GalleryConfig struct {
 	Exe string // gallery CLI 可执行文件（相对路径按 backend/ 解析）
 }
 
+// OpsConfig 定义 Northstar 运维网页端构建产物目录配置。
 type OpsConfig struct {
 	WebDir string // 网页端构建产物目录（ops/web/dist/）
 }
 
+// AiConfig 定义 AI 侧车、Ollama 与后台队列基础配置；其中可调运行时项可被 ai_config.json 覆盖。
 type AiConfig struct {
 	Enabled         bool          // 总开关；false 时不启动 worker（API 仍可查看状态）
 	Python          string        // 侧车解释器；留空则自动探测 tools/ai/.venv
@@ -63,6 +69,7 @@ type AiConfig struct {
 	AutoCaps        []string      // 入库后自动入队的能力（ai_config.json 可覆盖）
 }
 
+// 全局配置快照，由 Load 在启动阶段填充，部分 AI 项随后由 ConfigStore.ApplyTo 覆盖。
 var (
 	AppConf     AppConfig
 	NetConf     NetConfig
@@ -165,6 +172,7 @@ func envSeconds(key string, def int) time.Duration {
 	return time.Duration(envInt(key, def, 1, 86400)) * time.Second
 }
 
+// Validate 校验服务启动必需的环境变量是否均已非空配置。
 func Validate() error {
 	required := map[string]string{
 		"STATIC_DIR":      AppConf.StaticDir,

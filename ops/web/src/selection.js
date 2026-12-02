@@ -1,3 +1,5 @@
+// 轻量多选状态组合式函数：维护选中 ID 列表、O(1) 查找集合及增量裁剪。
+
 import { ref, computed } from 'vue';
 
 export function useSelection() {

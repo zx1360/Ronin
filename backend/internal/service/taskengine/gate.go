@@ -1,5 +1,7 @@
 package taskengine
 
+// 支持取消排队等待者的 FIFO 互斥门禁，供异步任务排队与同步操作非阻塞互斥共用。
+
 import "sync"
 
 // Gate 按提交顺序分配资源；取消等待者无需等待前面的进程结束。
@@ -41,6 +43,7 @@ func (g *Gate) release(t *ticket) {
 	}
 }
 
+// TryLock 尝试非阻塞获取门禁；已被占用时立即返回 false。
 func (g *Gate) TryLock() bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -51,6 +54,7 @@ func (g *Gate) TryLock() bool {
 	return true
 }
 
+// Unlock 释放门禁并按 FIFO 顺序唤醒下一位排队任务。
 func (g *Gate) Unlock() {
 	g.mu.Lock()
 	defer g.mu.Unlock()

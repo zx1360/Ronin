@@ -1,3 +1,4 @@
+// 单年或全部年份（year='-1'）随笔列表页，顶部附带年度汇总卡片并保活滚动位置。
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:torrid/features/essay/models/label_tree.dart';
@@ -9,6 +10,7 @@ import 'package:torrid/features/essay/providers/status_provider.dart';
 import 'package:torrid/features/essay/widgets/browse/essay_card.dart';
 import 'package:torrid/features/essay/widgets/browse/year_summary_card.dart';
 
+/// 展示指定 [year]（`'-1'` 代表全部年份）的随笔列表与顶部统计卡。
 class BrowseList extends ConsumerStatefulWidget {
   final String year;
 
@@ -18,6 +20,7 @@ class BrowseList extends ConsumerStatefulWidget {
   ConsumerState<BrowseList> createState() => BrowseListState();
 }
 
+/// 借助 [AutomaticKeepAliveClientMixin] 维持各年份页滚动状态，供外层调用 [scrollToTop]。
 class BrowseListState extends ConsumerState<BrowseList>
     with AutomaticKeepAliveClientMixin {
   final _scrollController = ScrollController();

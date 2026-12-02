@@ -1,4 +1,5 @@
-#requires -Version 7.0
+﻿#requires -Version 7.0
+# Ronin 跨端验证入口：按 Scope 执行 Go、Flutter、Ops 前端测试/构建或跨端契约检查。
 param(
     [Parameter(Mandatory)][ValidateSet('backend', 'android', 'ops', 'contracts', 'all')][string]$Scope,
     [string]$OpsBase
@@ -30,6 +31,7 @@ if ($Scope -in @('ops', 'all')) {
     Invoke-Check 'ops/web' $npm @('test')
     Invoke-Check 'ops/web' $npm @('run', 'check:build')
     if ($OpsBase) {
+        # 注意：check:build 不落盘；如需验收刚改过的前端代码，须先在 ops/web/ 下执行 npm run build。
         Invoke-Check 'backend' 'python' @('tools/smoke_ops_web.py', '--base', $OpsBase)
     }
 }

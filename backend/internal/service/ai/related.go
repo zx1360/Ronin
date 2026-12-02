@@ -1,5 +1,7 @@
 package ai
 
+// 相关媒体发现：汇总同组人工捆绑项与 10 分钟时间窗内视觉高相似的邻近媒体。
+
 import (
 	"cmp"
 	"context"
@@ -62,6 +64,7 @@ func (e *Engine) relatedMatches(ctx context.Context, asset model.MediaAsset) ([]
 	return matches, nil
 }
 
+// RelatedMedia 返回与指定媒体同组捆绑，或拍摄时间临近（10 分钟内）且向量相似度 ≥ 0.78 的相关媒体列表。
 func (e *Engine) RelatedMedia(ctx context.Context, id uuid.UUID) (*model.AiSearchResponse, error) {
 	assets, err := gallery_repo.FetchMediaAssetsByIDs(ctx, []uuid.UUID{id})
 	if err != nil {

@@ -1,3 +1,5 @@
+// 对话与近期回顾共用的反馈组件：底部错误重试条与居中引导/等待提示。
+
 import 'package:flutter/material.dart';
 import 'package:torrid/app/theme/theme_book.dart';
 

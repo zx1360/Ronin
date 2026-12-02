@@ -1,4 +1,6 @@
 <script setup>
+// 积微 · 打卡页：每日打卡与留言编辑、打卡样式生命周期管理、42 格月历统计与历史检索。
+
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import Card from '../components/Card.vue';
 import Placeholder from '../components/Placeholder.vue';
@@ -11,6 +13,7 @@ import { useUserData, day, stamp, clone, imageUrl, moodText } from '../user-data
 function statistics(records) {
   let longest = 0, longestFull = 0, streak = 0, fullStreak = 0, full = 0, previous = '', previousFull = '';
   const complete = (r) => Object.values(r.task_completion).every(Boolean);
+  // YYYY-MM-DD 经 Date.parse 统一按 UTC 零点解析，相邻自然日恒差 86400000ms，不受本地夏令时影响。
   const consecutive = (a, b) => Date.parse(b) - Date.parse(a) === 86400000;
   for (const row of [...records].sort((a, b) => a.date.localeCompare(b.date))) {
     streak = consecutive(previous, row.date) ? streak + 1 : 1;
@@ -99,11 +102,13 @@ async function saveRecord() {
     return;
   }
   row.updated_at = stamp(row);
+  // 清空所有勾选与留言视为撤销当日打卡，以 records 墓碑向各端传播删除。
   const payload = empty
     ? { tombstones: [{ collection: 'records', id: row.id, updated_at: row.updated_at }] }
     : { records: [row] };
   if (await save(payload, undefined, { baseCursor: formCursor })) {
     if (form.value === draft) {
+      // 提交快照与当前表单一致才重新载入；若保存期间用户继续输入，则保留输入并推进本地时间戳与游标。
       if (JSON.stringify(draft) === submitted) loadRecord();
       else {
         hasSavedRecord = !empty;
@@ -167,6 +172,7 @@ async function saveStyle() {
     toast('请填写每个任务的标题', 'error');
     return;
   }
+  // 同一天只允许一套生效样式：将当日已有样式及关联/当日打卡一并写入墓碑，时间戳严格晚于被替换项以满足 LWW。
   const replaced = styles.value.filter((s) => s.start_date === today.value);
   const removed = data.value.records.filter((r) => r.date === today.value || replaced.some((s) => s.id === r.style_id));
   if (
@@ -182,6 +188,7 @@ async function saveStyle() {
   const refs = new Set(row.tasks.map((t) => t.image.split('/').pop()));
   if (await save({ styles: [row], tombstones }, new Map([...files].filter(([name]) => refs.has(name))), { baseCursor: styleCursor })) {
     if (newStyle.value === draft) {
+      // 若提交期间表单又被修改，不关闭编辑态，重生成 UUID 与基线游标供用户再次提交。
       if (JSON.stringify(draft) === submitted) {
         creating.value = false;
         newStyle.value = null;
@@ -215,6 +222,7 @@ async function removeStyle() {
 const month = ref(today.value.slice(0, 7));
 const taskFilter = ref('');
 watch(() => selected.value?.id, () => { taskFilter.value = ''; });
+// 月历步进与网格均锚定本地正午（T12:00:00），避开夏令时切换日午夜加减天数造成的日期偏移。
 function moveMonth(amount) {
   const d = new Date(`${month.value}-01T12:00:00`);
   d.setMonth(d.getMonth() + amount);
@@ -223,6 +231,7 @@ function moveMonth(amount) {
 
 const calendar = computed(() => {
   const first = new Date(`${month.value}-01T12:00:00`);
+  // 将周日为 0 的 getDay() 转为周一首列偏移（0=周一…6=周日），固定渲染 6 周 × 7 列 = 42 格。
   const offset = (first.getDay() + 6) % 7;
   const byDate = new Map(related.value.map((record) => [record.date, record]));
   return Array.from({ length: 42 }, (_, i) => {

@@ -1,13 +1,19 @@
+// 漫画阅读器底部控制栏：提供上一章/下一章切换与页码进度条控制。
+
 import 'package:flutter/material.dart';
 
-class BottomControllBar extends StatelessWidget {
-  final Function prevFunc;
-  final Function nextFunc;
+/// 阅读器底部悬浮控制栏（必须作为 [Stack] 直接子节点渲染）。
+///
+/// [slideVal] 取值 `0.0..1.0`；传入 `-1` 表示当前章节不足两页，改显 `1/1` 文本。
+class BottomControlBar extends StatelessWidget {
+  final VoidCallback prevFunc;
+  final VoidCallback nextFunc;
   final double slideVal;
-  final Function(double) onSlideFunc;
+  final ValueChanged<double> onSlideFunc;
   final VoidCallback onSlideStart;
   final VoidCallback onSlideEnd;
-  const BottomControllBar({
+
+  const BottomControlBar({
     super.key,
     required this.prevFunc,
     required this.nextFunc,
@@ -37,14 +43,11 @@ class BottomControllBar extends StatelessWidget {
           children: [
             IconButton(
               icon: const Icon(Icons.skip_previous, color: Colors.white),
-              onPressed: () {
-                prevFunc();
-              },
+              onPressed: prevFunc,
               disabledColor: Colors.grey,
             ),
-            // 进度条
             if (slideVal == -1)
-              Expanded(
+              const Expanded(
                 child: Align(
                   alignment: Alignment.center,
                   child: Text('1/1', style: TextStyle(color: Colors.white)),
@@ -54,19 +57,15 @@ class BottomControllBar extends StatelessWidget {
               Expanded(
                 child: Slider(
                   value: slideVal,
-                  onChanged: (value) {
-                    onSlideFunc(value);
-                  },
-                  onChangeStart: (_)=>onSlideStart(),
-                  onChangeEnd: (_)=>onSlideEnd(),
+                  onChanged: onSlideFunc,
+                  onChangeStart: (_) => onSlideStart(),
+                  onChangeEnd: (_) => onSlideEnd(),
                   activeColor: Colors.white,
                 ),
               ),
             IconButton(
               icon: const Icon(Icons.skip_next, color: Colors.white),
-              onPressed: () {
-                nextFunc();
-              },
+              onPressed: nextFunc,
               disabledColor: Colors.grey,
             ),
           ],

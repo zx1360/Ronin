@@ -1,5 +1,7 @@
+// Booklet 顶部统计栏的单项指标展示组件（圆形图标、数值与标签）。
 import 'package:flutter/material.dart';
 
+/// 展示单个打卡统计指标的纵向图标-数值-标签单元。
 class StatItem extends StatelessWidget {
   const StatItem({
     super.key,

@@ -1,7 +1,9 @@
+// 随笔年份/全量汇总卡片：展示总篇数、总字数、篇均字数与年度/月度写作趋势图。
 import 'package:flutter/material.dart';
 import 'package:torrid/features/essay/models/year_summary.dart';
 import 'package:torrid/features/essay/widgets/overview/writing_trend_chart.dart';
 
+/// 年度或全量随笔摘要卡片；`summary.year == '-1'` 表示全部年份聚合视图。
 class YearSummaryCard extends StatelessWidget {
   final YearSummary summary;
   final VoidCallback? onTap;

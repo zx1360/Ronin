@@ -1,3 +1,5 @@
+// 画廊标签树管理与当前媒体标签切换 Provider，兼容离线队列优先与在线直写两种模式。
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -12,6 +14,7 @@ import 'package:torrid/features/gallery/services/gallery_write_buffer.dart';
 
 part 'tag_providers.g.dart';
 
+/// 标签树状态与增删改移控制器；`localFirst` 为 true 时先写本地队列，否则经写锁直写服务端。
 @riverpod
 class TagTree extends _$TagTree {
   @override

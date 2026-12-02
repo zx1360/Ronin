@@ -1,3 +1,5 @@
+// 画廊标签树算法单元测试：父子分组、孤儿兜底、排序、展开/搜索展平与成环安全祖先判定。
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:torrid/features/gallery/models/tag.dart';
 import 'package:torrid/features/gallery/models/tag_tree.dart';

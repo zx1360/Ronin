@@ -1,5 +1,7 @@
 package ai
 
+// 基于感知哈希的近重复图检测：通过 5 段鸽巢分桶加速筛选，并按代表节点拆分为星形簇。
+
 import (
 	"bytes"
 	"context"
@@ -12,6 +14,7 @@ import (
 	"monarch/internal/repository/ai_repo"
 )
 
+// EnsurePHashes 按需从数据库载入全部媒体的感知哈希到内存缓存。
 func (ix *Index) EnsurePHashes() error {
 	_ = ix.loadMu.Acquire(context.Background(), 1)
 	defer ix.loadMu.Release(1)
@@ -35,6 +38,7 @@ func (ix *Index) EnsurePHashes() error {
 	return nil
 }
 
+// EnsureIgnores 按需从数据库载入用户标记忽略去重的媒体 ID 集合。
 func (ix *Index) EnsureIgnores() error {
 	_ = ix.loadMu.Acquire(context.Background(), 1)
 	defer ix.loadMu.Release(1)
@@ -58,6 +62,7 @@ func (ix *Index) EnsureIgnores() error {
 	return nil
 }
 
+// IgnoreCount 返回当前缓存中已忽略去重的媒体数量。
 func (ix *Index) IgnoreCount() int {
 	ix.mu.RLock()
 	defer ix.mu.RUnlock()

@@ -1,5 +1,7 @@
 package ai
 
+// 验证 Progress 零外部探测、ChatInfo 跨端契约对齐及诊断缓存刷新行为。
+
 import (
 	"encoding/json"
 	"net/http"

@@ -14,8 +14,10 @@ import (
 	"monarch/internal/service/db"
 )
 
+// ErrInvalidID 表示传入的漫画或章节 ID 非正整数。
 var ErrInvalidID = errors.New("漫画或章节 ID 必须为正整数")
 
+// GetAllComicInfos 查询全部漫画的元数据及章节/图片总数，按标题升序返回。
 func GetAllComicInfos() ([]model.ComicInfo, error) {
 	return db.WithRead(func(ctx context.Context, conn *sql.DB) ([]model.ComicInfo, error) {
 		rows, err := conn.QueryContext(ctx, `
@@ -49,6 +51,7 @@ func GetAllComicInfos() ([]model.ComicInfo, error) {
 	})
 }
 
+// GetChaptersWithComicId 查询指定漫画的章节列表与每章图片数，按章节号升序返回；DirName 按 "%03d_<title>" 投影。
 func GetChaptersWithComicId(comicId string) ([]model.ChapterInfo, error) {
 	id, err := parseComicID(comicId)
 	if err != nil {
@@ -86,6 +89,7 @@ func GetChaptersWithComicId(comicId string) ([]model.ChapterInfo, error) {
 	})
 }
 
+// GetImagesWithChapterId 查询指定章节的图片相对路径与尺寸，按 sort_num 升序返回。
 func GetImagesWithChapterId(chapterId string) ([]model.ImageInfo, error) {
 	id, err := parseComicID(chapterId)
 	if err != nil {
@@ -117,6 +121,7 @@ func GetImagesWithChapterId(chapterId string) ([]model.ImageInfo, error) {
 	})
 }
 
+// GetComicAllChaptersAndImages 单次关联查询指定漫画的全部章节与图片清单，供整本下载与阅读使用。
 func GetComicAllChaptersAndImages(comicId string) ([]model.ChapterInfo, error) {
 	id, err := parseComicID(comicId)
 	if err != nil {
@@ -179,7 +184,7 @@ func GetComicAllChaptersAndImages(comicId string) ([]model.ChapterInfo, error) {
 	})
 }
 
-// UpdateComicMeta 更新漫画的 is_public / readed / cover_image（缺省字段表示不修改）。
+// UpdateComicMeta 更新漫画的 is_public / readed / cover_image（缺省字段表示不修改）；目标不存在时返回 sql.ErrNoRows。
 func UpdateComicMeta(comicId string, req model.UpdateComicRequest) error {
 	id, err := parseComicID(comicId)
 	if err != nil {

@@ -1,9 +1,11 @@
+// 漫画管理页状态编排：负责 comix 环境与站点查询、网址批量提交追踪、漫画库筛选、追更/增量下载与章节详情。
+
 import { ref, computed, onMounted } from 'vue';
 import { useApi, assetUrl } from '../../api.js';
 import { state, toast, confirmAction } from '../../store.js';
 import { useAction, useLatest, usePolling } from '../../composables.js';
 import { fetchTasks } from '../../tasks.js';
-import { taskActive } from '../../utils.js';
+import { encodeStaticPath, progressPercent, taskActive } from '../../utils.js';
 import {
   chapterStatusKind,
   chapterStatusText,
@@ -12,8 +14,6 @@ import {
   validateLatest,
   validateRange,
 } from './helpers.js';
-
-const encodePath = (raw) => String(raw).replace(/^\/+/, '').split('/').map(encodeURIComponent).join('/');
 
 export function useComixBoard() {
   const api = useApi();
@@ -70,6 +70,8 @@ export function useComixBoard() {
 
   const tasks = ref([]);
   const tasksError = ref('');
+  // 新提交的 task_id 在任务列表接口短暂可见前先暂存，避免轮询器因尚未看到活动任务而过早停转；
+  // 最多等待 15 轮（约 30 秒）后清空兜底，防止异常任务永不出现导致持续空转。
   const pendingIds = ref([]);
   let pendingRounds = 0;
 
@@ -210,15 +212,11 @@ export function useComixBoard() {
         if (filter === 'legacy') return comic.is_legacy === true;
         return true;
       })
-      .map((comic) => {
-        const total = Number(comic.total_chapters) || 0;
-        const downloaded = Number(comic.downloaded) || 0;
-        return {
-          ...comic,
-          coverPath: comic.cover_image ? assetUrl(`/static/${encodePath(comic.cover_image)}`) : '',
-          percent: total > 0 ? Math.min(100, Math.round((downloaded / total) * 100)) : 0,
-        };
-      });
+      .map((comic) => ({
+        ...comic,
+        coverPath: comic.cover_image ? assetUrl(`/static/${encodeStaticPath(comic.cover_image)}`) : '',
+        percent: progressPercent(comic.downloaded, comic.total_chapters),
+      }));
   });
 
   const openDownload = (comic) => {
@@ -332,21 +330,21 @@ export function useComixBoard() {
   };
 
   const openChapters = async (comic) => {
-    const req = chaptersReq.next();
+    const { signal } = chaptersReq.next();
     chaptersComic.value = comic;
     chapters.value = [];
     chaptersError.value = '';
     chapterKeyword.value = '';
     chaptersLoading.value = true;
     try {
-      const data = unwrap(await api.get(`/API/comix/chapters/${comic.comic_id}`, { signal: req.signal }));
-      if (req.signal.aborted) return;
+      const data = unwrap(await api.get(`/API/comix/chapters/${comic.comic_id}`, { signal }));
+      if (signal.aborted) return;
       chapters.value = Array.isArray(data.chapters) ? data.chapters : [];
     } catch (err) {
-      if (api.signal.aborted || req.signal.aborted) return;
+      if (api.signal.aborted || signal.aborted) return;
       chaptersError.value = err.message;
     } finally {
-      if (!req.signal.aborted) chaptersLoading.value = false;
+      if (!signal.aborted) chaptersLoading.value = false;
     }
   };
 

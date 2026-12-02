@@ -1,5 +1,7 @@
 package ai
 
+// int8 量化图像向量与感知哈希的内存索引，支持按需载入、增量更新、并行精确扫描与空闲释放。
+
 import (
 	"bytes"
 	"cmp"
@@ -38,6 +40,7 @@ type Index struct {
 	ignoresReady bool
 }
 
+// NewIndex 为指定向量模型创建空的内存索引（首次检索时按需从数据库载入）。
 func NewIndex(model string) *Index {
 	return &Index{
 		model:   model,
@@ -48,18 +51,21 @@ func NewIndex(model string) *Index {
 	}
 }
 
+// VectorCount 返回当前内存索引中的图像向量条数。
 func (ix *Index) VectorCount() int {
 	ix.mu.RLock()
 	defer ix.mu.RUnlock()
 	return len(ix.ids)
 }
 
+// Loaded 报告图像向量索引当前是否已载入内存。
 func (ix *Index) Loaded() bool {
 	ix.mu.RLock()
 	defer ix.mu.RUnlock()
 	return ix.loaded
 }
 
+// Invalidate 立即清空内存中的向量、pHash 与去重忽略集合缓存。
 func (ix *Index) Invalidate() {
 	ix.mu.Lock()
 	ix.clearLocked()
@@ -75,6 +81,7 @@ func (ix *Index) clearLocked() {
 	ix.dim = 0
 }
 
+// ReleaseIdle 在空闲时长达到 timeout 时释放内存缓存；若确实释放了数据返回 true 供调用方归还 OS 内存。
 func (ix *Index) ReleaseIdle(timeout time.Duration) bool {
 	ix.mu.Lock()
 	defer ix.mu.Unlock()
@@ -87,12 +94,14 @@ func (ix *Index) ReleaseIdle(timeout time.Duration) bool {
 	return hadCache
 }
 
+// InvalidateIgnores 标记疑似重复忽略集合失效，使下次扫描重新从数据库加载。
 func (ix *Index) InvalidateIgnores() {
 	ix.mu.Lock()
 	ix.ignoresReady = false
 	ix.mu.Unlock()
 }
 
+// EnsureLoaded 确保图像向量已载入并与数据库行数保持一致（超过 30 秒间隔才复查行数）。
 func (ix *Index) EnsureLoaded(ctx context.Context) error {
 	if err := ix.loadMu.Acquire(ctx, 1); err != nil {
 		return err
@@ -123,6 +132,7 @@ func (ix *Index) EnsureLoaded(ctx context.Context) error {
 	return ix.reload(ctx)
 }
 
+// Reload 强制从数据库重新载入全部图像向量。
 func (ix *Index) Reload(ctx context.Context) error {
 	if err := ix.loadMu.Acquire(ctx, 1); err != nil {
 		return err
@@ -177,6 +187,7 @@ func (ix *Index) reload(ctx context.Context) error {
 	return nil
 }
 
+// PutVector 在索引已载入且维度一致时增量写入或更新单条量化向量；否则标记失效待下次重载。
 func (ix *Index) PutVector(mediaID uuid.UUID, dim int, scale float32, vec []byte) {
 	ix.mu.Lock()
 	defer ix.mu.Unlock()
@@ -200,6 +211,7 @@ func (ix *Index) PutVector(mediaID uuid.UUID, dim int, scale float32, vec []byte
 	ix.scales = append(ix.scales, scale)
 }
 
+// PutPHash 在 pHash 缓存已就绪时增量更新单条感知哈希。
 func (ix *Index) PutPHash(mediaID uuid.UUID, hash int64) {
 	ix.mu.Lock()
 	defer ix.mu.Unlock()
@@ -210,11 +222,13 @@ func (ix *Index) PutPHash(mediaID uuid.UUID, hash int64) {
 	ix.phashes[mediaID] = hash
 }
 
+// SimilarHit 表示向量检索的单条命中及其相似度得分。
 type SimilarHit struct {
 	MediaID uuid.UUID
 	Score   float32
 }
 
+// SearchVector 对通过 allow 过滤的量化图像向量执行并行精确点积扫描，返回按得分降序的前 topK 条命中。
 func (ix *Index) SearchVector(ctx context.Context, query []float32, topK int, allow func(uuid.UUID) bool) ([]SimilarHit, error) {
 	if topK <= 0 {
 		return nil, nil
@@ -264,6 +278,7 @@ func (ix *Index) SearchVector(ctx context.Context, query []float32, topK int, al
 	return hits[:min(topK, len(hits))], nil
 }
 
+// SimilarTo 读取指定媒体的图像向量并在索引中检索除自身外最相似的前 topK 条媒体。
 func (ix *Index) SimilarTo(ctx context.Context, mediaID uuid.UUID, topK int) ([]SimilarHit, error) {
 	row, err := ai_repo.GetEmbedding(mediaID, "image", ix.model)
 	if err != nil || row == nil {

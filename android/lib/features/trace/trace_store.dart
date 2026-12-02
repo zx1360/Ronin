@@ -1,3 +1,5 @@
+// 时迹本地仓储与备份合并引擎：负责目录/会话事务写入、乐观锁校验、级联软删与手机端快照合并。
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
@@ -6,24 +8,34 @@ import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:torrid/core/services/storage/app_database.dart';
 import 'package:torrid/core/utils/util.dart';
+import 'package:torrid/features/trace/trace_clock.dart';
+import 'package:torrid/features/trace/trace_data.dart';
+import 'package:torrid/features/trace/trace_scene.dart';
 
-import 'trace_clock.dart';
-import 'trace_data.dart';
-import 'trace_scene.dart';
-
+/// 提供绑定到当前本地数据库的 [TraceStore] 实例。
 final traceStoreProvider = Provider(
   (ref) => TraceStore(ref.watch(appDatabaseProvider)),
 );
+
+/// 实时订阅时迹四表一致快照（排除已软删除会话），无监听者时自动释放。
 final traceDataProvider = StreamProvider.autoDispose(
   (ref) => ref.watch(traceStoreProvider).watch(),
 );
 
+/// 时迹领域本地数据访问层。
+///
+/// 核心不变量：
+/// - 同一场景在本地 `start` 事务内最多允许一条进行中会话（`endedMs == null && !deleted`）；
+/// - 目录与会话更新均以单调递增 `version` 做乐观并发校验，防止旧视图覆写新状态；
+/// - 软删场景/事项后经 [_applyCatalogDeletions] 级联更新关联会话，保证回顾与同步口径一致；
+/// - 备份合并以手机端为主导，按不可逆状态优先级（`deletion` / `deleted` / `endedMs`）再按 `version` 决胜。
 class TraceStore {
   TraceStore(this.db, {this.readClock = TraceClock.read});
 
   final AppDatabase db;
   final Future<TraceClock> Function() readClock;
 
+  /// 订阅四表变更并在单事务内构建一致快照（不含已删除会话墓碑）。
   Stream<TraceData> watch() => db
       .customSelect(
         'SELECT 1',
@@ -63,6 +75,10 @@ class TraceStore {
       db.select(db.traceSessions)
         ..where((s) => s.endedMs.isNull() & s.deleted.equals(false));
 
+  /// 查询按开始时间升序排列的进行中会话。
+  ///
+  /// [importedOnly] 为 `true` 时仅返回备份导入的缺锚点会话（`anchorDurationMs IS NULL`）
+  /// 或所属场景已被软删的异常进行中会话。
   Future<List<TraceSession>> running({bool importedOnly = false}) {
     final query = _running()..orderBy([(s) => OrderingTerm.asc(s.startedMs)]);
     if (importedOnly) {
@@ -76,9 +92,11 @@ class TraceStore {
     return query.get();
   }
 
+  /// 按主键读取场景行（含已归档或已软删场景）。
   Future<TraceScene> sceneById(String id) =>
       (db.select(db.traceScenes)..where((s) => s.id.equals(id))).getSingle();
 
+  /// 新建或更新场景；归档场景前在事务内校验该场景无进行中计时。
   Future<TraceScene> saveScene({
     TraceScene? scene,
     required String name,
@@ -111,6 +129,7 @@ class TraceStore {
     });
   }
 
+  /// 按指定模式软删场景：`keep` 保留历史归入「其他」，`erase` 级联软删关联会话。
   Future<void> deleteScene(TraceScene scene, TraceDeletion mode) =>
       db.transaction(() async {
         await _ensureSceneIdle(scene.id);
@@ -139,6 +158,8 @@ class TraceStore {
     }
   }
 
+  // 批量落库目录软删的会话级联效果：erase 抹除并标记墓碑，keep 解除事项引用；
+  // 返回受影响行数，供 mergeBackup 判断是否因级联变更需要重新上传快照。
   Future<int> _applyCatalogDeletions() async {
     final version = _nextVersion(null);
     final erased = await db.customUpdate(
@@ -165,6 +186,7 @@ class TraceStore {
     return erased + reassigned;
   }
 
+  /// 新建或更新场景下属事项；事务内校验所属场景未被软删。
   Future<TraceItem> saveItem(
     String sceneId,
     String name, {
@@ -195,6 +217,7 @@ class TraceStore {
     });
   }
 
+  /// 按指定模式软删事项，并级联清理关联会话（不允许删除正在计时中的事项）。
   Future<void> deleteItem(TraceItem item, TraceDeletion mode) =>
       db.transaction(() async {
         if (await (_running()
@@ -219,6 +242,7 @@ class TraceStore {
         await _applyCatalogDeletions();
       });
 
+  /// 新建或更新标签（标签仅支持归档与恢复，不支持删除）。
   Future<TraceTag> saveTag(String name, {TraceTag? tag, bool? archived}) {
     final table = db.traceTags;
     final row = TraceTag(
@@ -255,6 +279,9 @@ class TraceStore {
     return row;
   }
 
+  /// 为活跃场景开启一条新计时会话并写入本机单调时钟锚点。
+  ///
+  /// 支持补记较早的 [startedMs]（不得晚于当前墙钟），已过时长将记入初始 `anchorDurationMs`。
   Future<TraceSession> start(
     String sceneId, {
     TraceDetails details = emptyTraceDetails,
@@ -301,6 +328,7 @@ class TraceStore {
     });
   }
 
+  /// 以当前原生时钟重新锚定进行中会话（用于跨开机恢复或导入后继续计时，不递增同步版本号）。
   Future<TraceSession> resume(TraceSession session, {int? durationMs}) async {
     final clock = await readClock();
     return _updateSession(session, (current) async {
@@ -311,6 +339,7 @@ class TraceStore {
     }, runningOnly: true);
   }
 
+  /// 按当前时钟实时耗时结束进行中会话，并清空本机时钟锚点。
   Future<TraceSession> stop(TraceSession session) async {
     final clock = await readClock();
     return _updateSession(
@@ -321,6 +350,7 @@ class TraceStore {
     );
   }
 
+  /// 按用户指定的 [durationMs] 结束进行中会话（用于「修正后结束」与恢复确认）。
   Future<TraceSession> finish(TraceSession session, int durationMs) =>
       _updateSession(
         session,
@@ -328,6 +358,7 @@ class TraceStore {
         runningOnly: true,
       );
 
+  /// 保存会话明细及起止时间修改；若修改了进行中会话的 `startedMs`，同步重设时钟锚点。
   Future<TraceSession> saveDetails(
     TraceSession session, {
     required TraceDetails details,
@@ -352,6 +383,7 @@ class TraceStore {
         : _withEnd(edited, end);
   });
 
+  /// 丢弃会话：写入 `deleted = true` 墓碑并清空明细与锚点，保留主键行供同步传播删除。
   Future<TraceSession> discard(TraceSession session) =>
       _updateSession(session, (current) {
         return _withEnd(current, current.endedMs ?? current.startedMs).copyWith(
@@ -364,6 +396,7 @@ class TraceStore {
 
   String _encodeTags(Set<String> tagIds) => jsonEncode(tagIds.toList()..sort());
 
+  // 仅校验本次新选中的事项/标签是否仍处于未归档有效状态，允许保留历史记录原有已归档引用。
   Future<void> _checkDetails(
     String sceneId,
     TraceDetails details, {
@@ -420,6 +453,7 @@ class TraceStore {
         .withClockOf(null);
   }
 
+  /// 读取单条未软删会话，不存在或已删除返回 `null`。
   Future<TraceSession?> sessionById(String id) => (db.select(
     db.traceSessions,
   )..where((s) => s.id.equals(id) & s.deleted.equals(false))).getSingleOrNull();
@@ -440,6 +474,13 @@ class TraceStore {
     return updated;
   });
 
+  /// 在单个事务中将远端快照 [remote] 与本机全量记录（含墓碑）合并。
+  ///
+  /// 合并规则：
+  /// - 先比较单调状态优先级（场景/事项 `erase > keep > null`，会话 `deleted > ended > running`），
+  ///   同优先级再比较 `version`；同优先级同版本但非时钟字段不一致时抛 [FormatException] 中止；
+  /// - 仍在进行且 `startedMs` 未变的会话保留本机时钟锚点，避免同步冲掉单调计时基准；
+  /// - 若合并结果领先远端或触发了目录删除级联，返回合并后的全量快照供回写，否则返回 `null`。
   Future<TraceData?> mergeBackup(TraceData remote) => db.transaction(() async {
     final local = await _read(includeDeleted: true);
     var upload = false;
@@ -468,7 +509,7 @@ class TraceStore {
             final merged =
                 keepLocalFields?.call(previous, incoming) ?? incoming;
             rows[id] = merged;
-            // 备份是完整行，空值也需要覆盖旧值。
+            // 备份携带完整行，显式传入 false 以写入 NULL 列覆盖旧值。
             changes.add(RawValuesInsertable<T>(merged.toColumns(false)));
           } else if (rank < 0 || version(incoming) < version(previous)) {
             upload = true;
@@ -549,6 +590,7 @@ class TraceStore {
     return a == b;
   }
 
+  // 以微秒时间戳与旧版本 + 1 取大，兼顾跨设备时钟顺序与本机严格单调递增。
   int _nextVersion(int? previous) =>
       math.max(DateTime.now().microsecondsSinceEpoch, (previous ?? 0) + 1);
 }

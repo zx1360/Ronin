@@ -11,6 +11,8 @@
 stdin 关闭即退出，因此"空闲即退出、退出即释放内存"由 Go 侧的进程监管保证。
 """
 
+from __future__ import annotations
+
 __all__ = ["__version__"]
 
 __version__ = "1.0.0"

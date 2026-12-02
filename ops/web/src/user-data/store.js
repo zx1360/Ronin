@@ -1,8 +1,12 @@
+// 随笔与积微在线编辑状态管理：基于 v2 游标同步拉取、LWW 时间戳推进、受控写入与标签树辅助。
+
 import { ref, onMounted } from 'vue';
 import { useApi, assetUrl } from '../api.js';
 import { toast } from '../store.js';
+import { encodeStaticPath, formatLocalDate } from '../utils.js';
 import { applySyncDelta, syncCollections, syncVersion } from './sync.js';
 
+// 跨端契约（Monarch / Torrid / Northstar）内置「隐藏」根标签的固定 UUID，受保护不可编辑或删除。
 const HIDDEN_LABEL_ID = '00000000-0000-4000-8000-000000000001';
 
 export const moods = [
@@ -14,11 +18,13 @@ export const moods = [
 ];
 export const moodText = (value) => moods.find((m) => m.value === value)?.label || '';
 export const clone = (value) => JSON.parse(JSON.stringify(value));
-export const day = (date = new Date()) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+export const day = formatLocalDate;
+// LWW 单调递增保障：即使本机时钟落后或同毫秒连续写入，也确保新 updated_at 严格大于旧行。
 export const stamp = (row) => new Date(Math.max(Date.now(), Date.parse(row?.updated_at || '') + 1 || 0)).toISOString();
+// 仅放行 img_storage/ 下的个人附件相对路径，逐段编码后附加鉴权参数。
 export const imageUrl = (path) => {
   const relative = path?.replace(/^\//, '');
-  return relative?.startsWith('img_storage/') ? assetUrl('/static/' + relative.split('/').map(encodeURIComponent).join('/')) : '';
+  return relative?.startsWith('img_storage/') ? assetUrl(`/static/${encodeStaticPath(relative)}`) : '';
 };
 
 export function useUserData(module) {
@@ -38,6 +44,7 @@ export function useUserData(module) {
     try {
       result = await api.get(`${path}&after=${cursor}`);
     } catch (e) {
+      // 服务端游标已重置或超出范围时返回 409 invalid_sync_cursor，回退为不带 after 的全量拉取。
       if (!after || e.status !== 409 || e.body?.code !== 'invalid_sync_cursor') throw e;
       after = 0;
       result = await api.get(path);
@@ -66,8 +73,10 @@ export function useUserData(module) {
 
   async function save(changes, files = new Map(), { checkLabels = true, baseCursor } = {}) {
     if (api.signal.aborted || busy.value) return false;
+    // 先等待在途刷新完成，确保未显式传 baseCursor 时能拿到最新游标，且不与 pull 并发写本地状态。
     if (inflightRefresh) await inflightRefresh;
     if (api.signal.aborted || busy.value) return false;
+    // base_cursor 供后端做乐观并发检查，另一端已有更新时会以 409 拒绝本次覆盖。
     const effectiveCursor = baseCursor ?? cursor;
     busy.value = true;
     error.value = '';
@@ -80,6 +89,8 @@ export function useUserData(module) {
         for (const [name, file] of files) body.append('files', file, name);
       }
       const essays = changes.essays || [];
+      // 随笔正文与标签有独立 LWW 时间戳，请求 ?receipt=1 获取逐篇回执；
+      // 仅追加留言时传 checkLabels: false，允许在另一端修改标签时仍接受正文/留言更新。
       const response = await api.post(`/API/user-data/edit/${module}${essays.length ? '?receipt=1' : ''}`, body);
       await pull();
       if (api.signal.aborted) return false;
@@ -95,6 +106,7 @@ export function useUserData(module) {
           return false;
         }
       }
+      // 非随笔集合与墓碑通过回拉后的最新快照核对时间戳/删除状态，确认本次写入未被更新版本胜出覆盖。
       const accepted = names
         .filter((name) => name !== 'essays')
         .every((name) => (changes[name] || []).every((row) => data.value[name].some((current) => current.id === row.id && Date.parse(current.updated_at) === Date.parse(row.updated_at))))
@@ -103,7 +115,7 @@ export function useUserData(module) {
       return accepted;
     } catch (e) {
       if (api.signal.aborted) return false;
-      error.value = e.status === 404 ? '后端尚不支持安全在线编辑，请更新并重启 Monarch 后再保存' : e.message;
+      error.value = e.status === 404 ? '未找到在线编辑接口，请确认 Monarch 版本并重启服务' : e.message;
       toast(error.value, 'error');
       return false;
     } finally {

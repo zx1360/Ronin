@@ -1,18 +1,13 @@
+// 通用心情选择与只读展示组件：供打卡记录与随笔编辑/浏览复用。
+
 import 'package:flutter/material.dart';
 import 'package:torrid/core/models/mood.dart';
 
-/// 心情选择器组件 - 通用组件，可在打卡和随笔页面复用
+/// 可选心情横向选择器：再次点击当前已选心情时以 `null` 取消选择，[compact] 为 `true` 时隐藏文字标签。
 class MoodSelector extends StatelessWidget {
-  /// 当前选中的心情（可为空）
   final MoodType? selectedMood;
-
-  /// 心情变化回调
   final ValueChanged<MoodType?> onMoodChanged;
-
-  /// 是否为紧凑模式（只显示图标，不显示文字）
   final bool compact;
-
-  /// 图标大小
   final double iconSize;
 
   const MoodSelector({
@@ -31,7 +26,6 @@ class MoodSelector extends StatelessWidget {
         final isSelected = selectedMood == mood;
         return GestureDetector(
           onTap: () {
-            // 点击已选中的心情则取消选择
             if (isSelected) {
               onMoodChanged(null);
             } else {
@@ -81,15 +75,10 @@ class MoodSelector extends StatelessWidget {
   }
 }
 
-/// 心情显示组件 - 只读显示心情图标
+/// 心情只读展示组件；[mood] 为 `null` 时折叠为 `SizedBox.shrink()`。
 class MoodDisplay extends StatelessWidget {
-  /// 要显示的心情（可为空）
   final MoodType? mood;
-
-  /// 图标大小
   final double iconSize;
-
-  /// 是否显示文字标签
   final bool showLabel;
 
   const MoodDisplay({

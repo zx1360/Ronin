@@ -1,3 +1,4 @@
+// 新建打卡样式底部弹窗：编辑 1–5 个任务项、导入配图并处理当日覆盖确认与失败图片回滚清理。
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -12,8 +13,9 @@ import 'package:torrid/features/booklet/models/style.dart';
 import 'package:torrid/features/booklet/models/task.dart';
 import 'package:torrid/features/booklet/providers/providers.dart';
 import 'package:torrid/features/booklet/widgets/routine/overview/constants/global_constants.dart';
-import 'newtask_inputitem.dart';
+import 'package:torrid/features/booklet/widgets/routine/overview/new_style/newtask_inputitem.dart';
 
+/// 新建打卡样式表单弹窗；提交成功后通过 `Navigator.pop` 返回新创建的 [Style]。
 class CreateStyleSheet extends ConsumerStatefulWidget {
   const CreateStyleSheet({super.key});
 

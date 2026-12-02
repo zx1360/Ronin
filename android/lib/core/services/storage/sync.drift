@@ -1,5 +1,8 @@
+-- 跨端用户数据同步（v2 增量合并）状态表：按主机与模块维护增量游标，并持久化删除墓碑。
+-- 与随笔/积微业务表在同一 Drift 事务内更新，确保数据、墓碑与游标原子提交。
 import 'storage_types.dart';
 
+-- 按远端主机地址（address）与模块（essay / booklet）隔离服务端递增 revision 游标；非负约束防非法回写。
 CREATE TABLE sync_cursors (
   address TEXT NOT NULL,
   module TEXT NOT NULL,
@@ -7,6 +10,7 @@ CREATE TABLE sync_cursors (
   PRIMARY KEY (address, module)
 );
 
+-- 按 (module, collection, id) 记录最新删除时间（UTC 微秒）；与记录同时间戳时按契约由删除优先。
 CREATE TABLE sync_deletions (
   module TEXT NOT NULL,
   collection TEXT NOT NULL,

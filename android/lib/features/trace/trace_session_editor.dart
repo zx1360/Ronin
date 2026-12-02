@@ -1,14 +1,20 @@
+// 时迹会话详情编辑器：统一承载预填开始计时、编辑进行中明细、修改历史起止时间/时长及删除记录。
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:torrid/core/modals/snack_bar.dart';
 import 'package:torrid/core/modals/text_input_dialog.dart';
 import 'package:torrid/core/services/storage/app_database.dart';
+import 'package:torrid/features/trace/trace_data.dart';
+import 'package:torrid/features/trace/trace_store.dart';
+import 'package:torrid/features/trace/trace_timing.dart';
+import 'package:torrid/features/trace/trace_ui.dart';
 
-import 'trace_data.dart';
-import 'trace_store.dart';
-import 'trace_timing.dart';
-import 'trace_ui.dart';
-
+/// 打开会话编辑页并在保存/删除后返回更新后的 [TraceSession]（取消则返回 `null`）。
+///
+/// - [session] 为 `null`：进入「开始计时」模式，允许预填早于当前时间的起点与明细后启动；
+/// - [session.endedMs] 为 `null`：进入「本次详情」模式，仅编辑进行中会话的起点与明细；
+/// - [session.endedMs] 非空：进入「编辑记录」模式，额外支持修正时长与删除记录。
 Future<TraceSession?> openTraceEditor(
   BuildContext context,
   String sceneId, {
@@ -200,6 +206,7 @@ class _EditorState extends ConsumerState<_Editor> {
           startedMs: _editedStartMs,
           endedMs: _editedEndMs,
         ),
+        // 未产生任何修改时不触发写库，避免无意义递增同步版本号。
         final session => session,
       };
       if (mounted) Navigator.pop(context, saved);

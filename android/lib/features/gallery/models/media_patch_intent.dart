@@ -1,12 +1,13 @@
+// 媒体元数据增量补丁模型，统一本地即时应用、离线写队列合并与 PATCH 请求体构造。
+
 import 'package:torrid/features/gallery/models/media_asset.dart';
 
-/// 媒体标注更新意图
+/// 媒体标注更新意图。
 ///
-/// 只记录"本次要修改的字段", 未设置的字段不会出现在请求体里（服务端保持原值）。
-/// 语义约定:
-/// - [message] 空串表示清空备注
-/// - [groupId] 表示捆绑到该主文件, [clearGroup] 表示解绑（互斥, 后者优先判定）
-/// - [editParams] 为 JSON 文本, [clearEditParams] 表示清除
+/// 仅记录本次要修改的字段，未设置字段不出现在请求体中（服务端保留原值）：
+/// - [message] 为空串表示清空备注；
+/// - [groupId] 与 [clearGroup] 互斥，分别表示绑定主文件与解绑（`toBody` 中 [groupId] 优先）；
+/// - [editParams] 与 [clearEditParams] 互斥，分别表示写入与清除编辑参数 JSON。
 class MediaPatchIntent {
   final bool? isDeleted;
   final String? message;
@@ -35,6 +36,7 @@ class MediaPatchIntent {
       !clearEditParams &&
       !markProcessed;
 
+  /// 将补丁即时应用到本机 [MediaAsset] 镜像。
   MediaAsset applyTo(MediaAsset asset) => asset.copyWith(
     isDeleted: isDeleted,
     message: message,
@@ -45,7 +47,7 @@ class MediaPatchIntent {
     clearEditParams: clearEditParams,
   );
 
-  /// 合并（[other] 中显式给出的字段覆盖本对象）
+  /// 合并另一份意图（[other] 中显式给出的字段覆盖本对象并清除互斥标记）。
   MediaPatchIntent merge(MediaPatchIntent other) {
     var nextGroupId = groupId;
     var nextClearGroup = clearGroup;
@@ -78,7 +80,7 @@ class MediaPatchIntent {
     );
   }
 
-  /// 构造 PATCH /API/gallery/media 请求体
+  /// 构造 `PATCH /API/gallery/media` 请求体。
   Map<String, dynamic> toBody(List<String> mediaIds) {
     final body = <String, dynamic>{'media_ids': mediaIds};
     if (isDeleted != null) body['is_deleted'] = isDeleted;

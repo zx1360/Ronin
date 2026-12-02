@@ -1,3 +1,5 @@
+// 跨端契约校验测试：覆盖 user_data.json v2 增量合并、游标回滚、随笔正文/标签双版本分离、草稿冲突与 ai.json 对话信息。
+
 import 'dart:convert';
 import 'dart:io';
 

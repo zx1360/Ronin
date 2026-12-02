@@ -1,5 +1,7 @@
 package main
 
+// 验证服务启动中途失败时会关闭已初始化的 SQLite 数据库句柄。
+
 import (
 	"os"
 	"path/filepath"

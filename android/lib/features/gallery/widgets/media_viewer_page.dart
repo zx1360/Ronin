@@ -1,3 +1,5 @@
+// 通用全屏媒体查看页：支持普通缩放浏览与推荐删除复核两种模式，内置视频按当前页惰性解码与分享下载。
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';

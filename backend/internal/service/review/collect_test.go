@@ -1,5 +1,7 @@
 package review
 
+// 基于真实 SQLite 的回顾统计与抽样集成测试，验证随笔本地时间与打卡 UTC 日历日归日口径。
+
 import (
 	"context"
 	"encoding/json"
@@ -43,13 +45,13 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-// seedRange 写入一批固定数据（范围 2026-03-01 ~ 2026-03-05）。
 type seed struct {
 	labelReading uuid.UUID
 	labelThought uuid.UUID
 	styleID      uuid.UUID
 }
 
+// seedData 清空临时库并写入 2026-03-01 ~ 2026-03-05 范围及范围外对照数据。
 func seedData(t *testing.T) seed {
 	t.Helper()
 	ctx := context.Background()

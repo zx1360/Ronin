@@ -1,3 +1,5 @@
+// 相册只读 AI（VLM）标签筛选底部弹窗，支持关键词过滤与按频次排序多选。
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:torrid/app/theme/theme_book.dart';
@@ -5,6 +7,7 @@ import 'package:torrid/core/widgets/async_value_widget/async_value_widget.dart';
 import 'package:torrid/features/album/models/ai_search_models.dart';
 import 'package:torrid/features/album/providers/album_providers.dart';
 
+/// 打开 AI 标签多选筛选面板，直接读写 [albumFilterProvider] 的 `vlmTags`。
 Future<void> showAlbumAiTagSheet(BuildContext context) {
   return showModalBottomSheet<void>(
     context: context,

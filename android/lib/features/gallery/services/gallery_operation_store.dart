@@ -1,5 +1,11 @@
+// 画廊离线写操作队列存储扩展，负责本地原子生效、队列持久化与服务端确认后的清理。
+
 part of 'gallery_database_service.dart';
 
+/// 持久化在 `gallery_operations` 表中的单条画廊操作记录。
+///
+/// [kind] 取值为 `patch`/`tags`/`tagCreate`/`tagUpdate`/`tagDelete`/`processed`；
+/// [synced] 标记是否已收到服务端确认，保留至批次处理校验完成后统一删除。
 class GalleryOperation {
   GalleryOperation({
     required this.seq,
@@ -21,10 +27,12 @@ class GalleryOperation {
   );
 }
 
+/// [GalleryDatabaseService] 的操作队列事务扩展，保证本地镜像修改与队列入队原子一致。
 extension GalleryOperationStore on GalleryDatabaseService {
   Future<bool> _hasOperations() async =>
       (await operations(limit: 1)).isNotEmpty;
 
+  /// 按 `seq` 升序读取操作记录；[pendingOnly] 仅筛选未回传的常规编辑（不含 `processed`）。
   Future<List<GalleryOperation>> operations({
     bool pendingOnly = false,
     int? limit,
@@ -40,10 +48,14 @@ extension GalleryOperationStore on GalleryDatabaseService {
     return (await query.get()).map(GalleryOperation.fromRow).toList();
   }
 
+  /// 标记单条操作已获服务端确认。
   Future<void> acknowledge(int seq) =>
       (db.update(db.galleryOperations)..where((row) => row.seq.equals(seq)))
           .write(const GalleryOperationsCompanion(synced: Value(true)));
 
+  /// 在单事务内应用本地状态变更并追加操作日志。
+  ///
+  /// 约束：存在尚未完成的 `processed` 批次确认记录时拒绝新操作，避免已提交批次边界漂移。
   Future<GalleryOperation> recordOperation(
     String kind,
     Map<String, dynamic> data,
@@ -84,6 +96,8 @@ extension GalleryOperationStore on GalleryDatabaseService {
     return GalleryOperation(seq: seq, kind: kind, body: body);
   });
 
+  // 语义对齐服务端 PATCH：is_deleted 与绑定新 group_id 递归传播至整棵捆绑子树（写入
+  // affected_ids 供后续校验与清理），解绑/备注/编辑参数仅作用于显式选中的 media_ids。
   Future<void> _applyPatch(Map<String, dynamic> body) async {
     final ids = (body['media_ids'] as List).cast<String>().toSet();
     if (ids.isEmpty) throw StateError('未选择媒体');
@@ -199,6 +213,8 @@ extension GalleryOperationStore on GalleryDatabaseService {
       row.read<String>('id'),
   ];
 
+  // 本地预校验名称唯一、父节点有效及无环，并重算自身与全部子孙的 full_path，
+  // 使离线标签树展示与回传后 verifyGalleryWrites 比对口径一致。
   Future<void> _applyTag(
     Map<String, dynamic> body, {
     required bool create,
@@ -251,7 +267,10 @@ extension GalleryOperationStore on GalleryDatabaseService {
     );
   }
 
-  /// 服务端确认处理完成后，在一个提交里清除对应工作副本、已回传操作和浏览位置。
+  /// 服务端确认处理完成后，在单事务中清理已处理媒体、裁剪已确认操作并归零浏览位置。
+  ///
+  /// 不变量：必须所有常规操作均已 `synced`，且 [confirmedSequence] 与 [mediaIds] 和持久化
+  /// `processed` 记录严格一致；跨越未处理媒体的 `patch` 仅裁去已删除 ID 而不整条丢弃。
   Future<void> deleteProcessedData(
     List<String> mediaIds, {
     int? confirmedSequence,

@@ -1,5 +1,7 @@
 package ai_repo
 
+// 清理能力（cleanup）的媒体证据读取、删除候选读写与队列进度统计。
+
 import (
 	"context"
 	"database/sql"
@@ -11,6 +13,7 @@ import (
 	"monarch/internal/service/db"
 )
 
+// enqueueFilter 为 cleanup 能力附加媒体类型（仅图/视频或未识别 MIME）与去重忽略排除条件。
 func enqueueFilter(capability string) string {
 	if capability != model.CapCleanup {
 		return ""
@@ -19,12 +22,15 @@ func enqueueFilter(capability string) string {
 	         AND NOT EXISTS (SELECT 1 FROM duplicate_ignores i WHERE i.media_id = m.id)`
 }
 
+// CleanupEvidence 提供给清理判定模型的单条媒体摘要证据。
 type CleanupEvidence struct {
 	Caption string `json:"caption,omitempty"`
 	Text    string `json:"text,omitempty"`
 	HasFace bool   `json:"has_face,omitempty"`
 }
 
+// ReadCleanupEvidence 读取未删除且未被忽略媒体的清理证据（截断后的描述、OCR 文本与人脸标记）；
+// 媒体不符合清理条件时第二个返回值为 false。
 func ReadCleanupEvidence(ctx context.Context, id uuid.UUID) (CleanupEvidence, bool, error) {
 	var evidence CleanupEvidence
 	err := db.Read().QueryRowContext(ctx, `
@@ -39,6 +45,7 @@ func ReadCleanupEvidence(ctx context.Context, id uuid.UUID) (CleanupEvidence, bo
 	return evidence, err == nil, err
 }
 
+// SaveDeletionCandidate 写入或更新媒体的删除候选理由；reason 为空时删除候选记录。
 func SaveDeletionCandidate(ctx context.Context, id uuid.UUID, reason string) error {
 	if reason == "" {
 		_, err := db.Exec(ctx, `DELETE FROM deletion_candidates WHERE media_id = ?`, id)
@@ -50,11 +57,13 @@ func SaveDeletionCandidate(ctx context.Context, id uuid.UUID, reason string) err
 	return err
 }
 
+// DeletionCandidate 表示一条待人工复核的清理删除候选记录。
 type DeletionCandidate struct {
 	MediaID uuid.UUID
 	Reason  string
 }
 
+// ListDeletionCandidates 分页列出未删除且未被忽略媒体的删除候选，按 media_id 稳定排序。
 func ListDeletionCandidates(ctx context.Context, limit, offset int) ([]DeletionCandidate, error) {
 	rows, err := db.Read().QueryContext(ctx, `
 		SELECT d.media_id, d.reason
@@ -77,6 +86,7 @@ func ListDeletionCandidates(ctx context.Context, limit, offset int) ([]DeletionC
 	return candidates, rows.Err()
 }
 
+// CleanupProgress 返回 cleanup 能力在任务队列中的各状态计数。
 func CleanupProgress(ctx context.Context) (model.AiCapabilityStat, error) {
 	progress := model.AiCapabilityStat{Capability: model.CapCleanup}
 	err := db.Read().QueryRowContext(ctx, `

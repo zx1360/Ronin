@@ -1,14 +1,12 @@
-/// Gallery 模块 Providers - 统一导出
-/// 
-/// 按功能拆分为以下文件:
-/// - service_providers.dart      - 基础服务 (数据库, 存储)
-/// - settings_providers.dart     - 设置项 (SharedPreferences)
-/// - media_providers.dart        - 媒体数据
-/// - tag_providers.dart          - 标签数据
-/// - stats_providers.dart        - 统计信息
-/// - local_data_providers.dart   - 本地缓存清空（不触碰服务端）
-/// - write_buffer_provider.dart  - 持久操作记录与顺序回传
-library;
+// Gallery 模块 Providers 与 API 服务统一导出入口：
+// - service_providers.dart      本地数据库、缓存存储与文件修订号
+// - settings_providers.dart     浏览偏好与批次下载筛选（SharedPreferences）
+// - media_providers.dart        主列表、分组浏览与游标导航
+// - tag_providers.dart          标签树管理与当前媒体标签切换
+// - stats_providers.dart        本机/存储/服务端统计与已打标集合
+// - local_data_providers.dart   本机缓存清空控制器（不触碰服务端）
+// - write_buffer_provider.dart  离线操作队列与回传状态提示
+// - gallery_api_service.dart    服务端 API 客户端与媒体 URL 构造工具
 
 export 'service_providers.dart';
 export 'settings_providers.dart';

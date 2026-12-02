@@ -1,5 +1,7 @@
 package data_repo
 
+// 随笔合并提交后的落库回执校验，比对提交内容与标签在库中是否生效。
+
 import (
 	"context"
 	"database/sql"
@@ -14,6 +16,7 @@ import (
 	"monarch/internal/model"
 )
 
+// EssayReceipt 记录单条随笔在本次合并后正文等核心字段与标签列表是否按提交值落库生效。
 type EssayReceipt struct {
 	ID           uuid.UUID `json:"id"`
 	ContentSaved bool      `json:"content_saved"`

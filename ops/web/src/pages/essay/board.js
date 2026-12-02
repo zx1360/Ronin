@@ -1,10 +1,14 @@
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
+// 随笔页状态编排：管理在线同步、检索统计、随机回读、IndexedDB 本机草稿防抖落盘、发布冲突检测及标签/留言操作。
+
+import { ref, computed, watch, onMounted, onScopeDispose } from 'vue';
 import { confirmAction, toast, setLeaveGuard } from '../../store.js';
 import {
   useUserData, clone, day, stamp, labelTree, hiddenLabels, descendants, isHiddenRoot,
 } from '../../user-data/store.js';
 import { draftStore } from './drafts.js';
 
+// 仅序列化用户可在编辑器修改的正文/元信息字段，刻意排除 messages（独立追加，publish 时合并最新留言）、
+// word_count（保存时派生）与 updated_at（任意元信息变动都会更新），用于精准判别实质冲突与并发编辑。
 const editable = (e) => JSON.stringify([e.date, e.title, e.content, e.labels, e.imgs, e.mood]);
 
 export function useEssayBoard() {
@@ -59,11 +63,14 @@ export function useEssayBoard() {
   const files = ref(new Map());
   const publishing = ref(false);
   let timer;
+  // 串行写链：按序排队 IndexedDB 写/删操作，防止慢写入后发先至覆盖更新快照或复活已删草稿。
   let draftWrites = Promise.resolve();
   let disposed = false;
   let pending = false;
+  // 编辑版本号：仅当落盘完成的 savedRevision 仍等于当前 revision 时才清除 pending，防抖并发下不误消脏态。
   let revision = 0;
   let editorDirty = false;
+  // 打开草稿/原文回填 editor 期间抑制深度 watch，避免未做任何编辑就触发无意义写盘。
   let hydrating = false;
 
   async function loadDrafts() {
@@ -182,6 +189,7 @@ export function useEssayBoard() {
         toast('请填写正文或添加图片，并选择 1 至 4 个标签', 'error');
         return;
       }
+      // 发布前先落盘本机草稿再拉取远端最新快照；若编辑已有随笔且远端可编辑字段已变动或被删除，则提前中止并保留草稿。
       if (!await persist()) return;
       await board.refresh();
       if (board.error.value || disposed) return;
@@ -197,6 +205,7 @@ export function useEssayBoard() {
       essay.updated_at = stamp(current || essay);
       if (await save({ essays: [essay] }, attachments)) {
         if (editor.value === draft) {
+          // 比对提交快照与实时草稿：保存期间无新输入则关闭编辑器并清理本机草稿，否则保留新输入并推进 original 基线。
           if (editable(draft) === submitted) {
             clearTimeout(timer);
             pending = false;
@@ -367,6 +376,8 @@ export function useEssayBoard() {
     tab.value = 'browse';
   }
 
+  // 手写离开守卫而非复用 useLeaveGuard：离开前除确认丢弃未保存的标签/留言外，
+  // 还须先异步把在编随笔草稿落盘到 IndexedDB，落盘失败时返回 false 阻止路由跳转。
   const clearLeaveGuard = setLeaveGuard(async () => {
     if ((labelForm.value || hasMessageDrafts()) && !await confirmAction('当前有未保存的标签或留言，离开将丢弃这些输入。继续吗？', { danger: true, force: true })) return false;
     return persist();
@@ -377,11 +388,9 @@ export function useEssayBoard() {
       event.returnValue = '';
     }
   };
-  onMounted(() => {
-    loadDrafts();
-    window.addEventListener('beforeunload', beforeUnload);
-  });
-  onUnmounted(() => {
+  window.addEventListener('beforeunload', beforeUnload);
+  onMounted(loadDrafts);
+  onScopeDispose(() => {
     clearLeaveGuard();
     disposed = true;
     persist();

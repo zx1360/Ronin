@@ -194,8 +194,6 @@ func Collect(r Range, wantEssays, wantRecords int, excludeEssayIDs ...uuid.UUID)
 	return data, nil
 }
 
-// ---------- 随笔 ----------
-
 func collectEssays(r Range, articles []model.EssayArticle, labelNames map[string]string) EssayStats {
 	stats := EssayStats{TopLabels: []Count{}, Moods: []Count{}}
 	labelCount := map[string]int{}
@@ -385,8 +383,6 @@ func sampleRecordsIn(r Range, styleIndex map[string]styleInfo, records []model.B
 	return samples
 }
 
-// ---------- 通用辅助 ----------
-
 // styleInfo 一个打卡项目组的任务标题（记录里只存任务 ID，需要回表取名字）。
 type styleInfo struct {
 	titles []string
@@ -535,7 +531,7 @@ func shuffle(n int, swap func(i, j int)) {
 	rand.Shuffle(n, swap)
 }
 
-// truncate 按 rune 截断，避免把多字节字符截坏。
+// truncate 按 rune 上限截断并在超长时追加省略号（提示词素材专用，与无省略号的 dbutil.TruncateRunes 区分）。
 func truncate(text string, limit int) string {
 	runes := []rune(text)
 	if len(runes) <= limit {

@@ -1,3 +1,5 @@
+// 相册多选底部操作栏、批量删除/捆绑动作封装与单张媒体详情弹窗（含人工标签、备注及只读 AI 详情）。
+
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,6 +18,7 @@ import 'package:torrid/features/gallery/models/tag.dart';
 import 'package:torrid/features/gallery/providers/gallery_providers.dart';
 import 'package:torrid/features/gallery/widgets/bundle_lead_dialog.dart';
 
+/// 相册多选态底部操作栏；对应回调为 null 的按钮自动隐藏，[busy] 为 true 时禁用交互。
 class AlbumSelectionBar extends StatelessWidget {
   final int count;
   final bool busy;
@@ -137,6 +140,7 @@ Future<void> runAlbumSelectionAction(
   }
 }
 
+/// 批量标记或恢复所选媒体的删除状态（标记删除前弹窗确认）。
 Future<void> deleteAlbumSelection(
   BuildContext context,
   WidgetRef ref,
@@ -158,6 +162,7 @@ Future<void> deleteAlbumSelection(
   );
 }
 
+/// 选择主文件并将所选媒体合并为一个捆绑组。
 Future<void> bundleAlbumSelection(
   BuildContext context,
   WidgetRef ref,
@@ -175,6 +180,7 @@ Future<void> bundleAlbumSelection(
   );
 }
 
+/// 将所选媒体中属于捆绑成员的项解除分组。
 Future<void> unbundleAlbumSelection(
   BuildContext context,
   WidgetRef ref,
@@ -192,6 +198,7 @@ Future<void> unbundleAlbumSelection(
   );
 }
 
+/// 弹出捆绑主文件选择框，缩略图采用在线 [AlbumThumb]。
 Future<({String leadId, List<String> memberIds})?> showAlbumBundleDialog(
   BuildContext context,
   List<MediaAsset> assets,
@@ -201,7 +208,9 @@ Future<({String leadId, List<String> memberIds})?> showAlbumBundleDialog(
   thumbnailBuilder: (asset) => AlbumThumb(asset: asset),
 );
 
-/// 单张媒体详情底部弹窗
+/// 单张媒体详情底部弹窗；用户点击「以图搜图」时返回当前 [MediaAsset]，否则返回 null。
+///
+/// 弹窗打开时并行拉取最新媒体元数据/标签与只读 AI 详情，关闭时通过独立 [CancelToken] 取消在途请求。
 Future<MediaAsset?> showAlbumMediaDetail(
   BuildContext context, {
   required MediaAsset fallback,

@@ -1,10 +1,12 @@
+// Booklet 打卡总览页的样式选择下拉框与样式统计汇总卡片组件。
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:torrid/app/theme/theme_book.dart';
 import 'package:torrid/features/booklet/models/style.dart';
 import 'package:torrid/features/booklet/providers/providers.dart';
 import 'package:torrid/features/booklet/widgets/routine/overview/constants/global_constants.dart';
 
-/// 构建Style下拉选择框（支持滚动，按创建时间倒序）
+/// 打卡样式下拉选择框，选项按 `sortedStylesProvider`（开始日期倒序）排列。
 class StyleDropdown extends ConsumerWidget {
   final Style? currentStyle;
   final void Function(String?) onStyleChanged;
@@ -42,7 +44,7 @@ class StyleDropdown extends ConsumerWidget {
           labelText: '选择打卡计划',
           labelStyle: noteSmall,
           border: const OutlineInputBorder(
-            borderSide: BorderSide(color: Color(0xFFD4C8B8)),
+            borderSide: BorderSide(color: noteBorderColor),
             borderRadius: BorderRadius.all(Radius.circular(8)),
           ),
           contentPadding: const EdgeInsets.symmetric(
@@ -51,16 +53,17 @@ class StyleDropdown extends ConsumerWidget {
           ),
         ),
         style: noteText,
-        icon: const Icon(Icons.keyboard_arrow_down, color: Color(0xFF8B5A2B)),
+        icon: const Icon(Icons.keyboard_arrow_down, color: AppTheme.primary),
         iconSize: 20,
         isExpanded: true,
-        dropdownColor: const Color(0xFFF5F0E1),
+        dropdownColor: AppTheme.surfaceWarm,
         menuMaxHeight: dropdownMaxHeight,
       ),
     );
   }
 }
 
+/// 渲染统计网格中的单个“标题 + 数值”条目。
 Widget buildStatItem(String title, String value) {
   return Column(
     crossAxisAlignment: CrossAxisAlignment.start,
@@ -77,6 +80,7 @@ Widget buildStatItem(String title, String value) {
   );
 }
 
+/// 展示当前选中样式的当前连续天数徽章与四项核心打卡统计（有效打卡、全完成、最长连续与最长全完成）。
 class CompactStyleOverview extends ConsumerWidget {
   final Style? currentStyle;
   const CompactStyleOverview({super.key, required this.currentStyle});
@@ -90,8 +94,8 @@ class CompactStyleOverview extends ConsumerWidget {
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: const Color(0xFFF5F0E1),
-        border: Border.all(color: const Color(0xFFD4C8B8)),
+        color: AppTheme.surfaceWarm,
+        border: Border.all(color: noteBorderColor),
         borderRadius: BorderRadius.circular(8),
         boxShadow: [
           BoxShadow(
@@ -108,7 +112,6 @@ class CompactStyleOverview extends ConsumerWidget {
             children: [
               Text('打卡计划概览', style: noteTitle),
               const Spacer(),
-              // 当前连续打卡高亮
               if (currentStreak > 0)
                 Container(
                   padding: const EdgeInsets.symmetric(
@@ -151,9 +154,8 @@ class CompactStyleOverview extends ConsumerWidget {
                 ),
             ],
           ),
-          const Divider(color: Color(0xFFD4C8B8), height: 12, thickness: 0.8),
+          const Divider(color: noteBorderColor, height: 12, thickness: 0.8),
 
-          // 统计数据网格
           GridView.count(
             physics: const NeverScrollableScrollPhysics(),
             shrinkWrap: true,

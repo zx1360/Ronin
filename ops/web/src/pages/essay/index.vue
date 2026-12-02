@@ -1,4 +1,6 @@
 <script setup>
+// 随笔页视图：包含随笔浏览/详情、Markdown 编辑器、标签管理、写作统计与本机草稿箱，状态由 board.js 编排。
+
 import Card from '../../components/Card.vue';
 import Placeholder from '../../components/Placeholder.vue';
 import MoodSelect from '../../components/MoodSelect.vue';

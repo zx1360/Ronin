@@ -1,5 +1,7 @@
 package taskengine
 
+// 验证任务引擎的排队取消、输出内存上限、进程树中断与关闭清理。
+
 import (
 	"errors"
 	"runtime"

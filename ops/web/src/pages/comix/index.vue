@@ -1,4 +1,6 @@
 <script setup>
+// 漫画管理页视图：提供「网址下载」与「漫画库」两个 Tab，状态与交互逻辑由 board.js 编排。
+
 import { ref } from 'vue';
 import { navigate } from '../../store.js';
 import Card from '../../components/Card.vue';

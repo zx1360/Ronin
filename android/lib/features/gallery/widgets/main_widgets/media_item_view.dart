@@ -1,3 +1,5 @@
+// 单个画廊媒体分发视图：按 MIME 类型路由至图片/视频组件，并叠加待执行的非破坏性旋转编辑。
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:torrid/features/gallery/models/image_edit.dart';
@@ -7,8 +9,10 @@ import 'package:torrid/features/gallery/widgets/main_widgets/network_image_widge
 import 'package:torrid/features/gallery/widgets/main_widgets/gallery_video.dart';
 import 'package:torrid/providers/api_client/api_client_provider.dart';
 
-/// 单个媒体项视图 (图片/视频)
-/// 根据媒体类型自动选择合适的展示方式
+/// 单个媒体项视图（图片/视频/兜底占位）。
+///
+/// 会将 [rotationQuarterTurns] 与 `asset.editParams` 中的待执行旋转叠加后传递给子视图，
+/// 并在存在奇数次 90° 编辑旋转时对上报的宽高比取倒数，以匹配旋转后的真实朝向。
 class MediaItemView extends ConsumerWidget {
   final MediaAsset asset;
   final int rotationQuarterTurns;

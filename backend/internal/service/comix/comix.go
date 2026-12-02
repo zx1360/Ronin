@@ -18,7 +18,7 @@ import (
 	"monarch/internal/service/taskengine"
 )
 
-// Result 为 comix CLI 的统一 JSON 响应（协议文档 §2）。
+// Result 为 comix CLI 的统一 JSON 响应（见 gizmos/comix/docs/协议文档.md）。
 // 业务错误（ok=false）也可能携带 candidates 候选列表供上层展示选择。
 type Result struct {
 	OK         bool           `json:"ok"`
@@ -32,7 +32,8 @@ type Result struct {
 var (
 	pythonOnce sync.Once
 	pythonPath string
-	MutationMu taskengine.Gate // Go 侧删除与 CLI 共用漫画库写门禁。
+	// MutationMu 为漫画库写门禁，串行化 Go 侧删改与 comix CLI 写入操作。
+	MutationMu taskengine.Gate
 )
 
 // PythonExecutable 返回 python 解释器路径（首次解析后缓存）。

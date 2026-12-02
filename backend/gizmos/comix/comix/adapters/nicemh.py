@@ -3,16 +3,20 @@
 章节图片需浏览器执行解密脚本，使用 Playwright 读取 window.params.chapter_images
 （images_hosts 为域名列表），失败时回退网络响应采集。搜索为服务端渲染。
 """
+
 from __future__ import annotations
 
 import re
-from typing import List, Tuple
+from typing import TYPE_CHECKING
 from urllib.parse import quote, urljoin
 
 from lxml import etree
 
 from ..models import ChapterInfo, ComicDetail, ComicInfo
 from .base import BaseAdapter
+
+if TYPE_CHECKING:
+    from playwright.sync_api import Page
 
 PAGE_TIMEOUT_MS = 60000
 SCROLL_ROUNDS = 60
@@ -37,11 +41,11 @@ class NicemhAdapter(BaseAdapter):
     base_url = "https://www.nicemh.com/"
     strict_expected_total = False  # 该站偶尔缺图，缺页仅警告不中断
 
-    def search(self, name: str) -> List[ComicInfo]:
+    def search(self, name: str) -> list[ComicInfo]:
         url = f"{self.base_url}search?q={quote(name)}"
         root = etree.HTML(self.get(url).text)
 
-        results: List[ComicInfo] = []
+        results: list[ComicInfo] = []
         seen: set[str] = set()
         for a in root.xpath("//a[@href]"):
             m = _DETAIL_RE.search(a.get("href", ""))
@@ -70,7 +74,7 @@ class NicemhAdapter(BaseAdapter):
         return match.group(1)
 
     def get_chapters(self, detail_url: str) -> ComicDetail:
-        root = etree.HTML(self.get(detail_url, timeout=self.img_timeout_sec).text)
+        root = etree.HTML(self.get(detail_url).text)
         comic_slug = self._extract_comic_slug(detail_url)
 
         candidates = root.xpath(
@@ -115,8 +119,8 @@ class NicemhAdapter(BaseAdapter):
         )
         return ComicDetail(comic=comic, chapters=chapters)
 
-    def _collect_image_urls(self, page) -> Tuple[List[str], int]:
-        network_urls: List[str] = []
+    def _collect_image_urls(self, page: Page) -> tuple[list[str], int]:
+        network_urls: list[str] = []
         page.on("response", lambda resp: network_urls.append(resp.url))
 
         img_urls, expected_total = self.scroll_chapter_images(
@@ -142,8 +146,8 @@ class NicemhAdapter(BaseAdapter):
             return cleaned_net, len(cleaned_net)
         return img_urls, expected_total
 
-    def _fetch_chapter_image_urls(self, chapter_url: str) -> Tuple[List[str], int]:
-        def _attempt() -> Tuple[List[str], int]:
+    def _fetch_chapter_image_urls(self, chapter_url: str) -> tuple[list[str], int]:
+        def _attempt() -> tuple[list[str], int]:
             with self.reader(chapter_url, PAGE_TIMEOUT_MS) as page:
                 self.sleep()
                 urls = self.poll_window_params(

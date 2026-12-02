@@ -1,5 +1,7 @@
 package ai_handler
 
+// 处理多轮对话、对话参数查询与显存预热，并提供 /chat 与 /review 共用的 NDJSON 流式输出。
+
 import (
 	"context"
 	"encoding/base64"
@@ -37,7 +39,18 @@ type chatTuning struct {
 	KeepAliveSeconds *int     `json:"keep_alive_seconds"`
 }
 
-// StartChatModel 启动 Ollama，并在指定模型时将其加载到显存。
+// ChatInfo 返回对话默认参数与本机可用模型候选；refresh=true 时强制刷新 Ollama 模型缓存。
+func ChatInfo(c *gin.Context) {
+	if e := engine(c); e != nil {
+		if c.Query("refresh") == "true" {
+			e.OllamaProvider().RefreshModels()
+		}
+		c.JSON(http.StatusOK, e.ChatInfo(c.Request.Context()))
+	}
+}
+
+// StartChatModel 拉起 Ollama 服务并在指定 model 时通过空对话预热显存（限时 2 分钟）；
+// 即使配置为立即卸载，手动预热也至少保底驻留 60 秒。
 func StartChatModel(c *gin.Context) {
 	e := engine(c)
 	if e == nil {
@@ -120,10 +133,8 @@ type chatMessage struct {
 	Images   []string `json:"images"`
 }
 
-// Chat 处理 POST /API/ai/chat：流式多轮对话。
-//
-// 响应为 NDJSON（每行一个事件）：`{"type":"thinking"|"delta"|"done"|"error",...}`。
-// 该接口不读写 ai schema，只依赖 Ollama 与 gallery 媒体文件。
+// Chat 承接流式多轮对话（NDJSON 事件流：`thinking` / `delta` / `done` / `aborted` / `error`）。
+// 该接口不读写 ai schema，只依赖 Ollama 与画廊媒体文件；请求体上限 32MB、最多 100 条消息。
 func Chat(c *gin.Context) {
 	e := engine(c)
 	if e == nil {
@@ -151,7 +162,7 @@ func Chat(c *gin.Context) {
 	if len(mediaIDs) > 0 {
 		var missing []string
 		var err error
-		resolved, missing, err = e.ResolveChatImages(mediaIDs)
+		resolved, missing, err = e.ResolveChatImages(c.Request.Context(), mediaIDs)
 		if err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return

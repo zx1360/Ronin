@@ -1,8 +1,8 @@
+// 标签树行内紧凑型图标点击控件（带 Tooltip 与可调内边距），供标签抽屉与标签列表页共用。
+
 import 'package:flutter/material.dart';
 
-/// 紧凑图标按钮（带 Tooltip）。
-///
-/// 标签树面板与标签列表页各写过一份，只差内边距，这里合并为一个可调间距的实现。
+/// 紧凑图标按钮（带 Tooltip），用于标签树行内的星标与展开/收起触发器。
 class TagIconTap extends StatelessWidget {
   final IconData icon;
   final Color color;

@@ -1,5 +1,7 @@
 package util_handler
 
+// 提供免鉴权健康检查与带异步缓存的系统存储概览接口。
+
 import (
 	"errors"
 	"net/http"
@@ -32,11 +34,8 @@ type dirUsage struct {
 	Error   string `json:"error,omitempty"`
 }
 
-// ---------------------------------------------------------------------------
-// 目录用量按需异步扫描；首次返回待统计，过期时返回旧值。
-// Gallery 的 Media/Deleted 单项统计来自数据库。
-// ---------------------------------------------------------------------------
-
+// 目录用量按需异步扫描：首次返回 pending，过期时先返回旧快照并后台刷新；
+// Gallery 的 Media/Deleted 单项统计直接读取数据库，不遍历原文件目录。
 const usageCacheTTL = 5 * time.Minute
 
 var (

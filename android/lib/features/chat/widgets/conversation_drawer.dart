@@ -1,7 +1,10 @@
+// 对话左侧抽屉：展示按更新时间排序的会话列表，支持切换、单条删除与全部清空。
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:torrid/app/theme/theme_book.dart';
 import 'package:torrid/core/modals/confirm_modal.dart';
+import 'package:torrid/core/utils/util.dart';
 import 'package:torrid/features/chat/models/chat_models.dart';
 import 'package:torrid/features/chat/providers/chat_providers.dart';
 
@@ -141,7 +144,7 @@ class _ConversationTile extends StatelessWidget {
 String _formatTime(DateTime time) {
   final now = DateTime.now();
   String pad(int value) => value.toString().padLeft(2, '0');
-  if (time.year == now.year && time.month == now.month && time.day == now.day) {
+  if (isSameDay(time, now)) {
     return '${pad(time.hour)}:${pad(time.minute)}';
   }
   return '${time.month}/${time.day}';

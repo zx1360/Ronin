@@ -1,11 +1,12 @@
+// Northstar 跨端契约与纯逻辑单测：覆盖随笔/打卡 v2 合并、AI 轻量进度合并及漫画区间校验。
+
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
 const read = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'));
-const load = (path) => import(`data:text/javascript;base64,${readFileSync(new URL(path, import.meta.url)).toString('base64')}`);
-const { applySyncDelta } = await load('../web/src/user-data/sync.js');
-const { mergeProgress } = await load('../web/src/pages/ai/state.js');
+const { applySyncDelta } = await import(new URL('../web/src/user-data/sync.js', import.meta.url));
+const { mergeProgress } = await import(new URL('../web/src/pages/ai/state.js', import.meta.url));
 const { validateRange, validateLatest } = await import(new URL('../web/src/pages/comix/helpers.js', import.meta.url));
 const fixture = read('../../backend/data/contracts/user_data.json');
 

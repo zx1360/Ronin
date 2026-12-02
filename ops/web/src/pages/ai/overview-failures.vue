@@ -1,11 +1,13 @@
 <script setup>
+// 概览页能力卡片展开的失败媒体抽屉：分页列出失败记录，支持目录定位与批量软删除。
+
 import { onMounted } from 'vue';
 import { useApi } from '../../api.js';
 import { toast, confirmAction } from '../../store.js';
 import Placeholder from '../../components/Placeholder.vue';
 import MediaTile from '../../components/MediaTile.vue';
 import { formatTime } from '../../utils.js';
-import { baseName, num, revealMedia, thumbUrl, useMediaPages } from './shared.js';
+import { mediaDisplayName, num, revealMedia, thumbUrl, useMediaPages } from './shared.js';
 
 const FAILURE_PAGE_SIZE = 60;
 
@@ -33,7 +35,7 @@ const {
     total: data.total,
     items: rows.map((item) => ({
       id: item.media_id || '',
-      name: baseName(item.file_path) || String(item.media_id || '').slice(0, 8),
+      name: mediaDisplayName(item),
       filePath: item.file_path || '',
       attempts: num(item.attempts),
       lastError: item.last_error || '',
@@ -51,7 +53,7 @@ const softDeleteFailures = async (ids) => {
     { title: '确认标记软删除', danger: true },
   );
   if (!ok || api.signal.aborted) return;
-  await props.run('', async () => {
+  await props.run(async () => {
     await api.patch('/API/gallery/media', { media_ids: ids, is_deleted: true });
     toast(`已标记软删除 ${ids.length} 个文件`, 'success');
     clearFailureSelection();
@@ -109,7 +111,7 @@ onMounted(() => loadFailures(false));
             <button class="danger sm" :disabled="busy || failureLoading" @click.stop="softDeleteFailures([item.id])">
               标记软删除
             </button>
-            <button class="ghost sm" @click.stop="revealMedia(item.filePath)">打开目录</button>
+            <button class="ghost sm" @click.stop="revealMedia(item.filePath, api)">打开目录</button>
           </div>
         </MediaTile>
       </div>

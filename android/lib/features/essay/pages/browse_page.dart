@@ -1,3 +1,4 @@
+// 随笔主浏览页：聚合年份分页列表、全文搜索、随机重读、草稿箱、AI 标签建议与筛选设置入口。
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:torrid/core/modals/snack_bar.dart';
@@ -15,6 +16,7 @@ import 'package:torrid/features/essay/providers/setting_provider.dart';
 
 import 'package:torrid/features/essay/widgets/browse/setting_widget.dart';
 
+/// 随笔模块主页面，持有重读抽选器并响应当前筛选条与草稿角标。
 class EssayBrowsePage extends ConsumerStatefulWidget {
   const EssayBrowsePage({super.key});
 

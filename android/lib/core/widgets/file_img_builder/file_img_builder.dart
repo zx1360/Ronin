@@ -1,8 +1,11 @@
+// 本机相对路径图片渲染组件：通过 IoService 异步解析用户媒体文件，支持附件补齐后重建自动重查。
+
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:torrid/core/services/io/io_service.dart';
 
+/// 按同步相对键加载本机图片，支持原尺寸（[isOriginScale]）或固定宽高布局及自定义加载/错误占位。
 class FileImageBuilder extends StatefulWidget {
   final String relativeImagePath;
   final bool isOriginScale;
@@ -42,6 +45,7 @@ class _FileImageBuilderState extends State<FileImageBuilder> {
   @override
   void didUpdateWidget(covariant FileImageBuilder oldWidget) {
     super.didUpdateWidget(oldWidget);
+    // 路径未变但上次解析缺失时仍需重查，使后台补齐本机附件后父组件重建即可显示图片。
     if (oldWidget.relativeImagePath != widget.relativeImagePath || _missing) {
       _loadFile();
     }
@@ -52,6 +56,7 @@ class _FileImageBuilderState extends State<FileImageBuilder> {
     final future = IoService.getImageFile(widget.relativeImagePath);
     _fileFuture = future;
     future.then((file) {
+      // 仅更新当前活跃请求对应的缺失标记，防止过期异步结果覆盖新路径状态。
       if (identical(_fileFuture, future)) _missing = file == null;
     });
   }

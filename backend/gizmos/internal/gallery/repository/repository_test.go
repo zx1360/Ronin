@@ -1,5 +1,7 @@
 package repository
 
+// 校验编辑写回保留已归组人脸特征、流式目录绑定探测与批量删库后的人物分组维护范围。
+
 import (
 	"context"
 	"encoding/binary"

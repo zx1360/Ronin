@@ -1,4 +1,6 @@
 <script setup>
+// 人物分组管理页：支持人脸聚类、重命名、合并/删除分组，以及展开单组人脸进行人工纠正分配。
+
 import { ref, computed, onMounted } from 'vue';
 import { useSelection } from '../../selection.js';
 import { useApi } from '../../api.js';
@@ -7,7 +9,7 @@ import { toast, confirmAction } from '../../store.js';
 import Card from '../../components/Card.vue';
 import Placeholder from '../../components/Placeholder.vue';
 import MediaTile from '../../components/MediaTile.vue';
-import { num, thumbUrl } from './shared.js';
+import { num, thumbUrl, useMediaPages } from './shared.js';
 
 const PAGE_SIZE = 60;
 const FACE_PAGE_SIZE = 200;
@@ -17,33 +19,38 @@ defineProps({ aiDisabled: { type: Boolean, default: false } });
 const api = useApi();
 const { busy, run } = useAction(api);
 const listReq = useLatest();
-const faceReq = useLatest();
 
 const persons = ref([]);
 const shown = ref(PAGE_SIZE);
 const error = ref('');
 const loading = ref(false);
-const { selected, ids: selectedIds, toggle, retain } = useSelection();
+const { selected, ids: selectedIds, toggle, retain, clear } = useSelection();
 const mergeTarget = ref('');
 const editingId = ref('');
 const editName = ref('');
 const facesOf = ref('');
-const faces = ref([]);
-const faceTotal = ref(0);
-const faceError = ref('');
-const faceLoading = ref(false);
-const { selected: faceSelected, toggle: toggleFace, isSelected: isFaceSelected } = useSelection();
 const moveTarget = ref('');
 
+const {
+  items: faces, total: faceTotal, error: faceError,
+  loading: faceLoading, hasMore: faceHasMore, load: loadFacePage, reset: resetFaces,
+  selected: faceSelected, toggle: toggleFace, isSelected: isFaceSelected,
+  clear: clearFaceSelection,
+} = useMediaPages(api, async (offset, signal) => {
+  const data = await api.get(
+    `/API/ai/persons/${encodeURIComponent(facesOf.value)}/faces?limit=${FACE_PAGE_SIZE}&offset=${offset}`,
+    { signal },
+  );
+  return {
+    total: data?.total,
+    items: Array.isArray(data?.faces) ? data.faces : [],
+  };
+});
+
 const closeFaces = () => {
-  faceReq.cancel();
-  faceLoading.value = false;
+  resetFaces();
   facesOf.value = '';
-  faces.value = [];
-  faceTotal.value = 0;
-  faceSelected.value = [];
   moveTarget.value = '';
-  faceError.value = '';
 };
 
 const load = async () => {
@@ -89,7 +96,6 @@ const otherPersons = computed(() => cards.value
 
 const editingCard = computed(() => cards.value.find((item) => item.id === editingId.value) || null);
 const facesOwner = computed(() => cards.value.find((item) => item.id === facesOf.value) || null);
-const faceHasMore = computed(() => faces.value.length < faceTotal.value);
 
 const faceCards = computed(() => faces.value.map((face) => ({
   id: face.id || '',
@@ -107,7 +113,7 @@ const toggleSelect = (id) => {
 };
 
 const clearSelection = () => {
-  selected.value = [];
+  clear();
   mergeTarget.value = '';
 };
 
@@ -125,7 +131,7 @@ const saveRename = () => {
   const id = editingId.value;
   if (!id) return;
   return run(async () => {
-    await api.patch('/API/ai/persons/' + id, { name: editName.value });
+    await api.patch(`/API/ai/persons/${encodeURIComponent(id)}`, { name: editName.value });
     toast('已更新人物名称', 'success');
     cancelRename();
     await load();
@@ -139,7 +145,7 @@ const removePerson = async (card) => {
   );
   if (!ok) return;
   await run(async () => {
-    await api.del('/API/ai/persons/' + card.id);
+    await api.del(`/API/ai/persons/${encodeURIComponent(card.id)}`);
     toast('已删除分组', 'success');
     if (facesOf.value === card.id) closeFaces();
     await load();
@@ -184,34 +190,14 @@ const recluster = async (reset) => {
   }, '聚类失败');
 };
 
-const loadFaces = async (card, more = false) => {
-  if (more && (faceLoading.value || !faceHasMore.value)) return;
-  const controller = faceReq.next();
-  const offset = more ? faces.value.length : 0;
+const loadFaces = (card, more = false) => {
   if (!more) {
+    // 切换人物时先清空旧人物人脸并中止在途请求，避免面板标题已变却残留旧列表。
+    resetFaces();
     facesOf.value = card.id;
-    faces.value = [];
-    faceTotal.value = 0;
-    faceSelected.value = [];
     moveTarget.value = '';
   }
-  faceError.value = '';
-  faceLoading.value = true;
-  try {
-    const data = await api.get(
-      `/API/ai/persons/${card.id}/faces?limit=${FACE_PAGE_SIZE}&offset=${offset}`,
-      { signal: controller.signal },
-    );
-    if (controller.signal.aborted) return;
-    const page = Array.isArray(data?.faces) ? data.faces : [];
-    faces.value = more ? faces.value.concat(page) : page;
-    faceTotal.value = num(data?.total);
-  } catch (err) {
-    if (api.signal.aborted || controller.signal.aborted) return;
-    faceError.value = err.message;
-  } finally {
-    if (!controller.signal.aborted) faceLoading.value = false;
-  }
+  return loadFacePage(more);
 };
 
 const assignFaces = (personId) => {
@@ -220,7 +206,7 @@ const assignFaces = (personId) => {
   return run(async () => {
     await api.post('/API/ai/faces/assign', { face_ids: ids, person_id: personId });
     toast(personId ? '已移动到所选分组' : '已移出分组', 'success');
-    faceSelected.value = [];
+    clearFaceSelection();
     const ownerId = facesOf.value;
     await load();
     const owner = cards.value.find((item) => item.id === ownerId);

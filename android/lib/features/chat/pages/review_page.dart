@@ -1,3 +1,5 @@
+// 近期回顾页面：选择预设与时间范围，流式展示后端统计依据与回顾正文，并提供本地历史抽屉。
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';

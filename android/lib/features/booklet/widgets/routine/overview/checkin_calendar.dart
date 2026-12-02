@@ -1,9 +1,13 @@
+// Booklet 打卡概览月历视图：按月网格展示每日完成度色块、留言圆点、心情及单日详情弹窗。
 import 'package:flutter/material.dart';
+import 'package:torrid/app/theme/theme_book.dart';
 import 'package:torrid/features/booklet/models/record.dart';
 import 'package:torrid/features/booklet/models/style.dart';
 import 'package:torrid/features/booklet/widgets/routine/overview/constants/global_constants.dart';
 import 'package:torrid/core/utils/util.dart';
 
+/// 按月倒序展示打卡记录日历；传入 [selectedTaskId] 时仅以该任务的完成状态着色。
+/// 约定：调用方按日期倒序传入 [records]，以此直接取首尾元素确定起止日期区间。
 class CheckinCalendar extends StatelessWidget {
   final Style? style;
   final List<Record> records;
@@ -21,7 +25,7 @@ class CheckinCalendar extends StatelessWidget {
       child: Center(
         child: Text(
           label,
-          style: TextStyle(color: const Color(0xFF8B7355), fontSize: 11),
+          style: const TextStyle(color: noteMutedColor, fontSize: 11),
         ),
       ),
     );
@@ -49,7 +53,7 @@ class CheckinCalendar extends StatelessWidget {
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
-        backgroundColor: const Color(0xFFF5F0E1),
+        backgroundColor: AppTheme.surfaceWarm,
         title: Text(fullDateFormatter.format(date), style: noteTitle),
         content: SingleChildScrollView(
           child: Column(
@@ -100,9 +104,7 @@ class CheckinCalendar extends StatelessWidget {
                         isCompleted
                             ? Icons.check_box
                             : Icons.check_box_outline_blank,
-                        color: isCompleted
-                            ? const Color(0xFF8B5A2B)
-                            : const Color(0xFF8B7355),
+                        color: isCompleted ? AppTheme.primary : noteMutedColor,
                         size: 16,
                       ),
                     ),
@@ -135,7 +137,7 @@ class CheckinCalendar extends StatelessWidget {
             onPressed: () => Navigator.pop(context),
             child: Text(
               '关闭',
-              style: noteText.copyWith(color: const Color(0xFF8B5A2B)),
+              style: noteText.copyWith(color: AppTheme.primary),
             ),
           ),
         ],
@@ -219,7 +221,7 @@ class CheckinCalendar extends StatelessWidget {
                         decoration: BoxDecoration(
                           color: checkInColors[statusIndex],
                           border: Border.all(
-                            color: const Color(0xFFD4C8B8),
+                            color: noteBorderColor,
                             width: 0.5,
                           ),
                           borderRadius: BorderRadius.circular(4),
@@ -229,10 +231,10 @@ class CheckinCalendar extends StatelessWidget {
                             dayFormatter.format(date),
                             style: noteSmall.copyWith(
                               color: date.isAfter(getTodayDate())
-                                  ? const Color(0xFF8B7355).withAlpha(
+                                  ? noteMutedColor.withAlpha(
                                       128,
                                     ) // 未来日期半透明
-                                  : const Color(0xFF3A2E2F),
+                                  : AppTheme.onSurface,
                             ),
                           ),
                         ),

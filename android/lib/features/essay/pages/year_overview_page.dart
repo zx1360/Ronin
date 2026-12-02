@@ -1,3 +1,4 @@
+// 随笔年度与全时段统计概览页：过滤隐藏标签随笔后展示统计卡片、趋势图、标签/心情分布及写作习惯。
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -12,19 +13,17 @@ import 'package:torrid/features/essay/widgets/overview/mood_distribution_chart.d
 import 'package:torrid/features/essay/widgets/overview/writing_trend_chart.dart';
 import 'package:torrid/features/essay/widgets/overview/writing_stats_card.dart';
 
-/// 年度/全部概览页面
+/// 单年或全时段（`summary.year == '-1'`）写作统计概览页，统计口径始终排除隐藏标签子树。
 class YearOverviewPage extends ConsumerWidget {
   final YearSummary summary;
 
-  /// 是否为全部年份概览（year == "-1"）
+  /// 是否为全部年份概览（`year == '-1'`）。
   bool get isAllYears => summary.year == '-1';
 
   const YearOverviewPage({super.key, required this.summary});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    // 获取该年份（或全部）的随笔列表
-    // 注意："-1" 表示全部年份，需要使用 filteredEssaysProvider
     final essaysAsync = isAllYears
         ? ref.watch(filteredEssaysProvider)
         : ref.watch(yearEssaysProvider(year: summary.year));
@@ -63,7 +62,6 @@ class YearOverviewPage extends ConsumerWidget {
     final idMap = ref.watch(idMapProvider);
     essays = visibleEssays(essays, labels);
 
-    // 计算统计数据
     final stats = _calculateStats(essays);
     final visibleSummary = YearSummary.fromEssays(summary.year, essays);
 
@@ -72,7 +70,6 @@ class YearOverviewPage extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // 写作统计卡片
           WritingStatsCard(
             isAllYears: isAllYears,
             summary: visibleSummary,
@@ -94,14 +91,12 @@ class YearOverviewPage extends ConsumerWidget {
           ),
           const SizedBox(height: 20),
 
-          // 标签分布
           _buildSectionTitle(context, '标签分布'),
           const SizedBox(height: 12),
           LabelDistributionChart(essays: essays, labels: labels, idMap: idMap),
 
           const SizedBox(height: 20),
 
-          // 心情分布（如果有心情数据）
           if (stats['moodCount'] > 0) ...[
             _buildSectionTitle(context, '心情记录'),
             const SizedBox(height: 12),
@@ -109,12 +104,10 @@ class YearOverviewPage extends ConsumerWidget {
             const SizedBox(height: 20),
           ],
 
-          // 写作习惯统计
           _buildSectionTitle(context, '写作习惯'),
           const SizedBox(height: 12),
           _buildWritingHabits(context, stats),
 
-          // 底部间距
           const SizedBox(height: 40),
         ],
       ),
@@ -219,7 +212,6 @@ class YearOverviewPage extends ConsumerWidget {
     );
   }
 
-  /// 计算各种统计数据
   Map<String, dynamic> _calculateStats(List<Essay> essays) {
     if (essays.isEmpty) {
       return {
@@ -232,7 +224,6 @@ class YearOverviewPage extends ConsumerWidget {
       };
     }
 
-    // 月份统计
     final monthCounts = <int, int>{};
     for (final essay in essays) {
       monthCounts[essay.month] = (monthCounts[essay.month] ?? 0) + 1;
@@ -241,7 +232,6 @@ class YearOverviewPage extends ConsumerWidget {
         .reduce((a, b) => a.value > b.value ? a : b)
         .key;
 
-    // 星期统计
     final weekdayCounts = <int, int>{};
     for (final essay in essays) {
       final weekday = essay.date.weekday;
@@ -251,7 +241,6 @@ class YearOverviewPage extends ConsumerWidget {
         .reduce((a, b) => a.value > b.value ? a : b)
         .key;
 
-    // 字数统计
     final maxWords = essays.fold(
       0,
       (max, e) => e.totalWordCount > max ? e.totalWordCount : max,
@@ -261,7 +250,6 @@ class YearOverviewPage extends ConsumerWidget {
       (min, e) => e.totalWordCount < min ? e.totalWordCount : min,
     );
 
-    // 心情统计
     final moodStats = <MoodType, int>{};
     int moodCount = 0;
     for (final essay in essays) {

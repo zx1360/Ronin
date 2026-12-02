@@ -1,3 +1,5 @@
+// 非破坏性图片旋转与裁切编辑页：将编辑意图写入 edit_params，待服务端批处理时落盘改写原图。
+
 import 'dart:math' as math;
 
 import 'package:cached_network_image/cached_network_image.dart';
@@ -9,8 +11,16 @@ import 'package:torrid/core/modals/snack_bar.dart';
 import 'package:torrid/features/gallery/models/image_edit.dart';
 import 'package:torrid/features/gallery/models/media_asset.dart';
 import 'package:torrid/features/gallery/providers/gallery_providers.dart';
+import 'package:torrid/features/gallery/widgets/main_widgets/image_dimension_loader.dart';
 import 'package:torrid/providers/api_client/api_client_provider.dart';
 
+/// 图片裁切与旋转页。
+///
+/// 坐标与交互不变量：
+/// - `_edit.crop` 始终使用**未旋转原图像素坐标**，手势层与原图同置于 `RotatedBox` 内并经 `_canvasKey`
+///   做 `globalToLocal` 映射，因此任意旋转角度下的边缘/角点拖动方向都与屏幕视觉一致；
+/// - 缩放查看模式（`_panMode`）下移除裁切热区以避免与 `InteractiveViewer` 手势冲突；
+/// - 触控热区尺寸除以当前缩放倍数 `zoom`，保证放大后的角点与边框维持恒定屏幕可点面积。
 class ImageEditorPage extends ConsumerStatefulWidget {
   final MediaAsset asset;
   const ImageEditorPage({super.key, required this.asset});
@@ -34,10 +44,9 @@ enum _DragTarget {
 class _ImageEditorPageState extends ConsumerState<ImageEditorPage> {
   final _canvasKey = GlobalKey();
   final _transform = TransformationController();
+  final _dimensionLoader = ImageDimensionLoader();
   late ImageEdit _edit;
   late ImageProvider _provider;
-  ImageStream? _stream;
-  ImageStreamListener? _listener;
   Size? _imageSize;
   Offset? _dragStart;
   Rect? _dragCrop;
@@ -58,44 +67,25 @@ class _ImageEditorPageState extends ConsumerState<ImageEditorPage> {
   }
 
   void _resolveImage() {
-    _removeListener();
-    _stream = _provider.resolve(ImageConfiguration.empty);
-    _listener = ImageStreamListener(
-      (info, _) {
-        final size = Size(
-          info.image.width.toDouble(),
-          info.image.height.toDouble(),
-        );
-        info.dispose();
-        _removeListener();
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) {
-            setState(() {
-              _imageSize = size;
-              _imageFailed = false;
-            });
-          }
+    _dimensionLoader.cancelAll();
+    _dimensionLoader.load(
+      _provider,
+      onSize: (size) {
+        if (!mounted) return;
+        setState(() {
+          _imageSize = size;
+          _imageFailed = false;
         });
       },
-      onError: (_, __) {
-        _removeListener();
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) setState(() => _imageFailed = true);
-        });
+      onError: () {
+        if (mounted) setState(() => _imageFailed = true);
       },
     );
-    _stream!.addListener(_listener!);
-  }
-
-  void _removeListener() {
-    if (_listener != null) _stream?.removeListener(_listener!);
-    _listener = null;
-    _stream = null;
   }
 
   @override
   void dispose() {
-    _removeListener();
+    _dimensionLoader.cancelAll();
     _transform.dispose();
     super.dispose();
   }

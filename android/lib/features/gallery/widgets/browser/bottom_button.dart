@@ -1,6 +1,7 @@
+// MediasBrowserPage 多选底部操作栏图标文字按钮。
+
 part of '../../pages/medias_browser_page.dart';
 
-/// 底部操作栏按钮
 class _BottomButton extends StatelessWidget {
   final IconData icon;
   final String label;

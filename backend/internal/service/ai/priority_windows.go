@@ -2,6 +2,8 @@
 
 package ai
 
+// Windows 平台将 AI 批处理子进程降至 BELOW_NORMAL 优先级，避免抢占桌面端前台交互。
+
 import "syscall"
 
 const (

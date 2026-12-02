@@ -1,3 +1,5 @@
+// 画廊浏览页交互测试：工具栏显隐与视频安全区边距、“更多”菜单收口、编辑/剪辑/详情跳转及空图库容错。
+
 import 'dart:ui' as ui;
 
 import 'package:cached_network_image/cached_network_image.dart';

@@ -1,4 +1,5 @@
-#requires -Version 7.0
+﻿#requires -Version 7.0
+# 跨端契约校验脚本：按 Scope 运行 backend、android、ops 三端契约样例测试。
 param([ValidateSet('all', 'backend', 'android', 'ops')][string]$Scope = 'all')
 
 $ErrorActionPreference = 'Stop'

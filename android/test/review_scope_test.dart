@@ -1,3 +1,5 @@
+// 回顾时间范围（ReviewScope）日期换算与请求载荷，以及回顾预设（ReviewPreset）校验与 JSON 往返测试。
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:torrid/features/chat/models/review_models.dart';
 

@@ -1,8 +1,11 @@
+// 首页与启动页背景组件：优先渲染用户自定义背景图，缺失或解码失败时回退默认品牌渐变背景。
+
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:torrid/app/theme/theme_book.dart';
 
+/// 未配置自定义背景或图片损坏时展示的默认品牌渐变背景。
 class DefaultBackground extends StatelessWidget {
   const DefaultBackground({super.key});
 
@@ -73,7 +76,7 @@ class DefaultBackground extends StatelessWidget {
   }
 }
 
-/// 支持文件图片加载，加载失败时显示默认背景
+/// 全屏渲染本地图片文件，解码失败时自动回退至 [DefaultBackground]。
 class CustomImageBackground extends StatelessWidget {
   final File imageFile;
 
@@ -91,6 +94,7 @@ class CustomImageBackground extends StatelessWidget {
   }
 }
 
+/// 背景容器入口：有文件时委托 [CustomImageBackground]，否则渲染 [DefaultBackground]。
 class BackgroundWidget extends StatelessWidget {
   final File? imageFile;
 

@@ -1,5 +1,7 @@
 package processor
 
+// 静态图片与动态 GIF 的保格式裁切和 90° 旋转实现。
+
 import (
 	"encoding/json"
 	"fmt"

@@ -1,3 +1,4 @@
+// Package server 托管 Monarch 的局域网 HTTPS 与回环 HTTP 双监听服务。
 package server
 
 import (

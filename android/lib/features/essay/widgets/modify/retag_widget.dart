@@ -1,3 +1,4 @@
+// 随笔快捷改标签底部弹窗：实时勾选或取消随笔关联标签并持久化到本机库。
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:torrid/core/modals/snack_bar.dart';
@@ -5,6 +6,7 @@ import 'package:torrid/features/essay/providers/essay_data_provider.dart';
 import 'package:torrid/features/essay/providers/status_provider.dart';
 import 'package:torrid/features/essay/widgets/label_selector.dart';
 
+/// 面向单篇 [essayId] 的即时打标弹窗内容，每次点击通过 `EssayStore.retag` 立即落盘。
 class RetagWidget extends ConsumerWidget {
   final String essayId;
   const RetagWidget({super.key, required this.essayId});
@@ -49,7 +51,6 @@ class RetagWidget extends ConsumerWidget {
           ),
           const SizedBox(height: 16),
 
-          // 使用 Flexible 让标签选择器在空间不足时可滚动
           Flexible(
             child: LabelSelector(
               labels: labels,

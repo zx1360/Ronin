@@ -1,8 +1,8 @@
+// Booklet 打卡总览页的任务简略卡片，展示任务缩略图、完成次数徽章及日历筛选选中态。
 import 'package:flutter/material.dart';
 import 'package:torrid/core/widgets/file_img_builder/file_img_builder.dart';
 
-/// 任务简洁展示组件
-/// 用于 Overview 页面展示任务的基本信息和完成次数
+/// 概览页单项任务卡片；[isSelected] 为 `true` 时高亮边框以标识当前日历正按该任务筛选。
 class TaskSimpleWidget extends StatelessWidget {
   const TaskSimpleWidget({
     super.key,
@@ -16,9 +16,7 @@ class TaskSimpleWidget extends StatelessWidget {
   final String title;
   final String description;
   final String imgUrl;
-  /// 任务完成次数，可选参数
   final int? completionCount;
-  /// 是否被选中（用于筛选日历）
   final bool isSelected;
 
   @override
@@ -52,12 +50,10 @@ class TaskSimpleWidget extends StatelessWidget {
             child: FileImageBuilder(relativeImagePath: imgUrl, size: 60),
           ),
           const SizedBox(width: 12),
-          // 任务标题和描述等信息
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // 标题行：任务标题 + 完成次数徽章
                 Row(
                   children: [
                     Expanded(
@@ -70,7 +66,6 @@ class TaskSimpleWidget extends StatelessWidget {
                         ),
                       ),
                     ),
-                    // 完成次数徽章
                     if (completionCount != null)
                       _buildCompletionBadge(completionCount!),
                   ],
@@ -94,7 +89,6 @@ class TaskSimpleWidget extends StatelessWidget {
     );
   }
 
-  /// 构建完成次数徽章
   Widget _buildCompletionBadge(int count) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),

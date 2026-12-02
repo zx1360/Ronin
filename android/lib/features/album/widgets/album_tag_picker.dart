@@ -1,3 +1,5 @@
+// 相册标签多选底部弹窗与批量增删标签流程，支持树形搜索、常用快捷标签与仅展示已绑定标签（移除模式）。
+
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,6 +11,7 @@ import 'package:torrid/features/gallery/models/tag_tree.dart';
 import 'package:torrid/features/gallery/providers/gallery_providers.dart';
 import 'package:torrid/features/album/providers/album_providers.dart';
 
+/// 查询所选媒体实际已绑定的标签子集（供批量移除模式过滤可选范围），优先复用本地标签树缓存。
 final _assignedTagsProvider = FutureProvider.autoDispose
     .family<List<Tag>, List<String>>((ref, ids) async {
       final api = ref.watch(galleryApiProvider);
@@ -22,6 +25,7 @@ final _assignedTagsProvider = FutureProvider.autoDispose
       return tags.where((tag) => assigned.contains(tag.id)).toList();
     });
 
+/// 引导用户选择标签并对 [selection] 批量添加或移除，提交成功后调用 [onApplied]。
 Future<void> editAlbumSelectionTags(
   BuildContext context,
   WidgetRef ref,
@@ -52,6 +56,7 @@ Future<void> editAlbumSelectionTags(
   }
 }
 
+/// 弹出树形标签多选面板；传入非空 [removeFrom] 时仅加载并展示这些媒体当前已绑定的标签。
 Future<Set<String>?> showAlbumTagPicker(
   BuildContext context, {
   String title = '选择标签',

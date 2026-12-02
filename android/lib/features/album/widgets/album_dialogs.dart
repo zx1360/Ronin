@@ -1,6 +1,9 @@
+// 相册通用弹窗：按年月跳转选择器与软删除二次确认对话框。
+
 import 'package:flutter/material.dart';
 import 'package:torrid/core/modals/confirm_modal.dart';
 
+/// 打开年月选择对话框，返回所选月份的首日 `DateTime(year, month)`。
 Future<DateTime?> showAlbumMonthPicker(
   BuildContext context,
   DateTime initial,
@@ -79,6 +82,7 @@ class _MonthPickerDialogState extends State<_MonthPickerDialog> {
   }
 }
 
+/// 确认将 [count] 项媒体标记为待删除；[onlySelected] 为 false 时提示会连带捆绑成员。
 Future<bool> confirmAlbumDeletion(
   BuildContext context,
   int count, {

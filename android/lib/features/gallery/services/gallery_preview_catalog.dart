@@ -1,3 +1,5 @@
+// 本地预览图/缩略图文件头尺寸索引，在后台 Isolate 解析宽高比以支撑网格瀑布流布局。
+
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -7,6 +9,7 @@ import 'package:path/path.dart' as p;
 import 'package:torrid/features/gallery/models/media_asset.dart';
 import 'package:torrid/features/gallery/services/gallery_storage_service.dart';
 
+/// 单个媒体的本地可用预览文件路径及 EXIF 修正后的宽高比。
 class GalleryPreview {
   final String? path;
   final double aspectRatio;
@@ -14,7 +17,7 @@ class GalleryPreview {
   const GalleryPreview({this.path, this.aspectRatio = 1});
 }
 
-/// 仅在总览页存活期间缓存文件头，尺寸计算不触发图片解码。
+/// 仅在总览页存活期间缓存文件头尺寸，计算宽高比不触发完整图片解码。
 class GalleryPreviewCatalog {
   final _cache = <(String?, String?), GalleryPreview>{};
 

@@ -1,3 +1,4 @@
+// 随笔仓库与本机 Drift 实时订阅流 Provider。
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:torrid/core/services/storage/app_database.dart';
 import 'package:torrid/features/essay/models/essay.dart';

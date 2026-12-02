@@ -1,3 +1,4 @@
+// Package main 是 Monarch 服务端入口：加载配置、初始化 SQLite 与各存储、启动 AI 引擎并托管 HTTP/HTTPS 服务。
 package main
 
 import (
@@ -9,6 +10,7 @@ import (
 	"syscall"
 
 	"monarch/internal/config"
+	"monarch/internal/handler/ai_handler"
 	"monarch/internal/handler/ops_handler"
 	"monarch/internal/service/ai"
 	"monarch/internal/service/comix"
@@ -50,6 +52,12 @@ func run(parent context.Context) error {
 		return err
 	}
 	ops_handler.SetStore(opsStore)
+
+	reviewStore := config.NewReviewPresetStore(filepath.Join(config.AppConf.DataDir, "review_presets.json"))
+	if err := reviewStore.Load(); err != nil {
+		return err
+	}
+	ai_handler.SetReviewPresetStore(reviewStore)
 
 	store.ApplyTo(&config.AiConf)
 

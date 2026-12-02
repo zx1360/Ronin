@@ -1,21 +1,27 @@
 <script setup>
+// 设置与连接页：维护 Monarch 持有的界面偏好，并展示同源连接信息、掩码 API 密钥、服务端路径与本机依赖状态。
+
 import { ref, computed, onMounted } from 'vue';
+import { useApi } from '../api.js';
 import { state, saveSettings, toast, bootstrap } from '../store.js';
+import { useAction } from '../composables.js';
+import { validateIntRanges } from '../utils.js';
 import Card from '../components/Card.vue';
 
 const LIMITS = [
-  ['auto_refresh_seconds', '仪表盘刷新间隔', 5, 3600],
+  ['auto_refresh_seconds', '工作台刷新间隔', 5, 3600],
   ['ai_refresh_seconds', 'AI 页轮询间隔', 2, 60],
-  ['log_line_limit', '日志页保留行数', 100, 5000],
+  ['log_line_limit', '任务日志保留行数', 100, 5000],
 ];
 
+const api = useApi();
+const { busy: saving, run: runSave } = useAction(api);
 const form = ref({
   auto_refresh_seconds: 10,
   ai_refresh_seconds: 3,
   log_line_limit: 800,
   confirm_destructive: true,
 });
-const saving = ref(false);
 const showKey = ref(false);
 const origin = window.location.origin;
 
@@ -23,23 +29,16 @@ const syncForm = () => Object.assign(form.value, state.settings);
 onMounted(syncForm);
 
 const save = async () => {
-  for (const [key, label, min, max] of LIMITS) {
-    const val = Number(form.value[key]);
-    if (!Number.isInteger(val) || val < min || val > max) {
-      toast(`${label}须为 ${min}-${max} 的整数`, 'error');
-      return;
-    }
+  const validationError = validateIntRanges(form.value, LIMITS);
+  if (validationError) {
+    toast(validationError, 'error');
+    return;
   }
-  saving.value = true;
-  try {
-    await saveSettings({ ...form.value });
+  await runSave(async () => {
+    await saveSettings({ ...form.value }, api);
     syncForm();
     toast('偏好已保存到服务端', 'success');
-  } catch (err) {
-    toast(`保存失败: ${err.message}`, 'error');
-  } finally {
-    saving.value = false;
-  }
+  }, '保存失败');
 };
 
 const refreshConnection = async () => {
@@ -63,7 +62,7 @@ const maskedKey = computed(() => {
       </template>
       <div class="grid cols-2">
         <label class="field">
-          仪表盘刷新间隔（秒，5-3600）
+          工作台刷新间隔（秒，5-3600）
           <input type="number" min="5" max="3600" v-model.number="form.auto_refresh_seconds" />
         </label>
         <label class="field">
@@ -71,7 +70,7 @@ const maskedKey = computed(() => {
           <input type="number" min="2" max="60" v-model.number="form.ai_refresh_seconds" />
         </label>
         <label class="field">
-          日志页保留行数（100-5000）
+          任务日志保留行数（100-5000）
           <input type="number" min="100" max="5000" v-model.number="form.log_line_limit" />
         </label>
         <label class="field">

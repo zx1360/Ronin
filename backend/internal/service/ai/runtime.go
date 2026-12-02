@@ -1,5 +1,8 @@
 package ai
 
+// 运行时配置与能力契约：界面更新 DATA_DIR/ai_config.json 后立即热刷新快照生效，
+// 并向消费端统一下发各能力的输入档位、执行者指纹与可用模型候选。
+
 import (
 	"context"
 	"fmt"
@@ -12,11 +15,6 @@ import (
 	"monarch/internal/config"
 	"monarch/internal/model"
 )
-
-// 运行时配置与能力契约
-//
-// 引擎持有的配置是可变的：界面改完 DATA_DIR/ai_config.json 后立即生效，
-// 不必重启进程。所有读取都走快照，避免并发读写。
 
 // runtimeStore 包一层互斥，保证配置副本的读写一致。
 type runtimeStore struct {
@@ -50,7 +48,7 @@ func (r *runtimeStore) StorePath() string {
 	return r.store.Path()
 }
 
-// Update 应用运行时配置（写文件 + 刷新引擎使用的副本 + 唤醒 worker）。
+// UpdateRuntime 应用运行时配置（写文件 + 刷新引擎使用的副本 + 唤醒 worker）。
 func (e *Engine) UpdateRuntime(update config.RuntimeConfig) error {
 	if err := e.rt.store.Update(update); err != nil {
 		return err
@@ -140,7 +138,8 @@ type capabilityStatic struct {
 	executor    string
 }
 
-// capabilityStatics 顺序即处理优先级（廉价能力优先），与 model.AllCapabilities 一致。
+// capabilityStatics 定义各能力的展示信息与输入档位；声明顺序面向前端展示（CapVLM 在 CapCleanup 之前），
+// 与 worker 调度优先级 model.AllCapabilities（CapCleanup 在 CapVLM 之前）不同。
 var capabilityStatics = []capabilityStatic{
 	{
 		capability:  model.CapPHash,
@@ -340,6 +339,7 @@ func (e *Engine) NormalizeModel(requested string) (string, error) {
 		return "", fmt.Errorf("尚未选定模型：本机没有可用的 Ollama 模型")
 	}
 	installed := e.installedModelInfo()
+	// 与 matchModelName 口径一致：键已统一小写，先精确匹配再兼容省略 ":latest" 标签。
 	info, ok := installed[strings.ToLower(selected)]
 	if !ok {
 		info, ok = installed[strings.ToLower(selected)+":latest"]

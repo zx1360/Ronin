@@ -1,5 +1,7 @@
 package ai
 
+// Ollama 离线检测、模型能力元数据解析、keep_alive 三态映射与思考链判断测试。
+
 import (
 	"net/http"
 	"net/http/httptest"

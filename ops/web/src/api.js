@@ -1,6 +1,6 @@
-import { onScopeDispose } from 'vue';
+// Monarch 同源 HTTP 请求与静态资源鉴权封装；bootstrap 下发的 API 密钥仅驻留内存。
 
-// bootstrap 的 API 密钥仅保存在页面内存。
+import { onScopeDispose } from 'vue';
 
 let apiKey = '';
 
@@ -96,8 +96,10 @@ function createApi(signal) {
   };
 }
 
+/** 模块级无生命周期取消信号的默认客户端（供全局 bootstrap 使用）；页面组件请改用 useApi()。 */
 export const api = createApi();
 
+/** 返回绑定当前组件/Effect 作用域的客户端，卸载时自动中止所有在途请求。 */
 export function useApi() {
   const controller = new AbortController();
   onScopeDispose(() => controller.abort());

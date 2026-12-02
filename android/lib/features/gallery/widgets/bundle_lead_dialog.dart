@@ -1,3 +1,5 @@
+// 捆绑分组主文件选择对话框（Gallery 网格批量捆绑与 Album 在线批量捆绑共用）。
+
 import 'package:flutter/material.dart';
 import 'package:torrid/core/utils/util.dart';
 import 'package:torrid/features/gallery/models/media_asset.dart';

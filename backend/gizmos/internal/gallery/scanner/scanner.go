@@ -1,4 +1,4 @@
-// Package scanner 负责文件扫描、哈希计算和元信息提取
+// Package scanner 负责扫描原始媒体目录、计算内容哈希并提取拍摄时间等元信息。
 package scanner
 
 import (
@@ -16,14 +16,17 @@ import (
 	"monarch/internal/galleryfs"
 )
 
+// Scanner 递归遍历指定根目录并提取受支持媒体文件的基础元信息。
 type Scanner struct {
 	rootDir string
 }
 
+// NewScanner 创建指向 rootDir 的媒体目录扫描器。
 func NewScanner(rootDir string) *Scanner {
 	return &Scanner{rootDir: rootDir}
 }
 
+// ScanDir 异步递归遍历根目录，流式输出受支持扩展名的文件路径与遍历错误，随 ctx 取消及时退出。
 func (s *Scanner) ScanDir(ctx context.Context) (<-chan string, <-chan error) {
 	pathChan := make(chan string, 100)
 	errChan := make(chan error, 10)
@@ -47,7 +50,7 @@ func (s *Scanner) ScanDir(ctx context.Context) (<-chan string, <-chan error) {
 			if d.IsDir() {
 				return nil
 			}
-			if model.IsSupportedFile(filepath.Ext(path)) {
+			if galleryfs.IsSupportedExt(filepath.Ext(path)) {
 				select {
 				case pathChan <- path:
 				case <-ctx.Done():
@@ -68,6 +71,7 @@ func (s *Scanner) ScanDir(ctx context.Context) (<-chan string, <-chan error) {
 	return pathChan, errChan
 }
 
+// ExtractFileInfo 读取单个文件的大小、SHA-256 哈希、MIME 类型与拍摄时间。
 func (s *Scanner) ExtractFileInfo(filePath string) (*model.FileInfo, error) {
 	stat, err := os.Stat(filePath)
 	if err != nil {
@@ -85,10 +89,10 @@ func (s *Scanner) ExtractFileInfo(filePath string) (*model.FileInfo, error) {
 		Extension:  ext,
 		SizeBytes:  stat.Size(),
 		Hash:       hash,
-		MimeType:   model.GetMimeType(ext),
+		MimeType:   galleryfs.MimeTypeForExt(ext),
 		CapturedAt: s.extractCapturedAt(filePath, stat),
-		IsVideo:    model.IsVideo(ext),
-		IsAnimated: model.IsAnimatedImage(ext),
+		IsVideo:    galleryfs.IsVideoExt(ext),
+		IsAnimated: galleryfs.IsAnimatedExt(ext),
 	}, nil
 }
 

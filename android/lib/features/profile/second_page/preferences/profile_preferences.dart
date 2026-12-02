@@ -1,9 +1,12 @@
+// 偏好设置入口页：聚合背景图片与座右铭等个性化外观配置导航项。
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:torrid/app/theme/theme_book.dart';
 import 'package:torrid/core/constants/spacing.dart';
 
+/// 个人模块“偏好设置”二级页面。
 class ProfilePreferences extends StatelessWidget {
   const ProfilePreferences({super.key});
 
@@ -12,7 +15,6 @@ class ProfilePreferences extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.all(AppSpacing.md),
       children: [
-        // 外观设置
         _buildSection(
           title: '外观设置',
           children: [
@@ -36,7 +38,6 @@ class ProfilePreferences extends StatelessWidget {
     );
   }
 
-  /// 构建设置分区
   Widget _buildSection({
     required String title,
     required List<Widget> children,
@@ -69,7 +70,6 @@ class ProfilePreferences extends StatelessWidget {
     );
   }
 
-  /// 构建设置项
   Widget _buildSettingTile({
     required BuildContext context,
     required IconData icon,

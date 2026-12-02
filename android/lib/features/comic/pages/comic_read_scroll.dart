@@ -1,3 +1,5 @@
+// 下拉式漫画阅读页：支持整页列表缩放/防露黑边约束，以及在 Isolate 中拼接导出当前可见页或自定义起止区间。
+
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
@@ -24,6 +26,7 @@ import 'package:torrid/features/comic/common/controls_auto_hide_mixin.dart';
 import 'package:torrid/features/comic/common/reader_utils.dart';
 import 'package:torrid/providers/api_client/api_client_provider.dart';
 
+/// 下拉阅读模式页面：纵向滚动由 `ListView` 负责，多指缩放与水平平移由外层 `InteractiveViewer` 协调。
 class ComicScrollPage extends ConsumerStatefulWidget {
   final ComicInfo comicInfo;
   final List<ChapterInfo> chapters;
@@ -50,7 +53,6 @@ class _ComicScrollPageState extends ConsumerState<ComicScrollPage>
   late List<Map<String, dynamic>> images = currentChapter.images;
   late int imageCount = effectiveImageCount(currentChapter);
 
-  // 状态量
   int _currentImageIndex = 0;
   bool _isMerging = false;
   bool _isCustomRangeSelecting = false;
@@ -60,11 +62,10 @@ class _ComicScrollPageState extends ConsumerState<ComicScrollPage>
   int _activePointerCount = 0;
   bool _isApplyingTransformClamp = false;
 
-  // 实现交互界面
   final ScrollController _scrollController = ScrollController();
   final TransformationController _zoomController = TransformationController();
 
-  /// 用于存储每一张图片在列表中的累计高度，方便快速计算滚动位置
+  // 每张图片在列表中的顶部累计偏移（末尾附加总高度），用于滚动定位与视口裁剪换算。
   final List<double> _imageOffsets = [];
   List<Map<String, dynamic>>? _offsetsImages;
   double? _offsetsMaxWidth;
@@ -372,7 +373,7 @@ class _ComicScrollPageState extends ConsumerState<ComicScrollPage>
     return compute(_mergeImagesInIsolate, inputs);
   }
 
-  // 图片保存(连带上下的完整保存)
+  // 将与当前视口重叠的所有整页图片按顺序纵向拼接为单张 PNG 保存。
   Future<void> _saveWholeVisibleImages() async {
     if (images.isEmpty || _imageOffsets.length < 2) return;
 
@@ -525,7 +526,6 @@ class _ComicScrollPageState extends ConsumerState<ComicScrollPage>
     await _saveCustomSelectedRange();
   }
 
-  /// 滚动监听事件处理
   void _onScroll() {
     final currentOffset = _scrollController.offset;
     final newIndex = _calculateImageIndexAtOffset(currentOffset);
@@ -537,7 +537,6 @@ class _ComicScrollPageState extends ConsumerState<ComicScrollPage>
     }
   }
 
-  /// 根据滚动偏移量计算当前显示的图片索引
   int _calculateImageIndexAtOffset(double offset) {
     if (images.isEmpty || offset <= 0) return 0;
 
@@ -549,7 +548,6 @@ class _ComicScrollPageState extends ConsumerState<ComicScrollPage>
     return images.length - 1;
   }
 
-  /// 根据图片索引获取其在列表中的滚动偏移量
   double _getImageOffsetByIndex(int index) {
     if (index < 0 || index >= images.length || _imageOffsets.length <= index) {
       return 0.0;
@@ -560,7 +558,6 @@ class _ComicScrollPageState extends ConsumerState<ComicScrollPage>
     return targetOffset.clamp(0.0, maxOffset).toDouble();
   }
 
-  /// Slider 拖动事件处理
   void _onSlideFunc(double value) {
     if (images.isEmpty) return;
 
@@ -572,7 +569,6 @@ class _ComicScrollPageState extends ConsumerState<ComicScrollPage>
       setState(() {
         _currentImageIndex = newIndex;
       });
-      // 跳转到目标图片的位置
       _scrollController.jumpTo(_getImageOffsetByIndex(newIndex));
     }
   }
@@ -610,7 +606,6 @@ class _ComicScrollPageState extends ConsumerState<ComicScrollPage>
       imagesAsync = AsyncValue.data(images);
     }
 
-    // 计算当前 Slider 的值
     double slideVal = sliderValue(_currentImageIndex, imageCount);
 
     return Scaffold(
@@ -619,20 +614,17 @@ class _ComicScrollPageState extends ConsumerState<ComicScrollPage>
         onTap: handleTapToggle,
         child: Stack(
           children: [
-            // 漫画阅读区域（下拉式 + 整体缩放）
             AsyncValueWidget(
               asyncValue: imagesAsync,
               dataBuilder: (data) {
                 images = data;
-                // 计算图片高度和偏移量
                 _calculateImageOffsets();
                 return _buildScrollGallery(context);
               },
             ),
 
-            // 顶部控制栏
             if (showControls)
-              TopControllBar(
+              TopControlBar(
                 comicName: widget.comicInfo.comicName,
                 chapterName: currentChapter.dirName,
                 currentNum: _currentImageIndex,
@@ -655,9 +647,8 @@ class _ComicScrollPageState extends ConsumerState<ComicScrollPage>
                 isMerging: _isMerging,
               ),
 
-            // 底部控制栏
             if (showControls)
-              BottomControllBar(
+              BottomControlBar(
                 prevFunc: _prevChapter,
                 nextFunc: _nextChapter,
                 slideVal: slideVal,
@@ -671,7 +662,6 @@ class _ComicScrollPageState extends ConsumerState<ComicScrollPage>
     );
   }
 
-  // 漫画内容部分构建
   Widget _buildScrollGallery(BuildContext context) {
     final maxWidth = MediaQuery.of(context).size.width;
     final headers = ref.read(apiClientManagerProvider).headers;

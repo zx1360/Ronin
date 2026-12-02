@@ -1,3 +1,5 @@
+// 画廊离线写缓冲与写锁协调器，串行化本地写队列、后台退避回传与在线写入强一致门禁。
+
 import 'dart:async';
 
 import 'package:torrid/core/services/network/api_client.dart';
@@ -6,7 +8,13 @@ import 'package:torrid/features/gallery/services/gallery_api_service.dart';
 import 'package:torrid/features/gallery/services/gallery_database_service.dart';
 import 'package:torrid/features/gallery/services/gallery_write_verification.dart';
 
-/// 本地事务提交后顺序回传；确认过的记录保留到批次校验和清理完成。
+/// 画廊本地写队列与服务端顺序回传协调器。
+///
+/// 并发与一致性约束：
+/// - [_localWrites] 串行链保证本地事务按入队顺序提交，且单次错误不中断后续入队；
+/// - [_sending] 单飞锁 + [_timer] 指数退避（250ms/500ms/1000ms）后台顺序回传，每次发送前
+///   校验客户端实例未切换，防止切服后跨主机误写；
+/// - 已确认操作留在 `gallery_operations` 中，直到 [confirmAndLock] 校验通过并完成批次清理。
 class GalleryWriteBuffer {
   GalleryWriteBuffer({required this.db, required this.currentClient});
 
@@ -25,8 +33,10 @@ class GalleryWriteBuffer {
   Future<void> queuePatch(List<String> ids, MediaPatchIntent patch) =>
       queue('patch', patch.toBody(ids));
 
+  /// 将操作快照排入本地串行事务链，落库后触发后台回传。
   Future<void> queue(String kind, Map<String, dynamic> body) {
     if (_locked || _disposed) return Future.error(StateError('正在回传，请稍后操作'));
+    // 浅拷贝列表字段，防止调用方在异步落库前修改传入集合。
     final snapshot = {
       for (final entry in body.entries)
         entry.key: entry.value is List
@@ -41,6 +51,7 @@ class GalleryWriteBuffer {
     return next;
   }
 
+  /// 重置退避计数并尽快调度一次后台回传。
   void retry() {
     _attempt = 0;
     _scheduleRetry();
@@ -104,6 +115,7 @@ class GalleryWriteBuffer {
     return GalleryApiService(client, libraryId: id);
   }
 
+  /// 冻结本地新写入并等待在途本地事务与后台发送全部结束；调用方须成对调用 [unlock]。
   Future<void> lock() async {
     if (_locked) throw StateError('已有回传操作正在执行');
     _locked = true;
@@ -112,7 +124,10 @@ class GalleryWriteBuffer {
     await _sending;
   }
 
-  /// 确认期间冻结编辑，防止校验后的新操作被清理。
+  /// 加锁、排空所有待回传操作并执行服务端一致性校验，失败时自动解锁。
+  ///
+  /// 用于批次下载、标记已处理与在线相册写入前的强一致门禁；[requireConnection] 为 false
+  /// 且本地无任何未清理操作时允许离线通过（如纯本地清空缓存）。
   Future<GalleryApiService> confirmAndLock({
     bool requireConnection = true,
   }) async {
@@ -135,11 +150,13 @@ class GalleryWriteBuffer {
     }
   }
 
+  /// 释放写锁并恢复后台回传调度。
   void unlock() {
     _locked = false;
     retry();
   }
 
+  /// 在写锁与一致性校验保护下执行在线写入；存在未完成 `processed` 记录时拒绝写入。
   Future<T> writeOnline<T>(Future<T> Function(GalleryApiService) action) async {
     final api = await confirmAndLock();
     try {
@@ -158,6 +175,7 @@ class GalleryWriteBuffer {
   }
 }
 
+/// 在线相册写操作的瞬态网络重试包装（最多重试 2 次，退避 400ms / 800ms）。
 Future<T> retryServerWrite<T>(Future<T> Function() action) =>
     ApiClient.retryTransient(
       action,

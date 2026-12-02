@@ -1,3 +1,5 @@
+// 带本地缓存占位、长图纵向拖动、旋转布局与非破坏性裁切预览的网络图片展示组件。
+
 import 'dart:io';
 
 import 'package:cached_network_image/cached_network_image.dart';
@@ -5,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:torrid/features/gallery/models/image_edit.dart';
 import 'package:torrid/features/gallery/models/media_asset.dart';
 import 'package:torrid/features/gallery/services/gallery_storage_service.dart';
+import 'package:torrid/features/gallery/widgets/main_widgets/image_dimension_loader.dart';
 
 /// 计算图片在容器内的绘制矩形
 ///
@@ -77,7 +80,7 @@ class _NetworkImageWidgetState extends State<NetworkImageWidget> {
   Size? _placeholderSize;
 
   ImageProvider? _imageProvider;
-  final _sizeListeners = <VoidCallback>{};
+  final _dimensionLoader = ImageDimensionLoader();
 
   final TransformationController _transformController =
       TransformationController();
@@ -85,7 +88,7 @@ class _NetworkImageWidgetState extends State<NetworkImageWidget> {
   static const double _minScale = 1.0;
   static const double _maxScale = 4.0;
 
-  /// 当前用于布局的图片尺寸
+  /// 当前用于布局的图片尺寸（原图未就绪时优先用本地占位图尺寸避免跳变）。
   Size? get _layoutImageSize => _imageSize ?? _placeholderSize;
 
   @override
@@ -97,7 +100,7 @@ class _NetworkImageWidgetState extends State<NetworkImageWidget> {
 
   @override
   void dispose() {
-    _stopMeasuring();
+    _dimensionLoader.cancelAll();
     _transformController.dispose();
     super.dispose();
   }
@@ -108,7 +111,7 @@ class _NetworkImageWidgetState extends State<NetworkImageWidget> {
     if (oldWidget.asset.id != widget.asset.id ||
         oldWidget.imageUrl != widget.imageUrl ||
         oldWidget.maxDecodeEdge != widget.maxDecodeEdge) {
-      _stopMeasuring();
+      _dimensionLoader.cancelAll();
       _imageSize = null;
       _placeholderSize = null;
       _placeholderFile = null;
@@ -151,39 +154,16 @@ class _NetworkImageWidgetState extends State<NetworkImageWidget> {
     });
   }
 
-  /// 一次性读取 [provider] 的像素尺寸 (读取后立即移除监听)
   void _resolveImageSize(ImageProvider provider, void Function(Size) apply) {
     final url = widget.imageUrl;
-    final stream = provider.resolve(ImageConfiguration.empty);
-    late final ImageStreamListener listener;
-    void stop() {
-      stream.removeListener(listener);
-      _sizeListeners.remove(stop);
-    }
-
-    listener = ImageStreamListener((info, _) {
-      stop();
-      final size = Size(
-        info.image.width.toDouble(),
-        info.image.height.toDouble(),
-      );
-      info.dispose();
-      if (size.width <= 0 || size.height <= 0 || !mounted) return;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && widget.imageUrl == url) {
-          setState(() => apply(size));
-          _reportAspectRatio();
-        }
-      });
-    }, onError: (_, _) => stop());
-    _sizeListeners.add(stop);
-    stream.addListener(listener);
-  }
-
-  void _stopMeasuring() {
-    for (final stop in _sizeListeners.toList()) {
-      stop();
-    }
+    _dimensionLoader.load(
+      provider,
+      onSize: (size) {
+        if (!mounted || widget.imageUrl != url) return;
+        setState(() => apply(size));
+        _reportAspectRatio();
+      },
+    );
   }
 
   Future<void> _loadPlaceholder() async {

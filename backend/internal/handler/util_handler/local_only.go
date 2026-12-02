@@ -1,5 +1,7 @@
 package util_handler
 
+// 提供本机回环与同源校验中间件，以及请求实际监听端口识别工具。
+
 import (
 	"net"
 	"net/http"
@@ -18,8 +20,7 @@ import (
 func LocalOnly() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if !isLoopbackAddr(c.Request.RemoteAddr) {
-			c.JSON(http.StatusForbidden, gin.H{"error": "该接口仅限本机访问"})
-			c.Abort()
+			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "该接口仅限本机访问"})
 			return
 		}
 		host := c.Request.Host

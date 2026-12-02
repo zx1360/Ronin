@@ -2,6 +2,8 @@
 
 package main
 
+// 非 Windows 平台基于 flock 的非阻塞文件独占锁实现。
+
 import (
 	"os"
 

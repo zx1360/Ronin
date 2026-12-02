@@ -1,7 +1,6 @@
-"""站点适配器注册表。"""
-from __future__ import annotations
+"""站点适配器注册表：维护站点代码映射及默认尝试顺序。"""
 
-from typing import Optional
+from __future__ import annotations
 
 from .base import BaseAdapter
 from .manhuayu import ManhuayuAdapter
@@ -20,7 +19,7 @@ _ADAPTER_CLASSES = [
 ADAPTERS: dict[str, BaseAdapter] = {cls.code: cls() for cls in _ADAPTER_CLASSES}
 
 
-def get_adapter(code: str) -> Optional[BaseAdapter]:
+def get_adapter(code: str) -> BaseAdapter | None:
     """按站点代码取适配器实例。"""
     return ADAPTERS.get(code)
 

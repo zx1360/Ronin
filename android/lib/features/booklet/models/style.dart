@@ -1,3 +1,4 @@
+// Booklet 打卡样式（计划模板）模型，含任务列表与派生统计字段。
 import 'package:json_annotation/json_annotation.dart';
 import 'package:torrid/core/utils/serialization.dart';
 import 'package:torrid/features/booklet/models/task.dart';
@@ -5,6 +6,7 @@ import 'package:torrid/core/utils/util.dart';
 
 part 'style.g.dart';
 
+/// 打卡样式定义；统计字段（`validCheckIn` 等）由本机记录实时派生，仅在快照导出时写入 JSON。
 @JsonSerializable(fieldRename: FieldRename.snake)
 class Style {
 
@@ -58,6 +60,7 @@ class Style {
     );
   }
 
+  /// 创建启用日期为 [date]、所有统计归零的新打卡样式。
   factory Style.newOne(DateTime date, List<Task> tasks) {
     return Style(
       id: generateId(),

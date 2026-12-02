@@ -1,3 +1,5 @@
+// 后端自签证书信任初始化：加载内置 res/raw/server.crt，配置全局 HttpOverrides 与 Dio 证书钉扎。
+
 import 'dart:convert';
 import 'dart:io';
 
@@ -6,13 +8,17 @@ import 'package:dio/io.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
-/// Dart 网络请求与 Android 播放器共用内置后端证书。
+/// Dart 侧网络请求与 Android 原生播放器共用内置 `res/raw/server.crt` 证书。
+///
+/// 除将证书写入 `SecurityContext` 外，还通过 DER 字节精确比对覆盖 `badCertificateCallback`，
+/// 以便局域网按 IP 地址直连自签 HTTPS 服务时仍只信任内置后端证书。
 class CertTrust {
   CertTrust._();
 
   static SecurityContext? _securityContext;
   static List<int>? _trustedCertificate;
 
+  /// 幂等初始化受信任证书上下文并注册全局 [HttpOverrides]（覆盖 `Image.network` 等标准 HTTP 客户端）。
   static Future<void> init() async {
     if (_securityContext != null) return;
     final certBytes = await rootBundle.load(
@@ -35,6 +41,7 @@ class CertTrust {
     HttpOverrides.global = _TrustedCertHttpOverrides(context);
   }
 
+  /// 创建挂载内置证书上下文与 DER 校验回调的 [Dio] 实例。
   static Dio createDio() {
     return Dio()
       ..httpClientAdapter = IOHttpClientAdapter(

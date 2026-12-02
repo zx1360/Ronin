@@ -1,10 +1,15 @@
 package gallery_repo
 
+// 媒体标签关联写入、媒体属性批量变更（分组、软删除、备注、编辑参数）与幂等已处理登记。
+
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/google/uuid"
@@ -37,6 +42,7 @@ type rowQuerier interface {
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }
 
+// ReplaceMediaTags 在单事务内校验存在性并全量替换指定媒体的标签关联，返回去重后的标签 ID 列表。
 func ReplaceMediaTags(mediaID uuid.UUID, tagIDs []uuid.UUID) ([]uuid.UUID, error) {
 	unique := uniqueUUIDs(tagIDs)
 	ctx, cancel := db.GetDefaultCtx()
@@ -65,6 +71,7 @@ func ReplaceMediaTags(mediaID uuid.UUID, tagIDs []uuid.UUID) ([]uuid.UUID, error
 	return unique, nil
 }
 
+// AddRemoveMediaTags 在单事务内为多条媒体批量增删标签关联，返回实际删增的关联行数之和。
 func AddRemoveMediaTags(mediaIDs, addTagIDs, removeTagIDs []uuid.UUID) (int64, error) {
 	mediaIDs = uniqueUUIDs(mediaIDs)
 	addTagIDs = uniqueUUIDs(addTagIDs)
@@ -163,6 +170,7 @@ func ensureAllExist(ctx context.Context, q rowQuerier, table string, ids []uuid.
 	return nil
 }
 
+// MediaPatch 描述一次批量更新媒体属性的补丁；仅非 nil 字段或显式 Clear/Mark 开关生效。
 type MediaPatch struct {
 	RequestID       *uuid.UUID
 	MediaIDs        []uuid.UUID
@@ -337,4 +345,34 @@ func PatchMediaAssets(patch MediaPatch) ([]model.MediaAsset, error) {
 		return err
 	})
 	return assets, err
+}
+
+// ErrProcessedRequestMismatch 同一 request_id 被复用到不同的媒体批次时返回。
+var ErrProcessedRequestMismatch = errors.New("标记已处理的请求编号已用于另一批媒体")
+
+// registerProcessed 按 (request_id, 排序后媒体 ID 哈希) 做幂等登记；首次登记返回 true，同批次重放返回 false。
+func registerProcessed(ctx context.Context, tx *sql.Tx, requestID uuid.UUID, ids []uuid.UUID) (bool, error) {
+	keys := make([]string, len(ids))
+	for i, id := range ids {
+		keys[i] = id.String()
+	}
+	sort.Strings(keys)
+	sum := sha256.Sum256([]byte(strings.Join(keys, ",")))
+	result, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO gallery_processed_requests
+		(request_id, media_ids_hash) VALUES (?, ?)`, requestID, sum[:])
+	if err != nil {
+		return false, err
+	}
+	count, err := result.RowsAffected()
+	if err != nil || count > 0 {
+		return count > 0, err
+	}
+	var previous []byte
+	if err := tx.QueryRowContext(ctx, `SELECT media_ids_hash FROM gallery_processed_requests WHERE request_id = ?`, requestID).Scan(&previous); err != nil {
+		return false, err
+	}
+	if !bytes.Equal(previous, sum[:]) {
+		return false, ErrProcessedRequestMismatch
+	}
+	return false, nil
 }

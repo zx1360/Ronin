@@ -1,3 +1,5 @@
+// 在线相册主页面：聚合照片浏览、AI 检索、人物分组与推荐删除四个标签页及多选批量操作。
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:torrid/app/theme/theme_book.dart';
@@ -22,6 +24,7 @@ import 'package:torrid/features/album/pages/album_cleanup_tab.dart';
 import 'package:torrid/features/album/providers/album_search_provider.dart';
 import 'package:torrid/providers/api_client/api_client_provider.dart';
 
+/// 在线相册入口页；仅在「照片」标签页开放左侧标签抽屉与底部多选操作栏。
 class AlbumPage extends ConsumerStatefulWidget {
   const AlbumPage({super.key});
 
@@ -181,8 +184,6 @@ class _AlbumPageState extends ConsumerState<AlbumPage>
             ),
     );
   }
-
-  // 筛选栏
 
   Widget _buildFilterBar(Map<String, Tag> byId, int? total, bool busy) {
     final filter = ref.watch(albumFilterProvider);
@@ -468,8 +469,6 @@ class _AlbumPageState extends ConsumerState<AlbumPage>
     );
   }
 
-  // 基础交互
-
   Future<void> _jumpToMonth() async {
     final current = ref.read(albumFilterProvider).jumpMonth;
     final newest = ref.read(albumMediaProvider).value?.assets.firstOrNull;
@@ -570,8 +569,6 @@ class _AlbumPageState extends ConsumerState<AlbumPage>
         if (byId[id] != null) byId[id]!,
     ];
   }
-
-  // 批量操作
 
   Future<void> _setDeleted(List<MediaAsset> selected, bool deleted) =>
       deleteAlbumSelection(

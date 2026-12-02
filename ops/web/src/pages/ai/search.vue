@@ -1,5 +1,6 @@
 <script setup>
-// tag_ids 是人工标签，vlm_tags 是只读的 AI 标签。
+// AI 媒体检索页：支持多模式文本检索、本地传图以图搜图、相似查找与右侧 AI 元数据详情。
+// 筛选契约：tag_ids 为人工标签，vlm_tags 为只读 AI 标签，两者独立隔离。
 
 import { ref, computed } from 'vue';
 import { useApi } from '../../api.js';
@@ -9,7 +10,7 @@ import Card from '../../components/Card.vue';
 import Placeholder from '../../components/Placeholder.vue';
 import MediaTile from '../../components/MediaTile.vue';
 import { formatBytes, formatTime } from '../../utils.js';
-import { baseName, num, revealMedia, thumbUrl } from './shared.js';
+import { mediaDisplayName, num, revealMedia, thumbUrl } from './shared.js';
 
 const MODES = [
   { value: 'auto', label: '智能（语义 + 关键词加权）' },
@@ -153,6 +154,7 @@ const requestResults = async (action, source, offset = 0, append = false) => {
   loadingMore.value = append;
   error.value = '';
   try {
+    // 翻页追加时锁定首页解析出的 resultMode，防止后端 auto 模式漂移导致结果重复或漏项。
     const data = await action(offset, controller.signal, append ? resultMode.value : '');
     if (controller.signal.aborted) return false;
     if (append && data?.mode !== resultMode.value) {
@@ -178,6 +180,7 @@ const requestResults = async (action, source, offset = 0, append = false) => {
   }
 };
 
+// auto 模式由首页响应确定实际模式，后续翻页显式改写为 fixedMode 保持分页排序一致。
 const pageQuery = (base, offset, fixedMode) => {
   const params = new URLSearchParams(base);
   params.set('offset', offset);
@@ -209,7 +212,7 @@ const runImageSearch = () => {
 
 const similarTo = async (id) => {
   if (await requestResults(
-    (_, signal) => api.get(`/API/ai/similar/${id}?limit=${SIMILAR_LIMIT}`, { signal, timeoutMs: 600000 }),
+    (_, signal) => api.get(`/API/ai/similar/${encodeURIComponent(id)}?limit=${SIMILAR_LIMIT}`, { signal, timeoutMs: 600000 }),
     'similar',
   )) toast('已按所选图片查找相似媒体', 'success');
 };
@@ -280,7 +283,7 @@ const hitCards = computed(() => hits.value.map((hit) => {
   return {
     id: hit.id || '',
     filePath: hit.file_path || '',
-    name: baseName(hit.file_path) || String(hit.id || '').slice(0, 8),
+    name: mediaDisplayName(hit),
     thumb: thumbUrl(hit.id),
     scoreText: score > 0 ? `相关度 ${score.toFixed(3)}` : '',
     sourceText: sources.map((item) => SOURCE_TEXT[item] || item).join('/'),
@@ -299,7 +302,7 @@ const selectHit = async (card) => {
   detail.value = null;
   detailError.value = '';
   try {
-    const data = await api.get('/API/ai/media/' + card.id, { signal: controller.signal });
+    const data = await api.get(`/API/ai/media/${encodeURIComponent(card.id)}`, { signal: controller.signal });
     if (controller.signal.aborted) return;
     const source = data || {};
     detail.value = {
@@ -442,7 +445,7 @@ const selectHit = async (card) => {
         <div class="col">
           <img :src="selectedHit.thumb" alt="" style="width: 100%; border-radius: 6px" />
           <div class="row">
-            <button class="ghost sm" @click="revealMedia(selectedHit.filePath)">打开所在目录</button>
+            <button class="ghost sm" @click="revealMedia(selectedHit.filePath, api)">打开所在目录</button>
           </div>
         </div>
         <div class="col">

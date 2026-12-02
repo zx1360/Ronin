@@ -1,3 +1,5 @@
+// 座右铭设置页：管理侧边栏随机展示的座右铭列表，支持新增、编辑与删除（至少保留一条）。
+
 import 'package:torrid/core/modals/confirm_modal.dart';
 import 'package:torrid/core/modals/snack_bar.dart';
 import 'package:torrid/core/modals/text_input_dialog.dart';
@@ -8,6 +10,7 @@ import 'package:torrid/app/theme/theme_book.dart';
 import 'package:torrid/core/constants/spacing.dart';
 import 'package:torrid/providers/personalization/personalization_providers.dart';
 
+/// 侧边栏座右铭列表管理页面，所有变更经 `appSettingsProvider` 持久化。
 class MottoSettingPage extends ConsumerStatefulWidget {
   const MottoSettingPage({super.key});
 

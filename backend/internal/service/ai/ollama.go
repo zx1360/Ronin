@@ -1,5 +1,7 @@
 package ai
 
+// 本地 Ollama 服务生命周期管理、已安装模型元数据缓存与状态探测。
+
 import (
 	"bytes"
 	"context"
@@ -38,6 +40,7 @@ type Ollama struct {
 	modelsAt time.Time
 }
 
+// NewOllama 构造本地 Ollama 客户端；getCfg 非空时每次调用动态读取最新运行时配置。
 func NewOllama(cfg config.AiConfig, getCfg func() config.AiConfig) *Ollama {
 	return &Ollama{
 		cfg:    cfg,
@@ -68,6 +71,7 @@ func (o *Ollama) Ready(ctx context.Context, model string) (bool, string) {
 	return true, ""
 }
 
+// ModelInfo 描述单个已安装 Ollama 模型的能力标记（生成、视觉、思考链）。
 type ModelInfo struct {
 	Name       string
 	Completion bool
@@ -82,6 +86,7 @@ var visionFamilies = map[string]bool{
 	"pixtral": true, "mistral3": true,
 }
 
+// ListModels 返回本机已安装的 Ollama 模型名称列表（复用 5 秒内存缓存）。
 func (o *Ollama) ListModels(ctx context.Context) ([]string, error) {
 	models, err := o.ListModelInfo(ctx)
 	if err != nil {
@@ -94,6 +99,7 @@ func (o *Ollama) ListModels(ctx context.Context) ([]string, error) {
 	return names, nil
 }
 
+// ListModelInfo 返回已安装模型及其能力标记，缓存 5 秒并在 /api/tags 缺省 capabilities 时通过 /api/show 补全。
 func (o *Ollama) ListModelInfo(ctx context.Context) ([]ModelInfo, error) {
 	o.modelsMu.Lock()
 	defer o.modelsMu.Unlock()
@@ -162,7 +168,7 @@ func (o *Ollama) loadModelInfo(ctx context.Context) ([]ModelInfo, error) {
 			info.Vision = hasCapability(capabilities, "vision")
 			info.Thinking = hasCapability(capabilities, "thinking")
 		} else {
-			// 兼容旧版 Ollama 未上报 capabilities。
+			// 兼容未上报 capabilities 的 Ollama 版本，按家族与模型名回退推断视觉和思考链支持。
 			families := append([]string{m.Details.Family}, m.Details.Families...)
 			for _, family := range families {
 				if visionFamilies[strings.ToLower(strings.TrimSpace(family))] {
@@ -303,12 +309,17 @@ func (o *Ollama) EnsureReady(ctx context.Context, model string) error {
 	return fmt.Errorf("ollama serve 启动后仍未就绪: %v", lastErr)
 }
 
+// matchModelName 匹配已安装的 Ollama 模型名（忽略大小写，兼容省略 `:latest` 标签的写法）。
+func matchModelName(installed, requested string) bool {
+	return strings.EqualFold(installed, requested) || strings.EqualFold(installed, requested+":latest")
+}
+
 func (o *Ollama) checkModel(models []ModelInfo, model string) error {
 	if model == "" {
 		return nil
 	}
 	for _, info := range models {
-		if strings.EqualFold(info.Name, model) || strings.EqualFold(info.Name, model+":latest") {
+		if matchModelName(info.Name, model) {
 			if !info.Completion {
 				return fmt.Errorf("模型 %s 不支持对话生成", info.Name)
 			}
@@ -318,6 +329,7 @@ func (o *Ollama) checkModel(models []ModelInfo, model string) error {
 	return fmt.Errorf("模型 %s 未安装，请检查 Ollama 模型库（后端自启时使用 %q）", model, o.modelRoot())
 }
 
+// RefreshModels 清空已安装模型列表缓存，使下次查询立即请求 Ollama。
 func (o *Ollama) RefreshModels() {
 	o.modelsMu.Lock()
 	o.modelsAt = time.Time{}
@@ -373,6 +385,7 @@ func (o *Ollama) reapIdle(idle time.Duration) {
 	stopOllamaProc(proc, done)
 }
 
+// StopServer 停止由 Monarch 按需拉起的 ollama serve 进程（不影响外部自启实例）。
 func (o *Ollama) StopServer() {
 	o.mu.Lock()
 	proc, done := o.detachProcLocked()
@@ -397,6 +410,7 @@ func stopOllamaProc(proc *exec.Cmd, done chan struct{}) {
 	}
 }
 
+// Shutdown 标记客户端关闭、停止自拉 ollama serve 并关闭空闲 HTTP 连接。
 func (o *Ollama) Shutdown() {
 	o.mu.Lock()
 	o.closed = true
@@ -406,6 +420,7 @@ func (o *Ollama) Shutdown() {
 	o.client.CloseIdleConnections()
 }
 
+// OllamaState 为状态页与健康检查返回的 Ollama 完整状态快照。
 type OllamaState struct {
 	OllamaProcessState
 	URL                     string   `json:"url"`
@@ -421,6 +436,7 @@ type OllamaState struct {
 	Thinking                bool     `json:"thinking"`
 }
 
+// OllamaProcessState 描述自拉 Ollama 子进程与当前活跃模型的轻量状态（不发起网络探测）。
 type OllamaProcessState struct {
 	ActiveModel string `json:"active_model"`
 	LastSwitch  string `json:"last_switch,omitempty"`
@@ -429,6 +445,7 @@ type OllamaProcessState struct {
 	IdleSeconds int    `json:"idle_seconds"`
 }
 
+// ProcessState 返回自拉 Ollama 子进程的运行与空闲状态快照。
 func (o *Ollama) ProcessState() OllamaProcessState {
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -457,6 +474,7 @@ func (o *Ollama) snapshot(model string) OllamaState {
 	}
 }
 
+// State 探测 Ollama 可达性与目标模型就绪状态，返回完整状态快照。
 func (o *Ollama) State(ctx context.Context, model string) OllamaState {
 	state := o.snapshot(model)
 	models, err := o.ListModelInfo(ctx)
@@ -481,7 +499,7 @@ func (o *Ollama) State(ctx context.Context, model string) OllamaState {
 		}
 	}
 	for _, info := range models {
-		if strings.EqualFold(info.Name, model) {
+		if matchModelName(info.Name, model) {
 			state.Thinking = info.Thinking
 			break
 		}

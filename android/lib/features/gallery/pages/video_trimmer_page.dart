@@ -1,3 +1,5 @@
+// 非破坏性视频首尾剪辑页：向服务端查询时长并按边界点抽帧预览，仅保存剪辑参数至 edit_params。
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
@@ -12,6 +14,13 @@ import 'package:torrid/features/gallery/models/media_asset.dart';
 import 'package:torrid/features/gallery/providers/gallery_providers.dart';
 import 'package:torrid/providers/api_client/api_client_provider.dart';
 
+/// 视频剪辑页。
+///
+/// 边界与抽帧取消不变量：
+/// - 起止点始终保持 `_end - _start >= _gap`（`min(0.05s, duration)`），解析既有参数时兼容旧帧号字段换算秒数；
+/// - 拖动期间 160ms 防抖抽帧，松手或点选边界立即抽帧；以递增 `_frameRequest` 序号配合
+///   `_loadCancel`/`_frameCancel` 取消令牌拦截过期或乱序帧响应；
+/// - 起止点相对全长误差在 1ms 内视为未剪辑，保存 `null` 以清空 `edit_params`。
 class VideoTrimmerPage extends ConsumerStatefulWidget {
   final MediaAsset asset;
   const VideoTrimmerPage({super.key, required this.asset});

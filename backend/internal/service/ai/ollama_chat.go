@@ -1,5 +1,7 @@
 package ai
 
+// Ollama VLM 图片标注、结构化 JSON 生成与流式对话接口。
+
 import (
 	"bytes"
 	"context"
@@ -23,12 +25,14 @@ type vlmResult struct {
 	Tags    []string `json:"tags"`
 }
 
+// ChatMessage 为发往 Ollama /api/chat 的单条消息，Images 承载 base64 编码图片。
 type ChatMessage struct {
 	Role    string   `json:"role"`
 	Content string   `json:"content"`
 	Images  []string `json:"images,omitempty"`
 }
 
+// ChatOptions 控制单次 Ollama 对话请求的上下文窗口、思考链、采样温度与显存保活时间。
 type ChatOptions struct {
 	NumCtx           int
 	Think            bool
@@ -38,8 +42,9 @@ type ChatOptions struct {
 	KeepAliveSeconds int // 负数沿用服务端默认，0 表示回答完立即卸载
 }
 
+// ChatEvent 为流式对话 SSE 事件载荷，供 Ollama 流与上层对话接口共用。
 type ChatEvent struct {
-	Type      string `json:"type"` // delta / thinking / done / error
+	Type      string `json:"type"` // thinking / delta / done / error / stats / notice / aborted
 	Content   string `json:"content,omitempty"`
 	Error     string `json:"error,omitempty"`
 	EvalCount int    `json:"eval_count,omitempty"`
@@ -73,6 +78,7 @@ func (o *Ollama) postJSON(ctx context.Context, path string, payload any) (*http.
 	return resp, nil
 }
 
+// Unload 通过 keep_alive=0 通知 Ollama 立即从显存卸载指定模型。
 func (o *Ollama) Unload(ctx context.Context, model string) error {
 	resp, err := o.postJSON(ctx, "/api/generate", map[string]any{
 		"model":      model,
@@ -153,6 +159,7 @@ func (o *Ollama) Generate(ctx context.Context, model, imagePath string) (*vlmRes
 	return &result, nil
 }
 
+// Chat 流式调用 Ollama /api/chat，通过 onEvent 逐帧推送 thinking、delta、done 或 error 事件。
 func (o *Ollama) Chat(ctx context.Context, model string, messages []ChatMessage, opt ChatOptions, onEvent func(ChatEvent) error) error {
 	o.beginRequest()
 	defer o.endRequest()

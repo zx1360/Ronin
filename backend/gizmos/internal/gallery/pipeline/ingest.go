@@ -1,5 +1,7 @@
 package pipeline
 
+// 媒体摄入流水线：并发哈希去重、可断点续传的暂存发布、派生图生成与批量落库。
+
 import (
 	"bytes"
 	"context"
@@ -38,6 +40,7 @@ type stagedMedia struct {
 	release func()
 }
 
+// RunIngestion 并发扫描 RawDir，完成哈希去重、原子发布至 MediaDir、生成派生图与批量入库，落库后清理源文件与空目录。
 func (p *Pipeline) RunIngestion(ctx context.Context) (*Stats, error) {
 	if err := p.ensureDirectories(); err != nil {
 		return nil, err
@@ -168,9 +171,9 @@ func (p *ingestion) stage(ctx context.Context, path string) (result stagedMedia,
 	}
 	file.FileName = filepath.Base(rel)
 	file.Extension = strings.ToLower(filepath.Ext(rel))
-	file.IsVideo = model.IsVideo(file.Extension)
-	file.IsAnimated = model.IsAnimatedImage(file.Extension)
-	file.MimeType = model.GetMimeType(file.Extension)
+	file.IsVideo = galleryfs.IsVideoExt(file.Extension)
+	file.IsAnimated = galleryfs.IsAnimatedExt(file.Extension)
+	file.MimeType = galleryfs.MimeTypeForExt(file.Extension)
 	derived, err := p.processor.Process(file, filepath.Join(p.config.MediaDir, rel), filepath.Dir(rel))
 	if err != nil {
 		log.Printf("派生图生成失败 %s: %v", path, err)
@@ -188,7 +191,7 @@ func (p *ingestion) stage(ctx context.Context, path string) (result stagedMedia,
 
 func (p *ingestion) resume(record string, hash []byte) (string, error) {
 	data, err := os.ReadFile(record)
-	if os.IsNotExist(err) {
+	if errors.Is(err, os.ErrNotExist) {
 		return "", nil
 	}
 	if err != nil {
@@ -199,7 +202,7 @@ func (p *ingestion) resume(record string, hash []byte) (string, error) {
 		return "", fmt.Errorf("无效的摄入记录: %s", record)
 	}
 	current, err := galleryfs.HashFile(filepath.Join(p.config.MediaDir, rel))
-	if os.IsNotExist(err) {
+	if errors.Is(err, os.ErrNotExist) {
 		return "", nil
 	}
 	if err != nil {
@@ -261,7 +264,7 @@ func stageCopy(source, staged string, info os.FileInfo, expected []byte) error {
 		return err
 	}
 	defer raw.Close()
-	if err := os.Remove(staged); err != nil && !os.IsNotExist(err) {
+	if err := os.Remove(staged); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	dst, err := os.OpenFile(staged, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
@@ -349,7 +352,7 @@ func (p *ingestion) writeBatches(ctx context.Context, results <-chan stagedMedia
 }
 
 func removeRecord(path string) {
-	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 		log.Printf("清理摄入记录 %s: %v", path, err)
 	}
 }

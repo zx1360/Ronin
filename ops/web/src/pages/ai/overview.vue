@@ -1,4 +1,6 @@
 <script setup>
+// AI 概览页：展示队列与批次进度、各能力启停/补处理/重生成、运行时诊断及 VLM 模型切换。
+
 import { ref, computed } from 'vue';
 import { useApi } from '../../api.js';
 import { toast, confirmAction } from '../../store.js';
@@ -6,6 +8,7 @@ import Card from '../../components/Card.vue';
 import Placeholder from '../../components/Placeholder.vue';
 import OverviewFailures from './overview-failures.vue';
 import OverviewSettings from './overview-settings.vue';
+import { formatBytes } from '../../utils.js';
 import { capabilityLabel, doneCount, num, progressPercent } from './shared.js';
 
 const props = defineProps({
@@ -94,7 +97,7 @@ const index = computed(() => {
     model: s.model || '',
     vectors: num(s.vectors),
     loaded: s.loaded === true,
-    memory: Math.round(num(s.memory_estimate_bytes) / 1024 / 1024),
+    memory: formatBytes(s.memory_estimate_bytes),
   };
 });
 
@@ -153,7 +156,7 @@ const capabilityOptions = computed(() => (props.capabilities || [])
 const configPath = computed(() => props.runtime?.config_path || props.status?.config_path || '');
 const inAuto = (name) => autoCapabilities.value.includes(name);
 
-const retryFailed = (card) => props.run('', async () => {
+const retryFailed = (card) => props.run(async () => {
   const data = await api.post('/API/ai/retry', { capability: card.name });
   toast(`已重试 ${num(data?.retried)} 条失败任务`, 'success');
 });
@@ -167,7 +170,7 @@ const enqueueMissing = async (card) => {
     );
     if (!ok) return;
   }
-  await props.run('', async () => {
+  await props.run(async () => {
     const data = await api.post('/API/ai/enqueue', { capabilities: [card.name], scope: 'missing' });
     toast(`已提交 ${num(data?.enqueued?.[card.name])} 条待处理任务`, 'success');
   });
@@ -182,19 +185,19 @@ const regenerate = async (card) => {
     { title: '确认全量重生成', danger: true },
   );
   if (!ok) return;
-  await props.run('', async () => {
+  await props.run(async () => {
     const data = await api.post('/API/ai/regenerate', { capability: card.name }, { timeoutMs: 1800000 });
     toast(`已重新排队 ${num(data?.enqueued)} 条`, 'success');
   });
 };
 
-const toggleProcess = (card) => props.run('', async () => {
+const toggleProcess = (card) => props.run(async () => {
   const action = card.running ? 'stop' : 'start';
-  await api.post(`/API/ai/process/${card.name}/${action}`, {}, { timeoutMs: 180000 });
+  await api.post(`/API/ai/process/${encodeURIComponent(card.name)}/${action}`, {}, { timeoutMs: 180000 });
   toast(card.running ? '已释放模型进程' : '模型已就绪', 'success');
 });
 
-const unloadVlm = () => props.run('', async () => {
+const unloadVlm = () => props.run(async () => {
   await api.post('/API/ai/process/vlm/stop', {}, { timeoutMs: 60000 });
   toast('已请求卸载 VLM 模型', 'success');
 });
@@ -208,7 +211,7 @@ const togglePause = async () => {
     );
     if (!ok) return;
   }
-  await props.run('', async () => {
+  await props.run(async () => {
     if (paused) {
       await api.post('/API/ai/resume');
       toast('已继续处理', 'success');
@@ -219,14 +222,14 @@ const togglePause = async () => {
   });
 };
 
-const rebuildIndex = () => props.run('', async () => {
+const rebuildIndex = () => props.run(async () => {
   const data = await api.post('/API/ai/index/rebuild', {}, { timeoutMs: 1800000 });
   toast(`向量索引已重建，共 ${num(data?.vectors)} 条`, 'success');
 });
 
 const switchVlmModel = (candidate) => {
   if (!candidate.installed || candidate.current) return;
-  return props.run('', async () => {
+  return props.run(async () => {
     await api.put('/API/ai/settings', { vlm_model: candidate.model });
     toast(`已切换 VLM 标注模型: ${candidate.model}`, 'success');
   });
@@ -236,7 +239,7 @@ const toggleAuto = (name) => {
   const next = autoCapabilities.value.includes(name)
     ? autoCapabilities.value.filter((item) => item !== name)
     : [...autoCapabilities.value, name];
-  return props.run('', async () => {
+  return props.run(async () => {
     await api.put('/API/ai/settings', { auto_capabilities: next });
     toast('自动处理能力已更新', 'success');
   });
@@ -310,7 +313,7 @@ const toggleAuto = (name) => {
           <div class="small warning" v-if="!card.ready && card.reason">{{ card.reason }}</div>
           <div class="small warning" v-if="card.probeError">侧车探测失败：{{ card.probeError }}</div>
           <div class="small warning" v-if="card.missingModels.length">
-            缺少模型：{{ card.missingModels.join('、') }}（运行 tools/ai/install.ps1）
+            缺少模型：{{ card.missingModels.join('、') }}（运行 backend/tools/ai/install.ps1）
           </div>
 
           <div v-if="!card.manual" class="progress"><div :style="{ width: card.percent + '%' }"></div></div>
@@ -362,7 +365,7 @@ const toggleAuto = (name) => {
               <th>向量索引</th>
               <td>
                 {{ index.vectors }} 条
-                <span class="muted">{{ index.loaded ? `（已载入内存，约 ${index.memory} MiB）` : '（尚未载入）' }}</span>
+                <span class="muted">{{ index.loaded ? `（已载入内存，约 ${index.memory}）` : '（尚未载入）' }}</span>
               </td>
             </tr>
             <tr>

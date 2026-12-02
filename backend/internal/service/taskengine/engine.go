@@ -89,7 +89,7 @@ type Spec struct {
 	Parse func(stdout, stderr string, exitCode int, runErr error) (any, error)
 }
 
-// maxStderrTail 错误上报保留的 stderr 尾部长度上限。
+// 子进程输出内存上限：限制 stderr 尾部保留量、单任务日志总字节数与结构化结果缓冲。
 const (
 	maxStderrTail = 4 * 1024
 	maxLogBytes   = 512 * 1024
@@ -460,8 +460,6 @@ func (m *Manager) Close() {
 	}
 	m.wg.Wait()
 }
-
-// --- 内部辅助 ---
 
 func (m *Manager) appendLog(task *Task, stream, text string) {
 	m.mu.Lock()

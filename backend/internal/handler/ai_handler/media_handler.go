@@ -1,5 +1,7 @@
 package ai_handler
 
+// 处理多模态检索、相似与相关媒体查询、单媒体 AI 详情、pHash 近重复管理与只读 VLM 标签清单。
+
 import (
 	"context"
 	"errors"
@@ -17,11 +19,8 @@ import (
 	"monarch/internal/service/ai"
 )
 
-// Search 处理 GET /API/ai/search
-//
-// 参数：q 文本查询；mode=auto|semantic|keyword|filename；tag_ids / include_descendants /
-// person_ids / vlm_tags / mime_type / from / to / include_deleted 结构化筛选；limit / offset 分页。
-// filename_only=true 限定文件名。semantic_limit 限定向量候选数，先取相关候选再按 sort_by 排序。
+// Search 执行组合检索（限时 2 分钟）；支持 mode=auto|semantic|keyword|filename、
+// 结构化过滤与 filename_only，semantic_limit 用于先限定向量候选数再按 sort_by 排序。
 func Search(c *gin.Context) {
 	e := engine(c)
 	if e == nil || !schemaGuard(c) {
@@ -45,7 +44,7 @@ func Search(c *gin.Context) {
 	c.JSON(http.StatusOK, result)
 }
 
-// SearchByImage 处理 POST /API/ai/search/image（multipart 表单字段 image）。
+// SearchByImage 接收 multipart 上传字段 image，写入临时文件后执行以图搜图（限时 2 分钟）并在返回前清理。
 func SearchByImage(c *gin.Context) {
 	e := engine(c)
 	if e == nil || !schemaGuard(c) {
@@ -81,7 +80,7 @@ func SearchByImage(c *gin.Context) {
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 2*time.Minute)
 	defer cancel()
 
-	result, err := e.SearchByImageBytes(ctx, tempPath, req)
+	result, err := e.SearchByImagePath(ctx, tempPath, req)
 	if err != nil {
 		fail(c, err)
 		return
@@ -89,7 +88,7 @@ func SearchByImage(c *gin.Context) {
 	c.JSON(http.StatusOK, result)
 }
 
-// Similar 处理 GET /API/ai/similar/:id：以图搜图（库内已有媒体）。
+// Similar 基于库内已有媒体的向量检索视觉相似媒体（limit 默认 40，上限 200）。
 func Similar(c *gin.Context) {
 	e := engine(c)
 	if e == nil || !schemaGuard(c) {
@@ -107,7 +106,25 @@ func Similar(c *gin.Context) {
 	c.JSON(http.StatusOK, result)
 }
 
-// MediaDetail 处理 GET /API/ai/media/:id：单个媒体的 AI 结果。
+// RelatedMedia 返回指定媒体的已捆绑媒体，以及拍摄时间接近、向量相似的相关候选。
+func RelatedMedia(c *gin.Context) {
+	e := engine(c)
+	if e == nil || !schemaGuard(c) {
+		return
+	}
+	id, ok := pathUUID(c, "id", "媒体 ID ")
+	if !ok {
+		return
+	}
+	result, err := e.RelatedMedia(c.Request.Context(), id)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, result)
+}
+
+// MediaDetail 返回单个媒体的 pHash、OCR、VLM 描述与标签、向量状态及人脸明细。
 func MediaDetail(c *gin.Context) {
 	if !schemaGuard(c) {
 		return
@@ -124,7 +141,7 @@ func MediaDetail(c *gin.Context) {
 	c.JSON(http.StatusOK, detail)
 }
 
-// Duplicates 处理 GET /API/ai/duplicates：基于 pHash 的近重复分组。
+// Duplicates 基于 pHash 汉明距离聚合近重复分组（max_distance 默认 4、范围 1-4，min_group 默认 2），并返回已忽略计数。
 func Duplicates(c *gin.Context) {
 	e := engine(c)
 	if e == nil || !schemaGuard(c) {
@@ -143,15 +160,16 @@ func Duplicates(c *gin.Context) {
 	})
 }
 
-// duplicateIgnoreRequest 标记/取消"非重复"的请求体。
 type duplicateIgnoreRequest struct {
 	MediaIDs []string `json:"media_ids"`
 }
 
+// IgnoreDuplicates 将指定媒体标记为“非重复”并重载内存忽略集，后续近重复查询不再纳入这些媒体。
 func IgnoreDuplicates(c *gin.Context) {
 	mutateDuplicateIgnores(c, ai_repo.IgnoreDuplicates, "ignored")
 }
 
+// UnignoreDuplicates 取消指定媒体的“非重复”标记并重载内存忽略集。
 func UnignoreDuplicates(c *gin.Context) {
 	mutateDuplicateIgnores(c, ai_repo.UnignoreDuplicates, "restored")
 }
@@ -178,7 +196,7 @@ func mutateDuplicateIgnores(c *gin.Context, mutate func([]uuid.UUID) (int64, err
 	c.JSON(http.StatusOK, gin.H{countKey: n, "total": e.Index().IgnoreCount()})
 }
 
-// ListIgnoredDuplicates 处理 GET /API/ai/duplicates/ignored：已标记"非重复"的媒体。
+// ListIgnoredDuplicates 返回所有已标记为“非重复”的媒体资产列表。
 func ListIgnoredDuplicates(c *gin.Context) {
 	e := engine(c)
 	if e == nil || !schemaGuard(c) {
@@ -205,7 +223,7 @@ func parseMediaIDBody(c *gin.Context) ([]uuid.UUID, bool) {
 	return bodyUUIDs(c, "media_ids", req.MediaIDs)
 }
 
-// ListVLMTags 处理 GET /API/ai/tags：AI 标签清单（只读，与人工标签无关）。
+// ListVLMTags 返回 AI 生成的只读 VLM 标签清单（limit 默认 500，上限 2000），与人工标签体系独立。
 func ListVLMTags(c *gin.Context) {
 	if !schemaGuard(c) {
 		return

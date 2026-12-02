@@ -1,5 +1,7 @@
 package model
 
+// 随笔与积微模块的数据实体及跨端年份编解码类型。
+
 import (
 	"encoding/json"
 	"fmt"
@@ -16,7 +18,6 @@ func (y FlexYear) MarshalJSON() ([]byte, error) {
 }
 
 func (y *FlexYear) UnmarshalJSON(data []byte) error {
-	// 尝试字符串
 	var s string
 	if err := json.Unmarshal(data, &s); err == nil {
 		n, err := strconv.Atoi(s)
@@ -26,7 +27,6 @@ func (y *FlexYear) UnmarshalJSON(data []byte) error {
 		*y = FlexYear(n)
 		return nil
 	}
-	// 尝试整数
 	var n int
 	if err := json.Unmarshal(data, &n); err != nil {
 		return fmt.Errorf("无效的年份值: %s", string(data))
@@ -35,6 +35,7 @@ func (y *FlexYear) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// EssayArticle 对应 essay_articles 表；v3 同步协议下 LabelsUpdatedAt 与正文 UpdatedAt 独立演进。
 type EssayArticle struct {
 	ID              uuid.UUID       `json:"id"`
 	Date            FlexTime        `json:"date"`
@@ -50,7 +51,7 @@ type EssayArticle struct {
 	LabelsUpdatedAt *FlexTime       `json:"labels_updated_at,omitempty"`
 }
 
-// EssayLabel 对应 essay_labels 表
+// EssayLabel 对应 essay_labels 表。
 type EssayLabel struct {
 	ID         uuid.UUID  `json:"id"`
 	Name       string     `json:"name"`
@@ -60,7 +61,7 @@ type EssayLabel struct {
 	UpdatedAt  FlexTime   `json:"updated_at"`
 }
 
-// EssayYearSummary 对应 essay_year_summaries 表
+// EssayYearSummary 对应 essay_year_summaries 表。
 type EssayYearSummary struct {
 	Year           FlexYear        `json:"year"`
 	EssayCount     int             `json:"essay_count"`
@@ -69,6 +70,7 @@ type EssayYearSummary struct {
 	UpdatedAt      FlexTime        `json:"updated_at"`
 }
 
+// BookletStyle 对应 booklet_styles 表的打卡方案与连续打卡统计。
 type BookletStyle struct {
 	ID                 uuid.UUID       `json:"id"`
 	StartDate          FlexTime        `json:"start_date"`
@@ -81,7 +83,7 @@ type BookletStyle struct {
 	UpdatedAt          FlexTime        `json:"updated_at"`
 }
 
-// BookletRecord 对应 booklet_records 表
+// BookletRecord 对应 booklet_records 表。
 type BookletRecord struct {
 	ID             uuid.UUID       `json:"id"`
 	StyleID        uuid.UUID       `json:"style_id"`

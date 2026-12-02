@@ -1,8 +1,9 @@
+// 随笔概览页的写作统计头卡组件：展示篇数、字数、篇均字数、写作天数、活跃月份/年数与含图篇数。
 import 'package:flutter/material.dart';
 import 'package:torrid/features/essay/models/essay.dart';
 import 'package:torrid/features/essay/models/year_summary.dart';
 
-/// 写作统计卡片
+/// 随笔年度或全量统计卡片；写作天数按去重自然日计算，总字数满万以“x.x万”缩写显示。
 class WritingStatsCard extends StatelessWidget {
   final bool isAllYears;
   final YearSummary summary;
@@ -17,12 +18,10 @@ class WritingStatsCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // 计算每篇平均字数
     final wordAvg = summary.essayCount > 0
         ? (summary.wordCount / summary.essayCount).round()
         : 0;
 
-    // 计算写作天数（有随笔的不同日期数）
     final writingDays = essays
         .map((e) => '${e.date.year}-${e.date.month}-${e.date.day}')
         .toSet()
@@ -52,7 +51,6 @@ class WritingStatsCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // 标题
           Row(
             children: [
               Icon(
@@ -86,7 +84,6 @@ class WritingStatsCard extends StatelessWidget {
 
           const SizedBox(height: 24),
 
-          // 主要统计数据
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceAround,
             children: [
@@ -123,7 +120,6 @@ class WritingStatsCard extends StatelessWidget {
 
           const SizedBox(height: 20),
 
-          // 次要统计数据
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(

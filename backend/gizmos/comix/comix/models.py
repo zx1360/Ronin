@@ -1,4 +1,5 @@
-"""轻量数据模型：适配器与调度层之间传递的数据结构。"""
+"""轻量数据模型：适配器与调度层之间传递的漫画与章节结构。"""
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -6,7 +7,7 @@ from dataclasses import dataclass, field
 
 @dataclass
 class ComicInfo:
-    """站点搜索/详情页解析出的漫画信息。"""
+    """站点搜索或详情页解析出的漫画元数据。"""
 
     title: str
     detail_url: str
@@ -19,7 +20,7 @@ class ComicInfo:
 
 @dataclass
 class ChapterInfo:
-    """单章节信息。"""
+    """站点解析出的单章元数据。"""
 
     chapter_no: int
     title: str
@@ -28,7 +29,7 @@ class ChapterInfo:
 
 @dataclass
 class ComicDetail:
-    """详情页解析结果：漫画信息 + 章节列表。"""
+    """详情页解析结果：漫画元数据与有序章节列表。"""
 
     comic: ComicInfo
     chapters: list[ChapterInfo] = field(default_factory=list)

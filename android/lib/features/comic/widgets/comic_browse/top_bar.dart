@@ -1,7 +1,12 @@
+// 漫画阅读器顶部控制栏：展示漫画名、章节名与页码，并提供图片导出/拼图操作入口。
+
 import 'package:flutter/material.dart';
 import 'package:torrid/features/comic/services/comic_storage.dart';
 
-class TopControllBar extends StatelessWidget {
+/// 阅读器顶部悬浮控制栏（必须作为 [Stack] 直接子节点渲染）。
+///
+/// 当 [isMerging] 为 `true` 时，主/副保存操作按钮置灰并忽略点击，避免重复导出。
+class TopControlBar extends StatelessWidget {
   final String comicName;
   final String chapterName;
   final int currentNum;
@@ -16,7 +21,7 @@ class TopControllBar extends StatelessWidget {
   final Color? secondaryIconColor;
   final String? secondaryTooltip;
 
-  const TopControllBar({
+  const TopControlBar({
     super.key,
     required this.comicName,
     required this.chapterName,
@@ -51,13 +56,10 @@ class TopControllBar extends StatelessWidget {
         child: Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            // 返回按钮
             IconButton(
               icon: const Icon(Icons.arrow_back, color: Colors.white),
               onPressed: () => Navigator.pop(context),
             ),
-
-            // 标题信息
             Expanded(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -81,8 +83,6 @@ class TopControllBar extends StatelessWidget {
                 ],
               ),
             ),
-
-            // 保存当前图片按钮
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [

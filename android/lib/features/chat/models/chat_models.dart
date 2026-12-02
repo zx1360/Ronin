@@ -1,7 +1,5 @@
-/// 聊天页本地数据模型（仅存安卓本地）。
-///
-/// 一个会话把消息整条存下来：会话数量少、单会话消息量可控，省掉额外的索引表。
-library;
+// 对话本地数据模型（仅存本机）与多轮上下文预算截取算法。
+// 单会话消息整条序列化存盘，避免小体量本地记录的额外联表开销。
 
 import 'package:json_annotation/json_annotation.dart';
 import 'package:torrid/core/utils/util.dart';
@@ -9,7 +7,6 @@ import 'package:torrid/core/utils/util.dart';
 part 'chat_models.g.dart';
 
 /// 一条对话（会话）。
-
 class ChatConversation {
   final String id;
 
@@ -69,7 +66,6 @@ class ChatRole {
 }
 
 /// 一条消息。[thinking] 为模型思考链，[error] 非空表示本轮失败。
-
 @JsonSerializable()
 class ChatMessage {
   final String id;
@@ -87,7 +83,6 @@ class ChatMessage {
   final String? error;
 
   /// 被另一个模型抢占而中断（不是错误，可直接重试）。
-
   final bool interrupted;
 
   ChatMessage({
@@ -169,7 +164,6 @@ List<ChatMessage> chatContext(List<ChatMessage> messages, {int numCtx = 0}) {
 }
 
 /// 消息携带的图片：库内媒体（mediaId）或本地图片（imagePath，IoService 相对路径）。
-
 @JsonSerializable()
 class ChatAttachment {
   final String? mediaId;

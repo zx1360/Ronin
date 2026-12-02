@@ -1,7 +1,11 @@
 package ai
 
+// AI 专用派生档（长边 1024）的按需生成与本地磁盘缓存。
+// 复用 GALLERY_DIR/AI/<ym>/<stem>_ai.jpg 目录约定，不写数据库、不改 media_assets，命中判断仅需一次 stat。
+
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"image"
@@ -23,12 +27,6 @@ import (
 	"monarch/internal/model"
 	"monarch/internal/service/media_probe"
 )
-
-// AI 专用派生档（长边 1024）的生成与缓存。
-//
-// 该档复用 gallery 既有的 GALLERY_DIR/AI 目录与 `*_ai.jpg` 命名（与 Preview/Thumbs
-// 同构：按 `年-月/基础名_ai.jpg` 存放），不新增档位、不写数据库、不改 media_assets。
-// 媒体入库时不会生成它，因此这里按需生成并落盘缓存；命中判断只是一次 stat。
 
 const (
 	// aiImageSize AI 专用档的长边像素。
@@ -55,14 +53,11 @@ type sourceImage struct {
 
 // resolveSource 解析某媒体在指定档位下的推理图源。
 //
-// phash/embed 用 preview256；face/ocr/vlm 用 ai1024（缺失时按需生成并缓存，
-// 生成失败退回 256 档——质量次一档但可用，绝不因此让整条任务失败）。
-//
-// 原始文件只在"连 256 档都没有"时作为生成 ai1024 的源，绝不直接喂给推理：
-// 否则 pHash 会来自不同分辨率的图源，同一张图在不同时期入库会算出不同的哈希。
-func resolveSource(paths mediaPaths, tier string, mediaID uuid.UUID) (sourceImage, error) {
+// phash/embed 使用 preview256；face/ocr/vlm 优先按需生成并缓存 ai1024，生成失败时依次回退
+// Preview → Thumb → 原图 Media（保留 TierPreview 标记，避免单张派生失败导致整批任务失败）。
+func resolveSource(ctx context.Context, paths mediaPaths, tier string, mediaID uuid.UUID) (sourceImage, error) {
 	if tier == model.TierAI {
-		if aiPath, generated := ensureAIImage(paths, mediaID); aiPath != "" {
+		if aiPath, generated := ensureAIImage(ctx, paths, mediaID); aiPath != "" {
 			return sourceImage{Path: aiPath, Tier: tierOrFallback(generated, tier)}, nil
 		}
 	}
@@ -86,8 +81,8 @@ func tierOrFallback(generated bool, tier string) string {
 	return model.TierPreview
 }
 
-// ensureAIImage 返回 ai1024 档的可用路径；缺失时生成。第二个返回值为"是否确为 AI 档"。
-func ensureAIImage(paths mediaPaths, mediaID uuid.UUID) (string, bool) {
+// ensureAIImage 返回 ai1024 档的可用路径；缺失时按需生成。第二个返回值为是否确为 AI 档。
+func ensureAIImage(ctx context.Context, paths mediaPaths, mediaID uuid.UUID) (string, bool) {
 	dst := aiDerivedPath(paths)
 	if dst == "" {
 		return "", false
@@ -95,28 +90,23 @@ func ensureAIImage(paths mediaPaths, mediaID uuid.UUID) (string, bool) {
 	if fileExists(dst) {
 		return dst, true
 	}
-	if err := generateAIImage(paths, dst, mediaID); err != nil {
+	if err := generateAIImage(ctx, paths, dst, mediaID); err != nil {
 		log.Printf("[AI] 生成 1024 派生图失败（本张退回 256 档）: %v", err)
 		return "", false
 	}
 	return dst, true
 }
 
-// aiDerivedPath 由既有派生图路径推导 AI 档路径；无法推导时返回空串。
-//
-// 目录沿用 Preview/Thumbs 的相对目录（`年-月`），文件名用去 `_preview`/`_thumb`
-// 后缀的基础名 + `_ai.jpg`，与库内既有 6.9 万张派生图完全一致。
+// aiDerivedPath 由既有派生图路径推导 AI 档路径（沿用 <ym>/<stem>_ai.jpg 命名）；无法推导时返回空串。
 func aiDerivedPath(paths mediaPaths) string {
 	return galleryfs.AIDerivedPath(config.AppConf.GalleryDir, paths.Preview, paths.Thumb)
 }
 
 // generateAIImage 生成 AI 专用档（长边 aiImageSize，保持比例，JPEG）。
 //
-// 源图优先取**原图**：库内既有的 6.9 万张 `*_ai.jpg` 都是 1024 长边的，若用 256 预览档
-// 生成只能得到 256 长边（Fit 不放大），人脸与文字识别的质量会明显低于既有产物。
-// 原图无法解码（HEIC 等非常规格式、损坏文件）时才依次回退到预览档与缩略图，
-// 视频则用 ffmpeg 取一帧。动图按首帧处理——GIF 无法交给识别模型。
-func generateAIImage(paths mediaPaths, dst string, mediaID uuid.UUID) error {
+// 源图优先取原图（Fit 不放大，用 256 预览档只能得到低清图，会降低人脸与文字识别质量）；
+// 原图无法解码时依次回退预览档与缩略图，视频则经 ffmpeg 抽帧；动图按首帧处理。
+func generateAIImage(ctx context.Context, paths mediaPaths, dst string, mediaID uuid.UUID) error {
 	var candidates []string
 	for _, src := range []string{paths.Media, paths.Preview, paths.Thumb} {
 		if src != "" && fileExists(src) {
@@ -136,7 +126,7 @@ func generateAIImage(paths mediaPaths, dst string, mediaID uuid.UUID) error {
 		return nil
 	}
 	// 视频：预览档本已由入库流程取过帧，走到这里说明它也无法解码，只好再取一次原片
-	frame, err := extractVideoFrame(mediaID, paths.Media)
+	frame, err := extractVideoFrame(ctx, mediaID, paths.Media)
 	if err != nil {
 		return fmt.Errorf("源图均无法解码: %w", lastErr)
 	}
@@ -194,12 +184,12 @@ func saveAIImage(img image.Image, dst string) error {
 	return nil
 }
 
-// extractVideoFrame 用 ffmpeg 取视频 10% 位置的一帧（与 gallery 派生图的取帧位置一致）。
-func extractVideoFrame(mediaID uuid.UUID, src string) ([]byte, error) {
+// extractVideoFrame 用 ffmpeg 取视频 10% 位置的一帧（与 gallery 派生图的取帧位置一致），响应 ctx 取消。
+func extractVideoFrame(ctx context.Context, mediaID uuid.UUID, src string) ([]byte, error) {
 	if src == "" || !fileExists(src) {
 		return nil, errAIUnavailable
 	}
-	info, err := media_probe.ProbeVideo(mediaID, src)
+	info, err := media_probe.ProbeVideoContext(ctx, mediaID, src)
 	if err != nil {
 		return nil, err
 	}
@@ -207,7 +197,7 @@ func extractVideoFrame(mediaID uuid.UUID, src string) ([]byte, error) {
 	if sec < 0.1 {
 		sec = 0.1
 	}
-	return media_probe.ExtractFrame(mediaID, src, sec)
+	return media_probe.ExtractFrameContext(ctx, mediaID, src, sec)
 }
 
 // fileExists 报告路径存在且是普通文件。

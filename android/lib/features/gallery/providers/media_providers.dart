@@ -1,3 +1,5 @@
+// 画廊离线整理媒体列表、捆绑组内浏览态与当前游标导航 Provider。
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:torrid/features/gallery/models/media_asset.dart';
@@ -8,7 +10,7 @@ import 'package:torrid/features/gallery/providers/write_buffer_provider.dart';
 
 part 'media_providers.g.dart';
 
-// 组内位置仅在浏览期间保留，批次游标仍按主列表计算。
+/// 临时捆绑组浏览态；组内位置仅在浏览期间保留，批次游标仍按主列表计算。
 @riverpod
 class GalleryGroup extends _$GalleryGroup {
   @override
@@ -82,8 +84,7 @@ class MediaAssetList extends _$MediaAssetList {
       .queuePatch(memberIds, const MediaPatchIntent(clearGroup: true));
 }
 
-/// 当前媒体文件 Provider
-/// 如果当前索引指向已删除文件，返回该文件（让 UI 层处理跳过逻辑）
+/// 当前浏览游标指向的媒体（指向已删除项时原样返回，由 UI 层处理跳过）。
 @riverpod
 class CurrentMediaAsset extends _$CurrentMediaAsset {
   @override

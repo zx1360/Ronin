@@ -1,3 +1,4 @@
+// Package tls 提供 Monarch 自签 TLS 证书的检查与自动生成。
 package tls
 
 import (
@@ -14,7 +15,7 @@ import (
 	"time"
 )
 
-// EnsureCert 确保证书文件存在，不存在则自动生成自签证书（10年有效期）
+// EnsureCert 确保证书与私钥文件同时存在；任一缺失时自动生成 10 年有效期的 ECDSA P-256 自签证书。
 func EnsureCert(certFile, keyFile string) error {
 	if fileExists(certFile) && fileExists(keyFile) {
 		return nil
@@ -44,11 +45,11 @@ func generateSelfSignedCert(certFile, keyFile string) error {
 			Organization: []string{"Monarch Self-Signed"},
 		},
 		NotBefore:             time.Now(),
-		NotAfter:              time.Now().Add(10 * 365 * 24 * time.Hour), // 10年
+		NotAfter:              time.Now().Add(10 * 365 * 24 * time.Hour),
 		KeyUsage:              x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,
 		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 		BasicConstraintsValid: true,
-		// 自用场景：同时支持localhost和本机IP访问
+		// 仅内嵌回环 SAN，局域网 HTTPS 依赖客户端自签证书策略。
 		DNSNames:    []string{"localhost"},
 		IPAddresses: []net.IP{net.ParseIP("127.0.0.1"), net.ParseIP("::1")},
 	}

@@ -1,3 +1,5 @@
+// Gallery 快速打标签浮层：支持由「标签」按钮拖出松手切换，或长按固定后连续点选与管理快捷标签。
+
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -9,7 +11,14 @@ import 'package:torrid/features/gallery/models/tag.dart';
 import 'package:torrid/features/gallery/models/tag_tree.dart';
 import 'package:torrid/features/gallery/providers/gallery_providers.dart';
 
-/// 拖出后松手切换标签；长按入口可固定面板，连续点选。
+/// 快速打标签浮层（拖出态松手切换单个标签；长按固定态允许连续点选）。
+///
+/// 交互、坐标与定时器不变量：
+/// - 拖出阈值：竖屏（`quarterTurns % 4 == 0`）需上滑 `dy <= -14`（下滑或大幅横滑则放弃），横屏旋转态任意方向拖动 `>= 14px` 即展开；
+/// - 旋转坐标系：浮层位于 `RotatedBox(quarterTurns)` 内，所有全局触点与节点矩形统一经 `_rootBox.globalToLocal` 映射，
+///   确保旋转后命中检测、边缘自动滚动及指示条坐标一致；
+/// - 定时器生命周期：悬停父节点 280ms 经 `_expandTimer` 自动展开，靠近视口上下边缘时由 16ms `_scrollTimer` 驱动滚动
+///   （竖屏 `reverse: true` 列表按 `AxisDirection.up` 取反滚动增量），关闭或销毁时必须全部取消。
 class TagDragOverlay extends ConsumerStatefulWidget {
   final double bottomInset;
   final int quarterTurns;
@@ -22,6 +31,7 @@ class TagDragOverlay extends ConsumerStatefulWidget {
   ConsumerState<TagDragOverlay> createState() => TagDragOverlayState();
 }
 
+/// 暴露给父级手势驱动的浮层状态控制器（[startDrag]/[updateDrag]/[endDrag]/[cancelDrag]/[openPinned]/[close]）。
 class TagDragOverlayState extends ConsumerState<TagDragOverlay> {
   bool _visible = false, _pinned = false;
   Offset? _pendingStart;

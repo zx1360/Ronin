@@ -1,3 +1,4 @@
+// Package ai_handler 提供 AI 队列运维、多模态检索、人物聚类、清理筛选、对话、随笔建议与近期回顾的 HTTP 处理器。
 package ai_handler
 
 import (
@@ -38,6 +39,7 @@ func fail(c *gin.Context, err error) {
 	c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 }
 
+// bindJSON 严格解码单个非 null JSON 对象；解码失败或字段类型不匹配时写回 400。
 func bindJSON[T any](c *gin.Context, target *T) bool {
 	var value *T
 	if err := json.NewDecoder(c.Request.Body).Decode(&value); err != nil || value == nil {
@@ -76,6 +78,7 @@ func pathUUID(c *gin.Context, param, label string) (uuid.UUID, bool) {
 	return id, true
 }
 
+// queryInt 读取整数查询参数；缺失、无法解析或低于 min 时回退 def，超过 max 时夹取至 max。
 func queryInt(c *gin.Context, key string, def, min, max int) int {
 	raw := strings.TrimSpace(c.Query(key))
 	if raw == "" {

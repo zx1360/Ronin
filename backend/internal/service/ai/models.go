@@ -1,5 +1,8 @@
 package ai
 
+// 模型仲裁：单 GPU 下同一时刻只允许一个模型在跑。前台（对话）可抢占后台；
+// 后台先等待前台结束，超时后才接管，被中断方通过 [ModelLease.AbortReason] 读取原因。
+
 import (
 	"context"
 	"fmt"
@@ -8,10 +11,7 @@ import (
 	"time"
 )
 
-// 模型仲裁：单 GPU 下同一时刻只允许一个模型在跑。
-// 前台（对话）可抢占后台；后台先等待前台结束，超时后才接管。
-// 被中断的一方通过 [ModelLease.AbortReason] 读取中断原因。
-
+// 模型使用权优先级：前台交互可立即抢占后台批次，后台批次需等待前台结束或超时后接管。
 const (
 	ModelForeground = iota
 	ModelBackground
@@ -30,6 +30,7 @@ type modelSession struct {
 	abort     string
 }
 
+// ModelLease 表示一次模型使用权租约；调用方须在推理结束后调用 Release 归还。
 type ModelLease struct {
 	engine  *Engine
 	session *modelSession
@@ -37,8 +38,10 @@ type ModelLease struct {
 	Notice  string
 }
 
+// Context 返回绑定到该租约的上下文；租约被高优先级切换或超时接管时自动取消。
 func (l *ModelLease) Context() context.Context { return l.ctx }
 
+// AbortReason 返回导致租约被抢占取消的原因（未被抢占时返回空串）。
 func (l *ModelLease) AbortReason() string {
 	if l == nil || l.session == nil {
 		return ""
@@ -49,6 +52,7 @@ func (l *ModelLease) AbortReason() string {
 	return l.session.abort
 }
 
+// Release 取消租约上下文并从活跃会话中注销（幂等，空接收者安全）。
 func (l *ModelLease) Release() {
 	if l == nil || l.session == nil || l.session.cancel == nil {
 		return
@@ -66,6 +70,7 @@ type modelArbiter struct {
 	lastSwitch string
 }
 
+// UseModel 按优先级申请指定模型的使用权；前台请求遇到不同模型时立即抢占，后台请求等待超时后再接管。
 func (e *Engine) UseModel(ctx context.Context, model, label string, priority int) *ModelLease {
 	ctx, cancel := context.WithCancel(ctx)
 	session, notice := e.acquireModel(ctx, model, label, priority, cancel)
@@ -201,6 +206,7 @@ func (e *Engine) recordSwitchNotice(notice string) {
 	arb.mu.Unlock()
 }
 
+// LastSwitchNotice 返回最近一次后台任务被前台模型切换中断的提示文本。
 func (e *Engine) LastSwitchNotice() string {
 	arb := &e.arbiter
 	arb.mu.Lock()
@@ -208,6 +214,7 @@ func (e *Engine) LastSwitchNotice() string {
 	return arb.lastSwitch
 }
 
+// ActiveModel 返回当前占用显存的模型名（无活跃会话时返回空串）。
 func (e *Engine) ActiveModel() string {
 	arb := &e.arbiter
 	arb.mu.Lock()
@@ -218,6 +225,7 @@ func (e *Engine) ActiveModel() string {
 	return arb.active[0].model
 }
 
+// TakeSwitchAbort 读取并清零“后台批次因模型切换被抢占”标记，供 worker 退回任务且不扣重试次数。
 func (e *Engine) TakeSwitchAbort() bool {
 	arb := &e.arbiter
 	arb.mu.Lock()

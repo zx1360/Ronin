@@ -10,16 +10,15 @@ float32，base64 编码后交给 Go 侧落库 faces。
 from __future__ import annotations
 
 import base64
+import functools
 import math
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 import numpy as np
 
-from .paths import models_dir
+from .paths import BUFFALO_DET_FILE, BUFFALO_REC_FILE, buffalo_dir
 from .protocol import log
-
-DET_FILE = "det_10g.onnx"
-REC_FILE = "w600k_r50.onnx"
+from .providers import create_onnx_session
 
 # ArcFace 官方 112×112 五点模板
 ARCFACE_DST = np.array(
@@ -44,47 +43,37 @@ class FaceEngine:
     """人脸检测 + 特征提取引擎（懒加载两个 ONNX 会话）。"""
 
     def __init__(self) -> None:
-        self._det = None
-        self._rec = None
-        self._det_input: Optional[str] = None
+        self._det: Any = None
+        self._rec: Any = None
+        self._det_input: str | None = None
         self._self_checked = False
 
     # ---------- 加载 ----------
 
-    def ensure_loaded(self, params: Dict[str, Any] | None = None) -> None:
+    def ensure_loaded(self, params: dict[str, Any] | None = None) -> None:
         if self._det is not None and self._rec is not None:
             return
 
-        directory = models_dir() / "buffalo_l"
-        det_path = directory / DET_FILE
-        rec_path = directory / REC_FILE
+        directory = buffalo_dir()
+        det_path = directory / BUFFALO_DET_FILE
+        rec_path = directory / BUFFALO_REC_FILE
         for path in (det_path, rec_path):
             if not path.is_file():
                 raise FileNotFoundError(f"缺少模型文件 {path}（运行 tools/ai/install.ps1）")
 
-        import onnxruntime as ort
+        device = str((params or {}).get("device", "auto"))
+        det = create_onnx_session(det_path, "face", device, label="SCRFD 检测模型")
+        rec = create_onnx_session(rec_path, "face", device, label="ArcFace 识别模型")
+        self._det = det
+        self._det_input = det.get_inputs()[0].name
+        self._rec = rec
 
-        from .providers import providers_for
-        from .threads import intra_op_threads
-
-        options = ort.SessionOptions()
-        options.intra_op_num_threads = intra_op_threads()
-        options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
-        chosen = providers_for("face", str((params or {}).get("device", "auto")))
-
-        log(f"加载 SCRFD 检测模型: {det_path.name}（{chosen[0]}）")
-        self._det = ort.InferenceSession(str(det_path), sess_options=options, providers=chosen)
-        self._det_input = self._det.get_inputs()[0].name
-
-        log(f"加载 ArcFace 识别模型: {rec_path.name}（{chosen[0]}）")
-        self._rec = ort.InferenceSession(str(rec_path), sess_options=options, providers=chosen)
-
-    def loaded_models(self) -> List[str]:
+    def loaded_models(self) -> list[str]:
         return ["face_buffalo_l"] if (self._det is not None and self._rec is not None) else []
 
     # ---------- 推理 ----------
 
-    def detect(self, path: str, params: Dict[str, Any] | None = None) -> Dict[str, Any]:
+    def detect(self, path: str) -> dict[str, Any]:
         if self._det is None or self._rec is None:
             raise RuntimeError("人脸模型尚未加载")
 
@@ -99,7 +88,7 @@ class FaceEngine:
 
         boxes, keypoints, scores = self._detect_faces(image)
 
-        payload: List[Dict[str, Any]] = []
+        payload: list[dict[str, Any]] = []
         for box, kps, score in zip(boxes, keypoints, scores):
             side = math.sqrt(max(0.0, (box[2] - box[0]) * (box[3] - box[1])))
             if side < MIN_FACE_SIDE:
@@ -108,7 +97,7 @@ class FaceEngine:
             if embedding is None:
                 continue
 
-            normalised = [
+            normalized = [
                 float(np.clip(box[0] / width, 0.0, 1.0)),
                 float(np.clip(box[1] / height, 0.0, 1.0)),
                 float(np.clip(box[2] / width, 0.0, 1.0)),
@@ -116,19 +105,19 @@ class FaceEngine:
             ]
             det_score = float(score)
             payload.append({
-                "bbox": normalised,
+                "bbox": normalized,
                 "det": det_score,
-                # 与 Go 侧 faceQuality 同口径：检测分 × 归一化人脸边长权重
+                # 检测分 × 人脸等效边长相对原图长边的权重（按 side / max(h, w) * 2 封顶 1.0）
                 "quality": det_score * min(1.0, (side / max(height, width)) * 2),
                 "embedding": base64.b64encode(embedding.tobytes()).decode("ascii"),
             })
 
         return {"faces": payload}
 
-    def _detect_faces(self, image: np.ndarray) -> Tuple[List[np.ndarray], List[np.ndarray], List[float]]:
+    def _detect_faces(
+        self, image: np.ndarray
+    ) -> tuple[np.ndarray | list[np.ndarray], np.ndarray | list[np.ndarray], list[float]]:
         """SCRFD 前向 + 解码 + NMS，返回原图坐标系下的框与关键点。"""
-        import cv2
-
         blob, det_scale = self._preprocess(image)
         outputs = self._det.run(None, {self._det_input: blob})
 
@@ -141,9 +130,9 @@ class FaceEngine:
                 f"形状={[np.asarray(o).shape for o in outputs]}）"
             )
 
-        all_boxes: List[np.ndarray] = []
-        all_kps: List[np.ndarray] = []
-        all_scores: List[float] = []
+        all_boxes: list[np.ndarray] = []
+        all_kps: list[np.ndarray] = []
+        all_scores: list[float] = []
         top_score = 0.0
 
         for stride, head in sorted(heads.items()):
@@ -153,12 +142,12 @@ class FaceEngine:
             if positive.size == 0:
                 continue
 
-            centres = _anchor_centers(head["spatial"], stride)
+            centers = _anchor_centers(head["spatial"], stride)
             bbox = head["bbox"].reshape(-1, 4)[positive] * stride
             kps = head["kps"].reshape(-1, 10)[positive] * stride
 
-            boxes = _distance2bbox(centres[positive], bbox)
-            points = _distance2kps(centres[positive], kps)
+            boxes = _distance2bbox(centers[positive], bbox)
+            points = _distance2kps(centers[positive], kps)
 
             all_boxes.append(boxes)
             all_kps.append(points)
@@ -184,13 +173,13 @@ class FaceEngine:
         keep = _nms(boxes, scores, NMS_THRESHOLD)
         return boxes[keep], points[keep], scores[keep].tolist()
 
-    def _det_size(self) -> Tuple[int, int]:
+    def _det_size(self) -> tuple[int, int]:
         shape = self._det.get_inputs()[0].shape
         height = shape[2] if isinstance(shape[2], int) and shape[2] > 0 else DET_SIZE
         width = shape[3] if isinstance(shape[3], int) and shape[3] > 0 else DET_SIZE
         return width, height
 
-    def _preprocess(self, image: np.ndarray) -> Tuple[np.ndarray, float]:
+    def _preprocess(self, image: np.ndarray) -> tuple[np.ndarray, float]:
         """等比缩放并左上角贴到 DET_SIZE 画布，返回 blob 与缩放比例。"""
         import cv2
 
@@ -209,11 +198,12 @@ class FaceEngine:
         canvas = np.zeros((height, width, 3), dtype=np.uint8)
         canvas[:new_height, :new_width, :] = resized
 
-        blob = cv2.dnn.blobFromImage(canvas, 1.0 / 128, (width, height),
-                                     (127.5, 127.5, 127.5), swapRB=True)
+        blob = cv2.dnn.blobFromImage(
+            canvas, 1.0 / 128, (width, height), (127.5, 127.5, 127.5), swapRB=True
+        )
         return blob, det_scale
 
-    def _extract(self, image: np.ndarray, keypoints: np.ndarray) -> Optional[np.ndarray]:
+    def _extract(self, image: np.ndarray, keypoints: np.ndarray) -> np.ndarray | None:
         """五点相似变换对齐到 112×112 后提取 512 维归一化特征。"""
         import cv2
 
@@ -224,8 +214,9 @@ class FaceEngine:
             return None
 
         aligned = cv2.warpAffine(image, transform, (112, 112), borderValue=0.0)
-        blob = cv2.dnn.blobFromImage(aligned, 1.0 / 127.5, (112, 112),
-                                     (127.5, 127.5, 127.5), swapRB=True)
+        blob = cv2.dnn.blobFromImage(
+            aligned, 1.0 / 127.5, (112, 112), (127.5, 127.5, 127.5), swapRB=True
+        )
         feature = np.asarray(self._rec.run(None, {self._rec.get_inputs()[0].name: blob})[0])
         feature = feature.reshape(-1).astype(np.float32)
         if feature.size != 512:
@@ -235,13 +226,13 @@ class FaceEngine:
         return feature / norm if norm > 0 else None
 
 
-def _group_heads(outputs: List[np.ndarray], width: int, height: int) -> Dict[int, Dict[str, Any]]:
+def _group_heads(outputs: list[np.ndarray], width: int, height: int) -> dict[int, dict[str, Any]]:
     """按输出通道数（1/4/10）与锚点数量把各输出归类到对应 stride。
 
     det_10g.onnx 的输出是二维 (N, C)（无 batch 维）；这里同时兼容 (1, N, C)，
     并且不依赖输出排列顺序，比按索引取更稳健。
     """
-    heads: Dict[int, Dict[str, Any]] = {}
+    heads: dict[int, dict[str, Any]] = {}
     for raw in outputs:
         array = np.asarray(raw)
         if array.ndim == 3:
@@ -306,7 +297,7 @@ def _nms(boxes: np.ndarray, scores: np.ndarray, threshold: float) -> np.ndarray:
     areas = np.maximum(0.0, x2 - x1) * np.maximum(0.0, y2 - y1)
     order = scores.argsort()[::-1]
 
-    keep: List[int] = []
+    keep: list[int] = []
     while order.size > 0:
         index = int(order[0])
         keep.append(index)
@@ -327,11 +318,6 @@ def _nms(boxes: np.ndarray, scores: np.ndarray, threshold: float) -> np.ndarray:
     return np.asarray(keep, dtype=np.int64)
 
 
-_engine: FaceEngine | None = None
-
-
+@functools.cache
 def get_face_engine() -> FaceEngine:
-    global _engine
-    if _engine is None:
-        _engine = FaceEngine()
-    return _engine
+    return FaceEngine()

@@ -1,5 +1,7 @@
 package ai_handler
 
+// 处理低价值媒体删除候选的分页查询与手动扫描入队。
+
 import (
 	"net/http"
 
@@ -11,6 +13,7 @@ import (
 	"monarch/internal/repository/gallery_repo"
 )
 
+// Cleanup 分页返回未软删除的待审核删除候选，并附带清理队列进度与当前暂停/启用状态。
 func Cleanup(c *gin.Context) {
 	e := engine(c)
 	if e == nil || !schemaGuard(c) {
@@ -62,6 +65,8 @@ func Cleanup(c *gin.Context) {
 	})
 }
 
+// ScanCleanup 手动将待审核媒体入队 cleanup 能力并唤醒 worker。
+// limit 缺省为 100；limit=0 表示全量扫描（向仓储层传递 -1）。
 func ScanCleanup(c *gin.Context) {
 	e := engine(c)
 	if e == nil || !schemaGuard(c) {
@@ -99,21 +104,4 @@ func ScanCleanup(c *gin.Context) {
 	}
 	e.Wake()
 	c.JSON(http.StatusOK, gin.H{"enqueued": n})
-}
-
-func RelatedMedia(c *gin.Context) {
-	e := engine(c)
-	if e == nil || !schemaGuard(c) {
-		return
-	}
-	id, ok := pathUUID(c, "id", "媒体 ID ")
-	if !ok {
-		return
-	}
-	result, err := e.RelatedMedia(c.Request.Context(), id)
-	if err != nil {
-		fail(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, result)
 }

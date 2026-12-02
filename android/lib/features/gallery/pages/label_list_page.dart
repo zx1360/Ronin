@@ -1,3 +1,5 @@
+// Gallery 标签树列表页：兼任当前媒体打标与离线优先的标签层级管理（长按拖拽调整父子关系）。
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:torrid/core/modals/snack_bar.dart';

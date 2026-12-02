@@ -1,5 +1,7 @@
 package server
 
+// 验证 HTTPS 与回环 HTTP 双监听在上下文取消或单端失败时的优雅停机与端口释放。
+
 import (
 	"context"
 	cryptotls "crypto/tls"

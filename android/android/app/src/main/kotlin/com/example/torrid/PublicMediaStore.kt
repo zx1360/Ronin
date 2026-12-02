@@ -1,5 +1,7 @@
 package ax.puzzled.torrid
 
+// 系统公共媒体导出实现：校验应用私有源文件与子目录白名单，在 Android Q+ 通过 MediaStore IS_PENDING 原子发布。
+
 import android.Manifest
 import android.content.ContentValues
 import android.content.Context
@@ -37,6 +39,7 @@ object PublicMediaStore {
     }
 
     private fun write(context: Context, call: MethodCall): Map<String, String> {
+        // 源文件必须位于应用私有根目录白名单内，防止通过通道任意读取设备外部文件。
         val source = File(requireNotNull(call.argument<String>("path"))).canonicalFile
         val roots = listOfNotNull(context.filesDir, context.cacheDir, context.getExternalFilesDir(null))
         require(source.isFile && source.length() > 0 && roots.any {
@@ -46,7 +49,7 @@ object PublicMediaStore {
         require(name.isNotBlank() && name != "." && name != ".." &&
             name.none { it == '/' || it == '\\' || it == '\u0000' }) { "文件名无效" }
         val subDir = requireNotNull(call.argument<String>("subDir"))
-        require(subDir in setOf("comic", "gallery", "api", "bing")) { "导出目录无效" }
+        require(subDir in setOf("comic", "gallery")) { "导出目录无效" }
         val mime = call.argument<String>("mimeType")?.takeIf { it.isNotBlank() }
             ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(File(name).extension.lowercase())
         require(mime != null && (mime.startsWith("image/") || mime.startsWith("video/"))) {
@@ -77,6 +80,7 @@ object PublicMediaStore {
             check(resolver.update(uri, ContentValues().apply {
                 put(MediaStore.MediaColumns.IS_PENDING, 0)
             }, null, null) == 1) { "发布媒体失败" }
+            // 系统可能因重名自动重命名 DISPLAY_NAME，回查真实文件名返回给上层提示。
             val displayName = resolver.query(uri, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME), null, null, null)?.use {
                 if (it.moveToFirst()) it.getString(0) else name
             } ?: name

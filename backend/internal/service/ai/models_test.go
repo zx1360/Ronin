@@ -1,5 +1,7 @@
 package ai
 
+// 模型仲裁租约测试：覆盖同模型并发共享、前台切模型抢占与空会话安全释放。
+
 import (
 	"context"
 	"testing"

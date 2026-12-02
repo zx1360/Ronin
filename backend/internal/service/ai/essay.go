@@ -1,5 +1,7 @@
 package ai
 
+// 随笔标题与标签的本地模型整理建议，按候选编号校验输出并约束标签上下限。
+
 import (
 	"context"
 	"encoding/json"
@@ -10,11 +12,13 @@ import (
 	"monarch/internal/dbutil"
 )
 
+// EssayTagChoice 表示供模型选择的一条已有随笔标签候选及其层级路径。
 type EssayTagChoice struct {
 	ID   string `json:"id"`
 	Path string `json:"path"`
 }
 
+// EssaySuggestionInput 为随笔整理建议的请求参数；Branch 非空时仅整理该标签分支。
 type EssaySuggestionInput struct {
 	Title      string           `json:"title"`
 	Content    string           `json:"content"`
@@ -23,6 +27,7 @@ type EssaySuggestionInput struct {
 	Branch     string           `json:"branch,omitempty"`
 }
 
+// EssaySuggestion 为经服务端校验裁剪后的随笔标题与标签增删建议。
 type EssaySuggestion struct {
 	Title        string   `json:"title"`
 	Labels       []string `json:"labels"`
@@ -37,6 +42,7 @@ const essayPrompt = `你为中文随笔整理标签。根据正文，只选择�
 随笔总共可保留 1–4 个标签，每篇最多新增 3 个。没有可靠建议时返回空数组。
 返回 JSON {"title":"","labels":[建议新增的编号],"remove_labels":[建议移除的编号],"reason":"一句中文说明"}。`
 
+// SuggestEssay 以前台优先级调用 Ollama 生成随笔标题与标签建议（超长正文保留首尾节选，强制校验候选编号与标签数量约束）。
 func (e *Engine) SuggestEssay(ctx context.Context, modelName string, input EssaySuggestionInput) (EssaySuggestion, error) {
 	type choice struct {
 		Number   int    `json:"number"`

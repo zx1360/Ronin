@@ -1,3 +1,5 @@
+// 在线相册媒体网格与服务端缩略图组件：支持按日分组时间线、自适应列数、多选序号与触底翻页。
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,7 +8,7 @@ import 'package:torrid/features/gallery/models/media_asset.dart';
 import 'package:torrid/features/gallery/services/gallery_api_service.dart';
 import 'package:torrid/providers/api_client/api_client_provider.dart';
 
-/// 服务端缩略图 (始终在线, 直连局域网后端并附带 API Key)
+/// 服务端缩略图（在线直连局域网后端，URL 附带内容哈希版本键）。
 class AlbumThumb extends ConsumerWidget {
   final MediaAsset asset;
   final BoxFit fit;
@@ -63,6 +65,10 @@ class _ThumbPlaceholder extends StatelessWidget {
   }
 }
 
+/// 相册自适应列数媒体网格（照片页与检索页共用）。
+///
+/// [timeline] 为 true 时按本地拍摄日期插入日标题行，否则连续平铺；
+/// 距离底部不足 400px 且允许 [autoLoadMore] 时自动触发 [onLoadMore]。
 class AlbumMediaGrid extends StatefulWidget {
   final List<MediaAsset> assets;
   final List<String> Function(MediaAsset)? labelsFor;

@@ -1,3 +1,4 @@
+// 随笔标签树管理页：浏览层级结构并执行新增、编辑与安全删除未使用叶子标签。
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:torrid/core/modals/confirm_modal.dart';
@@ -7,6 +8,7 @@ import 'package:torrid/features/essay/providers/status_provider.dart';
 import 'package:torrid/features/essay/widgets/label_editor.dart';
 import 'package:torrid/features/essay/widgets/label_selector.dart';
 
+/// 随笔标签树管理页面；隐藏根标签禁止编辑或删除，但允许在其下添加子标签。
 class EssayLabelsPage extends ConsumerWidget {
   const EssayLabelsPage({super.key});
 

@@ -1,9 +1,10 @@
 <script setup>
-// 页面进入或手动刷新时取诊断，自动刷新只读取轻量进度。
+// AI 总览与功能页容器：协调 6 个子标签页、状态/配置读取与活动队列轮询。
+// 页面进入或手动刷新时拉取完整诊断（/status + /settings），自动轮询仅取轻量 /progress 并合并。
 
 import { ref, computed, watch, onMounted } from 'vue';
 import { useApi } from '../../api.js';
-import { state, toast } from '../../store.js';
+import { state } from '../../store.js';
 import { useAction, usePolling } from '../../composables.js';
 import OverviewTab from './overview.vue';
 import JobsTab from './jobs.vue';
@@ -49,19 +50,19 @@ const active = computed(() => {
 
 let diagnostics = true;
 let refreshModels = false;
-const load = async () => {
+const load = async (signal) => {
   const silent = !diagnostics;
   const refreshFlag = refreshModels;
   diagnostics = false;
   refreshModels = false;
-  if (api.signal.aborted || (silent && disabled.value)) return;
+  if (api.signal.aborted || signal?.aborted || (silent && disabled.value)) return;
   if (!silent) loading.value = true;
 
   const [statusResult, settingsResult] = await Promise.allSettled([
-    api.get(silent ? '/API/ai/progress' : `/API/ai/status${refreshFlag ? '?refresh=true' : ''}`),
-    ...(!silent ? [api.get('/API/ai/settings')] : []),
+    api.get(silent ? '/API/ai/progress' : `/API/ai/status${refreshFlag ? '?refresh=true' : ''}`, { signal }),
+    ...(!silent ? [api.get('/API/ai/settings', { signal })] : []),
   ]);
-  if (api.signal.aborted) return;
+  if (api.signal.aborted || signal?.aborted) return;
 
   if (statusResult.status === 'fulfilled') {
     status.value = silent ? mergeProgress(status.value, statusResult.value) : statusResult.value;
@@ -95,6 +96,7 @@ const refresh = (models = false) => {
 };
 const reload = () => refresh(true);
 
+// 首屏并行先拉轻量 /progress 尽快渲染计数，待慢诊断 /status 返回后再整体替换。
 onMounted(async () => {
   const initialProgress = api.get('/API/ai/progress').then((progress) => {
     if (!api.signal.aborted && !status.value) status.value = mergeProgress(null, progress);
@@ -105,16 +107,16 @@ onMounted(async () => {
 watch(active, (value) => {
   if (value && !disabled.value) poller.trigger();
 });
+// 队列从非空排空到 0 时补拉一次完整诊断，刷新缺失统计与侧车状态。
 watch(() => status.value?.pending_total, (next, previous) => {
   if (next === 0 && previous > 0 && !disabled.value) refresh();
 });
 
-const run = (notice, action) => runBusy(async () => {
+const run = (action, errorPrefix) => runBusy(async () => {
   const result = await action();
-  if (notice) toast(notice, 'success');
   await refresh();
   return result;
-});
+}, errorPrefix);
 </script>
 
 <template>

@@ -1,3 +1,4 @@
+// Package util_handler 提供通用安全中间件（API Key 鉴权、IP 封禁、本机同源校验）、健康检查、系统存储概览与异步任务公共路由。
 package util_handler
 
 import (
@@ -11,7 +12,8 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// APIKeyAuth 校验密钥，并按 TCP 对端地址记录鉴权失败。回环地址不封禁。
+// APIKeyAuth 校验 API 密钥，并按 TCP 对端地址记录非回环 IP 的失败封禁（回环地址不封禁）。
+// 支持 X-API-Key 请求头；本机回环的 GET/HEAD 也允许使用 api_key 查询参数并附加 LocalOnly 同源校验。
 func APIKeyAuth(banLogPath string) gin.HandlerFunc {
 	limiter := newIPRateLimiter(banLogPath)
 	localOnly := LocalOnly()
@@ -61,19 +63,16 @@ func APIKeyAuth(banLogPath string) gin.HandlerFunc {
 		}
 
 		if apiKey == "" {
-			c.JSON(http.StatusUnauthorized, gin.H{"error": "缺少 API 密钥"})
-		} else {
-			c.JSON(http.StatusForbidden, gin.H{"error": "无效的 API 密钥"})
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "缺少 API 密钥"})
+			return
 		}
-		c.Abort()
+		c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "无效的 API 密钥"})
 	}
 }
 
-// respondBanned 写出封禁响应并终止请求链
 func respondBanned(c *gin.Context, expiry time.Time) {
-	c.JSON(http.StatusForbidden, gin.H{
+	c.AbortWithStatusJSON(http.StatusForbidden, gin.H{
 		"error":   "ip_banned",
 		"message": fmt.Sprintf("由于频繁无效请求，此 IP 已被临时封禁，解封时间: %s", expiry.Format(timeLayout)),
 	})
-	c.Abort()
 }

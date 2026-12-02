@@ -1,3 +1,5 @@
+// 画廊视频播放包装组件：接入 MediaVideoPlayer、加载本地缓存占位预览图并上报初始宽高比。
+
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -6,8 +8,10 @@ import 'package:torrid/core/widgets/media/media_video_player.dart';
 import 'package:torrid/features/gallery/models/media_asset.dart';
 import 'package:torrid/features/gallery/services/gallery_api_service.dart';
 import 'package:torrid/features/gallery/services/gallery_storage_service.dart';
+import 'package:torrid/features/gallery/widgets/main_widgets/image_dimension_loader.dart';
 import 'package:torrid/providers/api_client/api_client_provider.dart';
 
+/// 画廊视频视图；提供 [storage] 时在视频首帧就绪前展示本地预览图并提前上报宽高比。
 class GalleryVideo extends ConsumerWidget {
   const GalleryVideo({
     super.key,
@@ -56,8 +60,7 @@ class _LocalPreview extends StatefulWidget {
 }
 
 class _LocalPreviewState extends State<_LocalPreview> {
-  ImageStream? _stream;
-  ImageStreamListener? _listener;
+  final _dimensionLoader = ImageDimensionLoader();
   FileImage? _image;
 
   @override
@@ -77,27 +80,17 @@ class _LocalPreviewState extends State<_LocalPreview> {
     final image = FileImage(file);
     setState(() => _image = image);
     if (widget.onAspectRatio == null) return;
-    final stream = image.resolve(ImageConfiguration.empty);
-    _stream = stream;
-    _listener = ImageStreamListener((info, _) {
-      _removeListener();
-      final ratio = info.image.width / info.image.height;
-      info.dispose();
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) widget.onAspectRatio?.call(ratio);
-      });
-    }, onError: (_, _) => _removeListener());
-    stream.addListener(_listener!);
-  }
-
-  void _removeListener() {
-    if (_listener case final listener?) _stream?.removeListener(listener);
-    _listener = null;
+    _dimensionLoader.load(
+      image,
+      onSize: (size) {
+        if (mounted) widget.onAspectRatio?.call(size.width / size.height);
+      },
+    );
   }
 
   @override
   void dispose() {
-    _removeListener();
+    _dimensionLoader.cancelAll();
     super.dispose();
   }
 

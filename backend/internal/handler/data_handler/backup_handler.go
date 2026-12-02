@@ -1,5 +1,7 @@
 package data_handler
 
+// 处理用户数据增量合并与在线编辑写入，串行协调附件暂存、引用校验与失败回滚。
+
 import (
 	"bytes"
 	"encoding/json"
@@ -12,17 +14,21 @@ import (
 	"path/filepath"
 	"sync"
 
+	"monarch/internal/galleryfs"
 	"monarch/internal/repository/data_repo"
 
 	"github.com/gin-gonic/gin"
 )
 
+// backupMu 串行化附件目录替换、数据库合并与偏好文件读写，避免并发写入互相覆盖。
 var backupMu sync.Mutex
 
+// BackupHandler 处理客户端增量合并备份（接受 application/json 或含 files 附件的 multipart 表单；preferences 仅接受 multipart）。
 func BackupHandler(c *gin.Context) {
 	backup(c, false)
 }
 
+// EditHandler 处理在线编辑写入，强制要求 base_cursor 做乐观并发校验（仅支持 booklet / essay）。
 func EditHandler(c *gin.Context) {
 	backup(c, true)
 }
@@ -78,7 +84,7 @@ func backup(c *gin.Context, guarded bool) {
 		uploads = c.Request.MultipartForm.File["files"]
 	}
 	for _, file := range uploads {
-		if !validImageName(file.Filename) || file.Size == 0 {
+		if !galleryfs.IsSafeFileName(file.Filename) || file.Size == 0 {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "无效的图片文件: " + file.Filename})
 			return
 		}

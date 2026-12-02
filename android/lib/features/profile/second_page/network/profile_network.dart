@@ -1,3 +1,5 @@
+// 网络设置页面：维护 Monarch API Key、多组服务器地址配置、mDNS 局域网发现及单主机连通性测试。
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:torrid/app/theme/theme_book.dart';
@@ -5,6 +7,7 @@ import 'package:torrid/core/constants/spacing.dart';
 import 'package:torrid/core/modals/snack_bar.dart';
 import 'package:torrid/providers/network_config/network_config_provider.dart';
 
+/// 个人模块“网络设置”二级页面，状态与持久化委托给 `networkConfigManagerProvider`。
 class ProfileNetwork extends ConsumerStatefulWidget {
   const ProfileNetwork({super.key});
 

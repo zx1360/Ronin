@@ -25,14 +25,17 @@ import (
 	"monarch/internal/repository/gallery_repo"
 )
 
+// Default 为全局 AI 引擎实例，在服务端启动时初始化并挂载。
 var Default *Engine
 
+// MediaItem 表示单条已解析输入图源的待处理媒体条目。
 type MediaItem struct {
 	MediaID string
 	Path    string
 	Tier    string
 }
 
+// Engine 统一管理 AI 侧车、Ollama、内存检索索引与单 worker 任务循环。
 type Engine struct {
 	rt      *runtimeStore
 	started bool
@@ -65,6 +68,7 @@ type Engine struct {
 	clusterRun      sync.Mutex
 }
 
+// RunInfo 记录最近一次批量处理的进度快照，供状态接口轮询展示。
 type RunInfo struct {
 	Capability string    `json:"capability"`
 	Total      int       `json:"total"`
@@ -74,6 +78,7 @@ type RunInfo struct {
 	Running    bool      `json:"running"`
 }
 
+// New 构造 AI 引擎并初始化各能力侧车、Ollama 客户端与内存索引（后台循环需调用 Start 启动）。
 func New(store *config.ConfigStore, cfg config.AiConfig) *Engine {
 	rt := newRuntimeStore(store, cfg)
 	if store != nil {
@@ -98,10 +103,16 @@ func New(store *config.ConfigStore, cfg config.AiConfig) *Engine {
 	return e
 }
 
+// SetPauseStore 绑定 ops_web.json 配置存储，用于读取和持久化 worker 暂停状态。
 func (e *Engine) SetPauseStore(store *config.OpsStore) { e.pauseStore = store }
-func (e *Engine) Config() config.AiConfig              { return e.rt.Config() }
-func (e *Engine) ConfigPath() string                   { return e.rt.StorePath() }
 
+// Config 返回当前运行时 AI 配置快照。
+func (e *Engine) Config() config.AiConfig { return e.rt.Config() }
+
+// ConfigPath 返回运行时配置文件路径（空串表示仅使用内存配置）。
+func (e *Engine) ConfigPath() string { return e.rt.StorePath() }
+
+// Start 回收异常中断遗留的 running 任务，并启动空闲回收、对账入队与任务执行循环。
 func (e *Engine) Start(parent context.Context) {
 	cfg := e.Config()
 	if !cfg.Enabled {
@@ -171,6 +182,7 @@ func (e *Engine) reapLoop(ctx context.Context) {
 	}
 }
 
+// Stop 幂等停止后台循环并回收全部侧车与自拉 Ollama 子进程。
 func (e *Engine) Stop() {
 	e.stopOnce.Do(func() {
 		if e.cancel != nil {
@@ -203,6 +215,7 @@ func (e *Engine) persistPaused(paused bool) {
 	}
 }
 
+// Wake 非阻塞唤醒任务 worker，立即检查待执行队列。
 func (e *Engine) Wake() {
 	select {
 	case e.wake <- struct{}{}:
@@ -210,6 +223,7 @@ func (e *Engine) Wake() {
 	}
 }
 
+// NotifyMediaImported 通知对账循环扫描新入库媒体并按自动能力入队。
 func (e *Engine) NotifyMediaImported() {
 	select {
 	case e.reconcileWake <- struct{}{}:
@@ -221,10 +235,12 @@ func (e *Engine) sidecars() []*Sidecar {
 	return []*Sidecar{e.embed, e.text, e.face, e.ocr}
 }
 
+// MediaAbsPath 将相对路径解析为画廊原图目录下的绝对路径。
 func MediaAbsPath(filePath string) string {
 	return filepath.Join(config.AppConf.GalleryDir, galleryfs.Media, filepath.FromSlash(filePath))
 }
 
+// PreviewAbsPath 将相对路径解析为 256 预览图目录下的绝对路径；输入为空时返回空串。
 func PreviewAbsPath(previewPath *string) string {
 	if previewPath == nil || strings.TrimSpace(*previewPath) == "" {
 		return ""
@@ -232,6 +248,7 @@ func PreviewAbsPath(previewPath *string) string {
 	return filepath.Join(config.AppConf.GalleryDir, galleryfs.Preview, filepath.FromSlash(*previewPath))
 }
 
+// ThumbAbsPath 将相对路径解析为缩略图目录下的绝对路径；输入为空时返回空串。
 func ThumbAbsPath(thumbPath *string) string {
 	if thumbPath == nil || strings.TrimSpace(*thumbPath) == "" {
 		return ""
@@ -239,7 +256,7 @@ func ThumbAbsPath(thumbPath *string) string {
 	return filepath.Join(config.AppConf.GalleryDir, galleryfs.Thumbs, filepath.FromSlash(*thumbPath))
 }
 
-func (e *Engine) resolveItems(capability string, mediaIDs []string) ([]MediaItem, []string, error) {
+func (e *Engine) resolveItems(ctx context.Context, capability string, mediaIDs []string) ([]MediaItem, []string, error) {
 	ids, err := parseUUIDs(mediaIDs)
 	if err != nil {
 		return nil, nil, err
@@ -253,7 +270,7 @@ func (e *Engine) resolveItems(capability string, mediaIDs []string) ([]MediaItem
 	items := make([]MediaItem, 0, len(assets))
 	var missing []string
 	for _, asset := range assets {
-		source, err := resolveSource(mediaPaths{
+		source, err := resolveSource(ctx, mediaPaths{
 			Preview: PreviewAbsPath(asset.PreviewPath),
 			Thumb:   ThumbAbsPath(asset.ThumbPath),
 			Media:   MediaAbsPath(asset.FilePath),
@@ -268,8 +285,8 @@ func (e *Engine) resolveItems(capability string, mediaIDs []string) ([]MediaItem
 }
 
 // ResolveChatImages 把媒体 ID 批量解析为 base64（键为小写标准 UUID），返回不可用的 ID 列表。
-func (e *Engine) ResolveChatImages(mediaIDs []string) (map[string]string, []string, error) {
-	items, _, err := e.resolveItems(model.CapVLM, mediaIDs)
+func (e *Engine) ResolveChatImages(ctx context.Context, mediaIDs []string) (map[string]string, []string, error) {
+	items, _, err := e.resolveItems(ctx, model.CapVLM, mediaIDs)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -298,6 +315,7 @@ func (e *Engine) ResolveChatImages(mediaIDs []string) (map[string]string, []stri
 	return images, missing, nil
 }
 
+// IgnoredDuplicates 返回用户已标记忽略的疑似重复媒体列表。
 func (e *Engine) IgnoredDuplicates() ([]model.MediaAsset, error) {
 	ids, err := ai_repo.ListDuplicateIgnoreIDs()
 	if err != nil {
@@ -313,6 +331,7 @@ func (e *Engine) setRun(info RunInfo) {
 	e.runMu.Unlock()
 }
 
+// LastRun 返回最近一次批量运行的进度快照副本（未运行过时返回 nil）。
 func (e *Engine) LastRun() *RunInfo {
 	e.runMu.RLock()
 	defer e.runMu.RUnlock()

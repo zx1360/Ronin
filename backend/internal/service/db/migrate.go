@@ -1,10 +1,14 @@
 package db
 
+// 增量列迁移与用户数据同步前置条件维护（移除破坏同步时间戳的触发器并确保隐藏根标签存在）。
+
 import (
 	"context"
 	"database/sql"
 	"fmt"
 	"log"
+
+	"monarch/internal/model"
 )
 
 type addedColumn struct {
@@ -48,15 +52,16 @@ func ensureColumns(ctx context.Context, tx *sql.Tx) error {
 }
 
 func ensureUserDataSync(ctx context.Context, tx *sql.Tx) error {
-	// 同步版本由客户端提供；旧触发器会破坏其时间顺序。
+	// 同步时间戳由客户端写入；移除可能覆盖 updated_at 的触发器以免破坏合并顺序。
 	for _, table := range []string{"essay_articles", "essay_labels", "essay_year_summaries", "booklet_styles", "booklet_records"} {
 		if _, err := tx.ExecContext(ctx, "DROP TRIGGER IF EXISTS trg_"+table+"_updated_at"); err != nil {
 			return err
 		}
 	}
 	_, err := tx.ExecContext(ctx, `INSERT INTO essay_labels(id,name)
-		SELECT '00000000-0000-4000-8000-000000000001','隐藏'
-		WHERE NOT EXISTS (SELECT 1 FROM essay_labels WHERE id='00000000-0000-4000-8000-000000000001' OR (name='隐藏' AND parent_id IS NULL))`)
+		SELECT ?, ?
+		WHERE NOT EXISTS (SELECT 1 FROM essay_labels WHERE id = ? OR (name = ? AND parent_id IS NULL))`,
+		model.HiddenEssayLabelID, model.HiddenEssayLabelName, model.HiddenEssayLabelID, model.HiddenEssayLabelName)
 	return err
 }
 

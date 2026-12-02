@@ -1,10 +1,12 @@
+// 复核与关联媒体列表使用的在线缩略图组件（按 mediaId 加载并限制解码尺寸）。
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:torrid/features/gallery/services/gallery_api_service.dart';
 import 'package:torrid/providers/api_client/api_client_provider.dart';
 
-String mediaFileName(String path) => path.split(RegExp(r'[/\\]')).last;
-
+/// 仅凭媒体 ID 展示的在线缩略图：优先取 `preview` 并在失败时降级到 `thumb`，解码边长限 256px。
 class ReviewThumbnail extends ConsumerWidget {
   const ReviewThumbnail({super.key, required this.id});
 
@@ -19,7 +21,7 @@ class ReviewThumbnail extends ConsumerWidget {
     Widget image(String type, ImageErrorWidgetBuilder onError) => Image(
       image: ResizeImage(
         CachedNetworkImageProvider(
-          '${api.baseUrl}/API/gallery/$id/$type',
+          galleryMediaUrlById(api.baseUrl, id, type: type),
           headers: api.headers,
         ),
         width: 256,

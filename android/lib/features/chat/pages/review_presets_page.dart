@@ -1,3 +1,5 @@
+// 回顾角色与语气预设编辑页：本地草稿编辑并在保存时整体替换服务端权威列表。
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:torrid/app/theme/theme_book.dart';

@@ -1,3 +1,4 @@
+// 随笔派生状态 Provider：标签计数与路径映射、年度汇总、年份索引及筛选排序后的随笔列表。
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -89,6 +90,7 @@ Future<List<Essay>> filteredEssays(Ref ref) async {
         item,
   ];
 
+  // 默认倒序直接复用数据库查询顺序；随机排序以 randomSeed 哈希保证同一轮展示稳定。
   if (settings.sortType == SortType.random) {
     filtered.sort((a, b) {
       final order = Object.hash(
@@ -114,6 +116,7 @@ FutureOr<List<Essay>> yearEssays(Ref ref, {required String year}) {
       if (essay.year == targetYear) essay,
   ];
 
+  // 已有稳定数据时同步切片返回，避免切换年份标签页时短暂闪烁加载态。
   final filtered = ref.watch(filteredEssaysProvider).asData;
   if (filtered != null && !filtered.isLoading) {
     return selectYear(filtered.value);

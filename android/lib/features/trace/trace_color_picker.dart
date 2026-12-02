@@ -1,8 +1,10 @@
+// 场景 HSV 色盘与 #RRGGBB 十六进制取色弹窗。
+
 import 'package:flutter/material.dart';
+import 'package:torrid/features/trace/trace_scene.dart';
+import 'package:torrid/features/trace/trace_ui.dart';
 
-import 'trace_scene.dart';
-import 'trace_ui.dart';
-
+/// 弹出场景颜色选择器，确认后返回规范化的 `#RRGGBB` 色值，取消返回 `null`。
 Future<String?> pickTraceColor(BuildContext context, String initial) =>
     showDialog<String>(
       context: context,

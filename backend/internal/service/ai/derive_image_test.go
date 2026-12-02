@@ -1,6 +1,10 @@
 package ai
 
+// AI 1024 派生图生成、缓存命中与缺失回退测试。
+
 import (
+	"context"
+	"errors"
 	"image"
 	"image/color"
 	"image/jpeg"
@@ -47,7 +51,7 @@ func TestResolveSourceGeneratesAITier(t *testing.T) {
 	writePlainJPEG(t, preview, 2400, 1800)
 	paths := mediaPaths{Preview: preview}
 
-	source, err := resolveSource(paths, model.TierAI, uuid.Nil)
+	source, err := resolveSource(context.Background(), paths, model.TierAI, uuid.Nil)
 	if err != nil {
 		t.Fatalf("解析 AI 档失败: %v", err)
 	}
@@ -77,7 +81,7 @@ func TestResolveSourceGeneratesAITier(t *testing.T) {
 	}
 
 	// 第二次应直接命中缓存（不再生成）
-	cached, err := resolveSource(paths, model.TierAI, uuid.Nil)
+	cached, err := resolveSource(context.Background(), paths, model.TierAI, uuid.Nil)
 	if err != nil || cached.Path != derived || cached.Tier != model.TierAI {
 		t.Fatalf("缓存命中失败: %+v err=%v", cached, err)
 	}
@@ -92,14 +96,14 @@ func TestResolveSourcePreviewTier(t *testing.T) {
 	writePlainJPEG(t, preview, 256, 192)
 	paths := mediaPaths{Preview: preview}
 
-	source, err := resolveSource(paths, model.TierPreview, uuid.Nil)
+	source, err := resolveSource(context.Background(), paths, model.TierPreview, uuid.Nil)
 	if err != nil {
 		t.Fatalf("解析 256 档失败: %v", err)
 	}
 	if source.Tier != model.TierPreview {
 		t.Fatalf("档位不符: %q", source.Tier)
 	}
-	if _, err := os.Stat(filepath.Join(gallery, "AI")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(gallery, "AI")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("256 档不应生成 AI 派生图")
 	}
 }
@@ -120,7 +124,7 @@ func TestResolveSourcePrefersOriginal(t *testing.T) {
 		Preview: preview,
 		Media:   original,
 	}
-	source, err := resolveSource(paths, model.TierAI, uuid.Nil)
+	source, err := resolveSource(context.Background(), paths, model.TierAI, uuid.Nil)
 	if err != nil {
 		t.Fatalf("解析 AI 档失败: %v", err)
 	}
@@ -138,11 +142,10 @@ func TestResolveSourcePrefersOriginal(t *testing.T) {
 	}
 }
 
-// TestResolveSourceFallsBackWhenNoImage 图源全部缺失时报告不可用，
-// 而不是把原图当作推理输入。
+// TestResolveSourceFallsBackWhenNoImage 派生图与原图全部缺失时返回不可用错误。
 func TestResolveSourceFallsBackWhenNoImage(t *testing.T) {
 	config.AppConf.GalleryDir = t.TempDir()
-	if _, err := resolveSource(mediaPaths{}, model.TierAI, uuid.Nil); err == nil {
+	if _, err := resolveSource(context.Background(), mediaPaths{}, model.TierAI, uuid.Nil); err == nil {
 		t.Fatal("无图源时应报错")
 	}
 }

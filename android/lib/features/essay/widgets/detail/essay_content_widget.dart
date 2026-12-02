@@ -1,3 +1,4 @@
+// 随笔详情正文与留言区组件：展示元信息、标签操作（当天删除/续写草稿）、正文、配图九宫格与可编辑留言列表。
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -18,6 +19,7 @@ import 'package:torrid/core/widgets/mood_selector/mood_selector.dart';
 
 final _fmtEssayDateTime = DateFormat('yyyy年MM月dd日 HH:mm');
 
+/// 随笔详情主内容视图；仅当随笔为当日创建时显示删除入口，支持复制正文、双击全屏看图及就地编辑留言。
 class EssayContentWidget extends ConsumerWidget {
   final Essay essay;
   const EssayContentWidget({super.key, required this.essay});
@@ -94,7 +96,7 @@ class EssayContentWidget extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // 日期和字数, 赋值文本内容按钮
+        // 日期、心情、字数与复制文本内容按钮
         Wrap(
           alignment: WrapAlignment.spaceBetween,
           crossAxisAlignment: WrapCrossAlignment.center,
@@ -112,7 +114,6 @@ class EssayContentWidget extends ConsumerWidget {
                     context,
                   ).textTheme.bodySmall?.copyWith(color: Colors.grey[600]),
                 ),
-                // 心情显示
                 if (essay.mood != null) ...[
                   MoodDisplay(mood: essay.mood, iconSize: 18, showLabel: true),
                 ],
@@ -127,7 +128,6 @@ class EssayContentWidget extends ConsumerWidget {
                     context,
                   ).textTheme.bodySmall?.copyWith(color: Colors.grey[600]),
                 ),
-                // 复制文本按钮.
                 IconButton(
                   onPressed: () {
                     Clipboard.setData(
@@ -147,7 +147,6 @@ class EssayContentWidget extends ConsumerWidget {
 
         const SizedBox(height: 16),
 
-        // 标签
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
@@ -234,7 +233,6 @@ class EssayContentWidget extends ConsumerWidget {
           const SizedBox(height: 16),
         ],
 
-        // 内容
         Text(
           essay.content,
           style: Theme.of(
@@ -245,7 +243,6 @@ class EssayContentWidget extends ConsumerWidget {
 
         const SizedBox(height: 24),
 
-        // 图片
         if (essay.imgs.isNotEmpty)
           Column(
             children: [
@@ -276,7 +273,6 @@ class EssayContentWidget extends ConsumerWidget {
             ],
           ),
 
-        // 留言区标题
         Text(
           '留言',
           style: Theme.of(
@@ -285,7 +281,6 @@ class EssayContentWidget extends ConsumerWidget {
         ),
         const Divider(height: 24),
 
-        // 留言列表
         if (essay.messages.isEmpty)
           Text(
             '暂无留言',

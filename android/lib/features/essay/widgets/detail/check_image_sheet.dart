@@ -1,11 +1,11 @@
+// 随笔详情页全屏图片查看器：通过 Dialog.fullscreen 与 PhotoView 实现本地图片缩放与拖拽浏览。
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:photo_view/photo_view.dart';
 import 'package:torrid/core/services/io/io_service.dart';
 
-/// 双击图片大图展示（支持缩放和滚动）
-/// 使用 PhotoView 实现，支持长图滚动查看
+/// 以全屏 `Dialog.fullscreen` 弹窗展示本地相对路径 [path] 对应的大图，支持缩放与长图拖拽查看。
 void showBigScaledImage(BuildContext context, String path) {
   showDialog(
     context: context,
@@ -14,7 +14,6 @@ void showBigScaledImage(BuildContext context, String path) {
   );
 }
 
-/// 全屏图片查看器组件
 class _FullScreenImageViewer extends StatefulWidget {
   final String relativePath;
 
@@ -60,7 +59,6 @@ class _FullScreenImageViewerState extends State<_FullScreenImageViewer> {
       backgroundColor: Colors.black,
       child: Stack(
         children: [
-          // 图片查看区域
           if (_isLoading)
             const Center(child: CircularProgressIndicator(color: Colors.white))
           else if (_error != null || _imageFile == null)
@@ -101,7 +99,6 @@ class _FullScreenImageViewerState extends State<_FullScreenImageViewer> {
               ),
             ),
 
-          // 关闭按钮
           Positioned(
             right: 16,
             top: MediaQuery.of(context).padding.top + 16,

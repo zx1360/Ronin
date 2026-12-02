@@ -1,3 +1,4 @@
+// 随笔浏览筛选设置面板：控制排序方式、隐藏随笔可见性以及标签的包含/排除（含子标签或仅本级）规则。
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:torrid/features/essay/models/label_tree.dart';
@@ -6,6 +7,7 @@ import 'package:torrid/features/essay/providers/setting_provider.dart';
 import 'package:torrid/features/essay/providers/status_provider.dart';
 import 'package:torrid/features/essay/widgets/label_selector.dart';
 
+/// 随笔浏览设置底部弹窗内容，直接读写 [browseManagerProvider] 并提供标签层级管理入口。
 class SettingWidget extends ConsumerStatefulWidget {
   const SettingWidget({super.key});
 

@@ -1,3 +1,9 @@
+"""漫画业务调度层：串联站点适配器、SQLite 持久化与本地存储目录。
+
+供 comix.cli 与 scripts/check_updates.py 共用，负责全站搜索登记、并发增量下载、
+连载追更、站点章节对齐、封面维护以及进程中断残留回收。
+"""
+
 from __future__ import annotations
 
 import shutil
@@ -5,17 +11,17 @@ import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import asdict
 from pathlib import Path
-from typing import Optional
 
 from . import config, db
 from .adapters import all_adapters, get_adapter
-from .models import ChapterInfo
+from .adapters.base import BaseAdapter
+from .models import ChapterInfo, ComicDetail
 
 
 class CandidateChoiceRequired(Exception):
     """多候选时未指定选择，携带候选列表供上层展示/选择。"""
 
-    def __init__(self, candidates: list[dict]):
+    def __init__(self, candidates: list[dict]) -> None:
         self.candidates = candidates
         super().__init__(f"存在 {len(candidates)} 个候选，需要指定 --pick 或 --site")
 
@@ -86,7 +92,7 @@ def search_all(name: str, per_site: int = 10) -> dict:
 
 
 def _resolve_candidate(
-    candidates: list[dict], site_code: Optional[str], pick: Optional[int]
+    candidates: list[dict], site_code: str | None, pick: int | None
 ) -> dict:
     """从候选列表解析用户选择。"""
     if not candidates:
@@ -104,6 +110,7 @@ def _resolve_candidate(
 
 
 def _refresh_comic_meta(comic: dict, chapters: list[dict]) -> None:
+    """按当前已登记章节重算并回写 comics 表的总章数与最大章节号。"""
     db.update_comic_meta(
         comic["id"],
         title=comic["title"],
@@ -115,7 +122,8 @@ def _refresh_comic_meta(comic: dict, chapters: list[dict]) -> None:
     )
 
 
-def _select_comics(comic_id: Optional[int], all_comics: bool, *, require_filter: bool = False) -> list[dict]:
+def _select_comics(comic_id: int | None, all_comics: bool, *, require_filter: bool = False) -> list[dict]:
+    """按 comic_id 或 all_comics 解析目标漫画列表；require_filter=True 时缺省抛 NotFound。"""
     if comic_id is not None:
         comic = db.get_comic(comic_id)
         if not comic:
@@ -130,10 +138,16 @@ def _select_comics(comic_id: Optional[int], all_comics: bool, *, require_filter:
 # 添加漫画
 
 
-def _register_comic(site_code: str, detail, download: bool, range_spec: str | None,
-                    latest_n: int | None) -> dict:
+def _register_comic(
+    site_code: str,
+    detail: ComicDetail,
+    download: bool,
+    range_spec: str | None,
+    latest_n: int | None,
+) -> dict:
     """按已解析的 ComicDetail 登记漫画与章节，可选增量下载。"""
     site = db.get_site_by_code(site_code)
+    assert site is not None
     existing = db.find_comic_by_site(site["id"], detail.comic.site_comic_id)
 
     if existing:
@@ -155,6 +169,7 @@ def _register_comic(site_code: str, detail, download: bool, range_spec: str | No
     db.insert_chapters(comic_id, site["id"], [asdict(ch) for ch in detail.chapters])
 
     comic = db.get_comic(comic_id)
+    assert comic is not None
     chapters = db.list_chapters(comic_id)
     _refresh_comic_meta(comic, chapters)
 
@@ -165,7 +180,7 @@ def _register_comic(site_code: str, detail, download: bool, range_spec: str | No
         if c["id"] != comic_id
     ]
 
-    result = {
+    result: dict = {
         "comic_id": comic_id,
         "title": comic["title"],
         "site": comic["site_code"],
@@ -183,11 +198,11 @@ def _register_comic(site_code: str, detail, download: bool, range_spec: str | No
 
 def add_comic(
     name: str,
-    site_code: Optional[str] = None,
-    pick: Optional[int] = None,
+    site_code: str | None = None,
+    pick: int | None = None,
     download: bool = True,
-    range_spec: Optional[str] = None,
-    latest_n: Optional[int] = None,
+    range_spec: str | None = None,
+    latest_n: int | None = None,
 ) -> dict:
     """按名称搜索并添加漫画（候选选择后走 _register_comic）。"""
     ensure_sites()
@@ -195,6 +210,7 @@ def add_comic(
     candidate = _resolve_candidate(search_result["candidates"], site_code, pick)
 
     adapter = get_adapter(candidate["site"])
+    assert adapter is not None
     detail = adapter.get_chapters(candidate["detail_url"])
     result = _register_comic(candidate["site"], detail, download, range_spec, latest_n)
     result["search_errors"] = search_result["errors"]
@@ -205,20 +221,21 @@ def add_by_url(
     site_code: str,
     detail_url: str,
     download: bool = True,
-    range_spec: Optional[str] = None,
-    latest_n: Optional[int] = None,
+    range_spec: str | None = None,
+    latest_n: int | None = None,
 ) -> dict:
     """跳过搜索，按详情页 URL 添加漫画。"""
     ensure_sites()
-    if not get_adapter(site_code):
+    adapter = get_adapter(site_code)
+    if adapter is None:
         raise NotFound(f"未知站点: {site_code}")
-    detail = get_adapter(site_code).get_chapters(detail_url)
+    detail = adapter.get_chapters(detail_url)
     return _register_comic(site_code, detail, download, range_spec, latest_n)
 
 # 下载（增量）
 
 
-def _parse_range(range_spec: Optional[str]) -> Optional[set[int]]:
+def _parse_range(range_spec: str | None) -> set[int] | None:
     """解析章节区间："1-5,8,10-12" -> {1,2,3,4,5,8,10,11,12}。
 
     非法输入抛带明确说明的 ValueError（CLI 转为 ok=false/退出码 1），
@@ -252,10 +269,10 @@ def _parse_range(range_spec: Optional[str]) -> Optional[set[int]]:
 
 def download_comic(
     comic_id: int,
-    range_spec: Optional[str] = None,
-    latest_n: Optional[int] = None,
+    range_spec: str | None = None,
+    latest_n: int | None = None,
     retry_failed: bool = True,
-    chapter_ids: Optional[list[int]] = None,
+    chapter_ids: list[int] | None = None,
     sync_site: bool = True,
 ) -> dict:
     """增量下载未完成的章节，并补齐已落盘但未写入的图片索引。
@@ -276,7 +293,7 @@ def download_comic(
     recovered_tasks = db.recover_running_tasks(comic_id)
     removed_dirs = _cleanup_downloading_dirs(comic["rel_dir"])
     if recovered_tasks or removed_dirs:
-        # 进度日志走 stderr（--json 模式下不污染 stdout 的 JSON）
+        # 进度日志走 stderr（避免污染 stdout 的 JSON）
         print(
             f"已回收中断残留: 任务{recovered_tasks}个, 临时目录{removed_dirs}个",
             file=sys.stderr, flush=True,
@@ -333,7 +350,7 @@ def download_comic(
 
     # 失败章节整章重试一轮，报告最终结果。
     for last_attempt in (False, True):
-        retry_ids = set()
+        retry_ids: set[int] = set()
         with ThreadPoolExecutor(max_workers=adapter.max_workers) as pool:
             for future in as_completed([pool.submit(_download, ch) for ch in remaining]):
                 result = future.result()
@@ -373,7 +390,7 @@ def download_comic(
     }
 
 
-def _sync_chapters_from_site(comic: dict, adapter) -> dict:
+def _sync_chapters_from_site(comic: dict, adapter: BaseAdapter) -> dict:
     """向站点拉取章节列表并与本地对比，补登记缺失章节（不下载）。
 
     返回 {"site_total": n, "registered": m, "added": k, "renumbered": j, "error": ""}。
@@ -410,39 +427,60 @@ def _ensure_cover_image(comic_id: int) -> str:
     return cover
 
 
-def repair_covers(comic_id: Optional[int] = None) -> dict:
+def _repair_covers(
+    comics: list[dict], comic_id: int | None = None
+) -> tuple[dict, dict[int, str]]:
+    """校验并修复指定漫画列表的 cover_image，返回修复摘要与各漫画最终封面映射。"""
+    first_images = db.first_images_by_comic(comic_id)
+
+    fixed: list[dict] = []
+    cleared: list[dict] = []
+    final_covers: dict[int, str] = {}
+    for comic in comics:
+        cid = comic["id"]
+        old = comic.get("cover_image") or ""
+        new = first_images.get(cid, "")
+        if old == new or (old and _cover_file_exists(old)):
+            final_covers[cid] = old
+            continue
+        db.set_cover_image(cid, new, force=True)
+        final_covers[cid] = new
+        item = {"comic_id": cid, "title": comic["title"], "old": old, "new": new}
+        (fixed if new else cleared).append(item)
+    report = {
+        "checked": len(comics),
+        "fixed": len(fixed),
+        "cleared": len(cleared),
+        "items": fixed + cleared,
+    }
+    return report, final_covers
+
+
+def repair_covers(comic_id: int | None = None) -> dict:
     """保留有效封面，否则改用已下载章节的首图。"""
     if comic_id is None:
         comics = db.list_comics()
     else:
         comic = db.get_comic(comic_id)
         comics = [comic] if comic else []
-    first_images = db.first_images_by_comic(comic_id)
-
-    fixed: list[dict] = []
-    cleared: list[dict] = []
-    for comic in comics:
-        old = comic.get("cover_image") or ""
-        new = first_images.get(comic["id"], "")
-        if old == new or (old and _cover_file_exists(old)):
-            continue
-        db.set_cover_image(comic["id"], new, force=True)
-        item = {"comic_id": comic["id"], "title": comic["title"],
-                "old": old, "new": new}
-        (fixed if new else cleared).append(item)
-    return {"checked": len(comics), "fixed": len(fixed), "cleared": len(cleared),
-            "items": fixed + cleared}
+    report, _ = _repair_covers(comics, comic_id)
+    return report
 
 
 def _cover_file_exists(rel_path: str) -> bool:
-    """cover_image 是形如 comics/{comic_id}/{chapter_id}/001.jpg 的相对路径，
-    对应存储根下去掉 `comics/` 前缀的位置。"""
-    rel = rel_path[7:] if rel_path.startswith("comics/") else rel_path
-    return (Path(config.COMIC_STORAGE_ROOT) / rel).is_file()
+    """校验 cover_image 指向的本地文件存在且位于漫画存储根内。"""
+    try:
+        return Path(config.storage_path(rel_path)).is_file()
+    except ValueError:
+        return False
 
 
-def check_updates(comic_id: Optional[int] = None, all_comics: bool = False,
-                  download: bool = False, latest_n: Optional[int] = None) -> dict:
+def check_updates(
+    comic_id: int | None = None,
+    all_comics: bool = False,
+    download: bool = False,
+    latest_n: int | None = None,
+) -> dict:
     """检查连载更新：对比站内最新章节与本地已登记章节。
 
     download=True 时自动登记并下载新章节（增量）。
@@ -452,7 +490,7 @@ def check_updates(comic_id: Optional[int] = None, all_comics: bool = False,
 
     reports: list[dict] = []
     for comic in comics:
-        # 本地历史资源（legacy）无来源站点，跳过连载更新
+        # legacy 站点无在线来源，跳过连载更新
         if comic["site_code"] == "legacy":
             continue
         existing_before = db.list_chapters(comic["id"])
@@ -496,7 +534,7 @@ def check_updates(comic_id: Optional[int] = None, all_comics: bool = False,
         stale_chapters = [ch for ch in existing_before if ch["url"] not in site_urls]
         # 注意：详情页可能截断章节列表（只显示最近 N 章），new 按 URL 去重即可
 
-        report = {
+        report: dict = {
             **base,
             "site_total": len(detail.chapters),
             "latest_site_no": max((ch.chapter_no for ch in detail.chapters), default=0),
@@ -525,6 +563,7 @@ def check_updates(comic_id: Optional[int] = None, all_comics: bool = False,
 
         if download:
             site = db.get_site_by_code(comic["site_code"])
+            assert site is not None
             # 登记的最终序号可能因序号让位（collision bump）而与站点序号不同，
             # 因此以 insert_chapters 的返回值为准，避免下载到错误章节。
             inserted_ids: list[int] = []
@@ -552,17 +591,21 @@ def check_updates(comic_id: Optional[int] = None, all_comics: bool = False,
     return {"reports": reports}
 
 
-def sync_comics(comic_id: Optional[int] = None, all_comics: bool = False,
-                fix_covers: bool = True, register: bool = True,
-                force_covers: bool = False) -> dict:
+def sync_comics(
+    comic_id: int | None = None,
+    all_comics: bool = False,
+    fix_covers: bool = True,
+    register: bool = True,
+    force_covers: bool = False,
+) -> dict:
     """按站点章节列表校正本地登记数据：
 
     1. register=True 时把站点已上线但本地未登记的章节补登记；
-    2. 把本地已登记章节的 chapter_no 校正到站点顺序（旧数据错位的修复手段）；
-    3. fix_covers=True 时修复/补齐封面。
+    2. 把本地已登记章节的 chapter_no 校正到站点顺序；
+    3. fix_covers=True 时统一校验并补齐/修复封面。
 
     已下载章节的磁盘文件与状态不受影响（rel_dir 不变，仅序号标签变化）。
-    `stale` 为本地有、站点已下架（改版删除）的章节数，供人工判断。
+    `missing_on_site` 为本地有、站点已下架（改版删除）的章节数，供人工判断。
     """
     ensure_sites()
     comics = _select_comics(comic_id, all_comics, require_filter=True)
@@ -603,11 +646,9 @@ def sync_comics(comic_id: Optional[int] = None, all_comics: bool = False,
         site_urls = {ch["url"] for ch in site_chapters}
         entry["missing_on_site"] = sum(1 for ch in chapters_now if ch["url"] not in site_urls)
         _refresh_comic_meta(comic, chapters_now)
-        if fix_covers:
-            entry["cover"] = _ensure_cover_image(comic["id"])
         results.append(entry)
 
-    summary = {
+    summary: dict = {
         "comics": len(results),
         "added": sum(r["added"] for r in results),
         "renumbered": sum(r["renumbered"] for r in results),
@@ -615,7 +656,11 @@ def sync_comics(comic_id: Optional[int] = None, all_comics: bool = False,
         "results": results,
     }
     if fix_covers:
-        summary["covers"] = repair_covers(comic_id)
+        cover_report, final_covers = _repair_covers(comics, comic_id)
+        for entry in results:
+            if not entry["error"]:
+                entry["cover"] = final_covers.get(entry["comic_id"], "")
+        summary["covers"] = cover_report
     return summary
 
 # 删除与查询

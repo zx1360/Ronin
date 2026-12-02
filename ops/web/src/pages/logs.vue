@@ -1,13 +1,21 @@
 <script setup>
+// 任务与日志子视图（作为 /tasks「任务与日志」Tab 子视图使用）：聚合媒体库与漫画任务、日志流过滤与取消/中断控制。
+
 import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue';
 import { useApi } from '../api.js';
 import { state, toast, confirmAction, navigate, routeQuery } from '../store.js';
 import Card from '../components/Card.vue';
 import Placeholder from '../components/Placeholder.vue';
 import { useAction, useLatest, usePolling } from '../composables.js';
-import { fetchTasks, taskPath, taskSources } from '../tasks.js';
+import {
+  fetchTasks,
+  taskDisplayStatusKind,
+  taskDisplayStatusText,
+  taskPath,
+  taskSources,
+  taskSummary,
+} from '../tasks.js';
 import { formatClock, formatTime, taskActive } from '../utils.js';
-import { taskSummary, comixStatusText, comixStatusKind } from './comix/helpers.js';
 
 const api = useApi();
 const { busy: stopping, run: runStop } = useAction(api);
@@ -26,6 +34,7 @@ const outputRef = ref(null);
 const selected = computed(() => tasks.value.find((item) => item.key === selectedKey.value) || null);
 const summary = computed(() => taskSummary(detail.value));
 
+// 并发拉取各任务源：单个来源失败时保留该来源上次快照并上报错误，避免冲掉另一来源列表。
 const collect = async (signal) => {
   const sources = Object.keys(taskSources);
   const results = await Promise.allSettled(sources.map((source) => fetchTasks(api, source, signal)));
@@ -106,7 +115,7 @@ const selectTask = async (key) => {
 
 const stop = async () => {
   const task = selected.value;
-  if (!task || stopping.value || !await confirmAction(`取消或中断「${task.name}」？`, { danger: true })) return;
+  if (!task || !await confirmAction(`取消或中断「${task.name}」？`, { danger: true })) return;
   await runStop(async () => {
     await api.post(`${taskPath(task.source, task.id)}/stop`);
     await refresh();
@@ -163,7 +172,7 @@ const copyAll = async () => {
             <tr v-for="task in tasks" :key="task.key" :class="{ 'selected-row': selectedKey === task.key }">
               <td>{{ taskSources[task.source].label }}</td>
               <td>{{ task.name }}</td>
-              <td><span class="badge" :class="comixStatusKind(task)">{{ comixStatusText(task) }}</span></td>
+              <td><span class="badge" :class="taskDisplayStatusKind(task)">{{ taskDisplayStatusText(task) }}</span></td>
               <td>{{ formatTime(task.started_at) }}</td>
               <td><button class="ghost sm" @click="selectTask(task.key)">查看结果与日志</button></td>
             </tr>
@@ -174,7 +183,7 @@ const copyAll = async () => {
     <div v-if="selected" class="task-output" ref="outputRef">
       <Card :title="selected.name">
         <template #actions>
-          <span class="badge" :class="comixStatusKind(detail || selected)">{{ comixStatusText(detail || selected) }}</span>
+          <span class="badge" :class="taskDisplayStatusKind(detail || selected)">{{ taskDisplayStatusText(detail || selected) }}</span>
           <button class="ghost sm" :disabled="!lines.length" @click="copyAll()">复制</button>
           <button class="danger sm" v-if="runningSelected" :disabled="stopping" @click="stop()">
             {{ selected.status === 'queued' ? '取消排队' : '中断任务' }}
@@ -184,7 +193,7 @@ const copyAll = async () => {
         <p v-if="summary" class="small">{{ summary }}</p>
         <p v-if="detail && detail.error" class="placeholder error">{{ detail.error }}</p>
         <p v-if="selected && selected.status === 'queued'" class="muted small">
-          正在等待前面的漫画写任务结束；尚未启动子进程，可随时取消排队。
+          {{ selected.source === 'comix' ? '正在等待前面的漫画写任务结束；尚未启动子进程，可随时取消排队。' : '任务正在排队等待执行；尚未启动子进程，可随时取消排队。' }}
         </p>
         <div class="row mb-md">
           <label class="field grow" style="min-width: 200px">

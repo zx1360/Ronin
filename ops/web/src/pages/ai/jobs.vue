@@ -1,4 +1,6 @@
 <script setup>
+// AI 任务队列页：按能力与状态分页筛选任务、批量重试失败项，并在队列活动时后台轮询。
+
 import { ref, computed, watch, onMounted } from 'vue';
 import { useApi } from '../../api.js';
 import { state, toast } from '../../store.js';
@@ -31,6 +33,8 @@ const error = ref('');
 const loading = ref(false);
 const page = ref(1);
 const pageSize = ref(DEFAULT_PAGE_SIZE);
+// clamping 防止轮询期间总页数缩小触发末页回退递归死循环；
+// foreground 区分手动刷新/翻页（显示“加载中”）与后台静默轮询。
 let clamping = false;
 let foreground = true;
 
@@ -58,6 +62,7 @@ const load = async (signal) => {
     jobs.value = Array.isArray(data?.jobs) ? data.jobs : [];
     total.value = num(data?.total);
     error.value = '';
+    // 队列被消费导致总页数缩小时，若当前页越界为空则回退到新末页并单次重拉。
     if (!clamping && !jobs.value.length && page.value > lastPage.value) {
       clamping = true;
       try {

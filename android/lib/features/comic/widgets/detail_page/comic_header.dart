@@ -1,12 +1,15 @@
+// 漫画详情页头部信息栏：展示封面、章节/页数统计，以及本地删除或在线加入下载队列按钮。
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:torrid/features/comic/models/comic_info.dart';
 import 'package:torrid/features/comic/providers/download_task_provider.dart';
-import 'package:torrid/core/widgets/image_widget/common_image_widget.dart';
+import 'package:torrid/features/comic/widgets/comic_cover_image.dart';
 import 'package:torrid/core/modals/confirm_modal.dart';
 import 'package:torrid/core/modals/snack_bar.dart';
 
+/// 漫画详情页顶部概览卡片；[isLocal] 决定右下角操作为彻底删除本地漫画或入队离线下载。
 class ComicHeader extends ConsumerWidget {
   final ComicInfo info;
   final bool isLocal;
@@ -19,11 +22,10 @@ class ComicHeader extends ConsumerWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // 封面图
           SizedBox(
             width: 120,
             height: 180,
-            child: CommonImageWidget(
+            child: ComicCoverImage(
               imageUrl: info.coverImage,
               isLocal: isLocal,
             ),
@@ -31,7 +33,6 @@ class ComicHeader extends ConsumerWidget {
 
           const SizedBox(width: 16),
 
-          // 漫画信息，使用Expanded避免溢出
           Expanded(
             child: SizedBox(
               height: 180,

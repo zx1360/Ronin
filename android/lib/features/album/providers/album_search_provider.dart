@@ -1,9 +1,12 @@
+// 相册 AI 检索状态与控制器：支持自然语言/文字/文件名检索、以图搜图、按人物检索与分页加载。
+
 import 'dart:async';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart' show DateTimeRange;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
+import 'package:torrid/core/utils/util.dart';
 import 'package:torrid/features/album/models/ai_search_models.dart';
 import 'package:torrid/features/album/services/ai_api_service.dart';
 import 'package:torrid/features/gallery/models/media_asset.dart';
@@ -11,6 +14,7 @@ import 'package:torrid/features/album/providers/album_providers.dart';
 
 part 'album_search_provider.g.dart';
 
+/// 检索附加筛选条件（拍摄日期范围、媒体主类型、人工标签集合）。
 class AlbumSearchFilters {
   final DateTimeRange? dates;
   final String mimeType;
@@ -28,6 +32,7 @@ class AlbumSearchFilters {
       (tagIds.isEmpty ? 0 : 1);
 }
 
+/// 检索页不可变 UI 状态；每次发起全新检索都会递增 [revision] 以重置网格滚动与多选状态。
 class AlbumSearchState {
   final AiSearchMode mode;
   final bool loading;
@@ -94,6 +99,13 @@ typedef _AlbumQuery = ({
   String? personId,
 });
 
+/// 相册检索控制器，管理单笔在途请求取消、分页游标与外部编辑事件同步。
+///
+/// 状态流转与不变量：
+/// - 任何新检索或筛选切换都通过 `_restart()` 取消上一笔 `_request`、归零 `_nextOffset` 并递增 `revision`；
+/// - 订阅 [albumEditsProvider]：可见性变更（删除/恢复且未勾选含待删除）或请求进行中时整表重载，
+///   其余元数据修改仅就地替换命中条目，标签变更仅在存在人工标签筛选时重载；
+/// - 翻页若发现服务端实际返回的 `page.mode` 与首页不同（如语义检索中途恢复或降级），则整体 `reload()` 保证排序口径一致。
 @riverpod
 class AlbumSearchController extends _$AlbumSearchController {
   CancelToken? _request;
@@ -161,7 +173,7 @@ class AlbumSearchController extends _$AlbumSearchController {
   }
 
   Future<void> searchSimilar(MediaAsset asset) {
-    final name = asset.filePath.split(RegExp(r'[/\\]')).last;
+    final name = fileNameOf(asset.filePath);
     _query = (
       text: '',
       subject: '相似图 · $name',
@@ -232,6 +244,7 @@ class AlbumSearchController extends _$AlbumSearchController {
     final filters = state.filters;
     if (query == null && filters.count == 0) return;
     final token = _request = CancelToken();
+    // 纯筛选、人物查询或 auto 首页已降级为文字匹配时，锁定 keyword 模式避免无意义的语义尝试。
     final mode =
         query == null ||
             query.personId != null ||

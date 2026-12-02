@@ -12,6 +12,5 @@ MAX_THREADS = 8
 
 
 def intra_op_threads() -> int:
-    """返回单次推理应使用的线程数。"""
     cores = os.cpu_count() or 4
     return max(1, min(MAX_THREADS, cores // 2))

@@ -1,3 +1,5 @@
+// Gallery 媒体管理设置页：服务端总览、离线批次下载筛选、标记已处理回传与本地缓存清理。
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:torrid/core/constants/spacing.dart';
@@ -7,6 +9,7 @@ import 'package:torrid/features/gallery/models/gallery_overview.dart';
 import 'package:torrid/features/gallery/providers/gallery_providers.dart';
 import 'package:torrid/features/gallery/services/gallery_sync_service.dart';
 
+/// Gallery 离线同步与缓存管理设置页（危险清理动作均仅作用于本机工作副本，不触碰服务端）。
 class GallerySettingPage extends ConsumerStatefulWidget {
   const GallerySettingPage({super.key});
 
@@ -15,7 +18,6 @@ class GallerySettingPage extends ConsumerStatefulWidget {
 }
 
 class _GallerySettingPageState extends ConsumerState<GallerySettingPage> {
-  // 下载数量控制
   final TextEditingController _downloadLimitController = TextEditingController(
     text: '200',
   );
@@ -39,17 +41,14 @@ class _GallerySettingPageState extends ConsumerState<GallerySettingPage> {
       body: ListView(
         padding: const EdgeInsets.all(AppSpacing.sm),
         children: [
-          // 服务端数据总览
           _buildServerOverviewCard(context, serverOverviewAsync),
 
           const SizedBox(height: AppSpacing.sm),
 
-          // 下载筛选设置
           _buildDownloadFilterCard(context),
 
           const SizedBox(height: AppSpacing.sm),
 
-          // 基本信息呈现
           Card(
             child: Padding(
               padding: const EdgeInsets.all(AppSpacing.sm),
@@ -313,7 +312,6 @@ class _GallerySettingPageState extends ConsumerState<GallerySettingPage> {
     );
   }
 
-  /// 构建服务端数据总览卡片
   Widget _buildServerOverviewCard(
     BuildContext context,
     AsyncValue<GalleryOverview> overviewAsync,
@@ -434,7 +432,6 @@ class _GallerySettingPageState extends ConsumerState<GallerySettingPage> {
     );
   }
 
-  /// 构建下载筛选设置卡片
   Widget _buildDownloadFilterCard(BuildContext context) {
     final filters = ref.watch(galleryDownloadFiltersProvider);
     final controller = ref.read(galleryDownloadFiltersProvider.notifier);
@@ -630,7 +627,6 @@ class _GallerySettingPageState extends ConsumerState<GallerySettingPage> {
     );
   }
 
-  /// 显示下载筛选注意事项对话框
   void _showFilterWarning(BuildContext context) {
     showDialog(
       context: context,
@@ -651,7 +647,6 @@ class _GallerySettingPageState extends ConsumerState<GallerySettingPage> {
     );
   }
 
-  /// 构建同步进度指示器
   Widget _buildSyncProgressIndicator(SyncProgress progress) {
     Color color;
     IconData icon;
@@ -822,7 +817,6 @@ class _GallerySettingPageState extends ConsumerState<GallerySettingPage> {
   }
 }
 
-/// 小型筛选芯片
 class _FilterChip extends StatelessWidget {
   final String label;
   final bool selected;

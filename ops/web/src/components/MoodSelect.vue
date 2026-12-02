@@ -1,4 +1,6 @@
 <script setup>
+// 心情下拉选择器：v-model 绑定跨端情绪枚举值，空选项映射为 null。
+
 import { moods } from '../user-data/store.js';
 
 defineProps({ modelValue: { type: String, default: null } });

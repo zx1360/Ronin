@@ -1,3 +1,4 @@
+// 随笔 AI 标题与标签建议页：支持随机抽样或指定标签分支全量串行分析，并提供逐篇审核应用交互。
 import 'dart:collection';
 
 import 'package:dio/dio.dart';
@@ -18,6 +19,7 @@ import 'package:torrid/features/essay/services/essay_label_suggestions.dart';
 import 'package:torrid/features/essay/widgets/label_selector.dart';
 import 'package:torrid/providers/api_client/api_client_provider.dart';
 
+/// AI 随笔标题与标签整理页；始终排除隐藏标签子树与空正文随笔，退出时自动取消在途请求。
 class EssayLabelSuggestionsPage extends ConsumerStatefulWidget {
   const EssayLabelSuggestionsPage({super.key});
 
@@ -49,6 +51,7 @@ class _EssayLabelSuggestionsPageState
   bool _canAnalyze(Essay essay, Set<String> hidden) =>
       !essay.labels.any(hidden.contains) && essay.content.trim().isNotEmpty;
 
+  /// 按当前模式生成待分析队列：随机模式打乱取前 `_count` 篇，分支模式全量入队并锁定 `_batchScopeId`。
   void _startBatch() {
     final labels = ref.read(labelStreamProvider).requireValue;
     final hidden = hiddenLabelIds(labels);
@@ -82,6 +85,7 @@ class _EssayLabelSuggestionsPageState
     if (_pending.isNotEmpty) _analyze();
   }
 
+  /// 串行消费 `_pending` 队列；每篇执行前读取最新随笔与标签目录，遇已删/隐藏/移出分支项自动跳过，可随时暂停续跑。
   Future<void> _analyze() async {
     final token = CancelToken();
     setState(() {
@@ -99,6 +103,7 @@ class _EssayLabelSuggestionsPageState
       if (installed.isEmpty) {
         throw StateError('暂无可用模型，请在对话设置中启动 Ollama');
       }
+      // 未指定模型时优先选纯文本模型，再回退到服务端当前模型或首个已安装模型。
       final model = selected.isEmpty
           ? installed.where((item) => !item.vision).firstOrNull?.model ??
                 installed.where((item) => item.current).firstOrNull?.model ??
@@ -161,6 +166,7 @@ class _EssayLabelSuggestionsPageState
         setState(() {
           _pending.removeFirst();
           _processed++;
+          // 分支整理模式仅保留存在标签增删建议的卡片，减少人工逐篇确认噪音。
           if (scope == null ||
               suggestions.labels.isNotEmpty ||
               suggestions.removeLabels.isNotEmpty) {
@@ -439,6 +445,7 @@ class _EssayLabelSuggestionsPageState
   }
 }
 
+/// 单篇随笔的建议审核卡片；通过 KeepAlive 保留离屏勾选状态，并实时比对最新正文/标题检测漂移。
 class _SuggestionCard extends StatefulWidget {
   const _SuggestionCard({
     required this.source,

@@ -1,5 +1,7 @@
 package data_handler
 
+// 提供备份附件的同目录暂存、替换安装及数据提交失败时的文件回滚。
+
 import (
 	"errors"
 	"fmt"

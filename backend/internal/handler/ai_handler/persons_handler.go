@@ -1,5 +1,8 @@
 package ai_handler
 
+// 处理人脸人物分组的查询、命名、删除、合并、人工指派与重聚类；
+// 涉及人物/人脸归属变更的操作均由引擎聚类锁串行化并失效内存缓存。
+
 import (
 	"context"
 	"errors"
@@ -13,7 +16,7 @@ import (
 	"monarch/internal/repository/ai_repo"
 )
 
-// ListPersons 处理 GET /API/ai/persons
+// ListPersons 返回全部人物分组及其人脸计数。
 func ListPersons(c *gin.Context) {
 	if !schemaGuard(c) {
 		return
@@ -26,7 +29,7 @@ func ListPersons(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"persons": persons, "total": len(persons)})
 }
 
-// ListPersonFaces 处理 GET /API/ai/persons/:id/faces
+// ListPersonFaces 分页返回指定人物关联的人脸记录（limit 默认 100，上限 500）。
 func ListPersonFaces(c *gin.Context) {
 	if !schemaGuard(c) {
 		return
@@ -43,7 +46,7 @@ func ListPersonFaces(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"faces": faces, "total": total})
 }
 
-// UpdatePerson 处理 PATCH /API/ai/persons/:id（改名；name 传空串表示清除）。
+// UpdatePerson 更新人物名称；name 为空白串时清除命名，目标不存在时返 404。
 func UpdatePerson(c *gin.Context) {
 	if !schemaGuard(c) {
 		return
@@ -73,7 +76,7 @@ func UpdatePerson(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"updated": true})
 }
 
-// DeletePerson 处理 DELETE /API/ai/persons/:id（人脸回到未分配，不删媒体）。
+// DeletePerson 在聚类锁保护下删除人物分组并失效聚类缓存；关联人脸退回未分配状态，不删除媒体文件。
 func DeletePerson(c *gin.Context) {
 	e := engine(c)
 	if e == nil || !schemaGuard(c) {
@@ -93,7 +96,7 @@ func DeletePerson(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"deleted": true})
 }
 
-// MergePersons 处理 POST /API/ai/persons/merge
+// MergePersons 在聚类锁保护下将 source_ids（过滤掉 target_id 自身）的人脸合并到 target_id 并失效聚类缓存。
 func MergePersons(c *gin.Context) {
 	e := engine(c)
 	if e == nil || !schemaGuard(c) {
@@ -137,7 +140,7 @@ func MergePersons(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"moved_faces": moved})
 }
 
-// AssignFaces 处理 POST /API/ai/faces/assign（人工纠正分组）
+// AssignFaces 在聚类锁保护下人工指派人脸归属并失效聚类缓存；person_id 为空或 null 表示移出分组。
 func AssignFaces(c *gin.Context) {
 	e := engine(c)
 	if e == nil || !schemaGuard(c) {
@@ -179,10 +182,8 @@ func AssignFaces(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"assigned": len(faces)})
 }
 
-// Recluster 处理 POST /API/ai/recluster
-//
-// 默认只处理未分配的人脸（保留现有人物与人工命名）；reset=true 会清空全部
-// 分组重新聚类，需由调用方显式确认。
+// Recluster 在聚类锁保护下执行人脸聚类（限时 30 分钟）。
+// 默认仅归类未分配的人脸（保留现有人物与人工命名）；reset=true 会清空全部分组重新聚类，须由调用方显式确认。
 func Recluster(c *gin.Context) {
 	e := engine(c)
 	if e == nil || !schemaGuard(c) {

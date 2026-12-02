@@ -1,8 +1,9 @@
+// 随笔概览页的标签频次水平柱状图组件，按出现次数倒序展示前 10 个标签。
 import 'package:flutter/material.dart';
 import 'package:torrid/features/essay/models/essay.dart';
 import 'package:torrid/features/essay/models/label.dart';
 
-/// 标签分布图
+/// 统计 [essays] 中各标签的出现频次，并以最大值归一化宽度展示排名前 10 的标签分布。
 class LabelDistributionChart extends StatelessWidget {
   final List<Essay> essays;
   final List<Label> labels;
@@ -17,7 +18,6 @@ class LabelDistributionChart extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // 统计每个标签的使用次数
     final labelCounts = <String, int>{};
     for (final essay in essays) {
       for (final labelId in essay.labels) {
@@ -43,13 +43,11 @@ class LabelDistributionChart extends StatelessWidget {
       );
     }
 
-    // 排序并取前10个
     final sortedLabels = labelCounts.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
     final topLabels = sortedLabels.take(10).toList();
     final maxCount = topLabels.first.value;
 
-    // 预定义的颜色列表
     final colors = [
       const Color(0xFF8B5A2B),
       const Color(0xFFA3D9A5),
@@ -78,7 +76,6 @@ class LabelDistributionChart extends StatelessWidget {
       ),
       child: Column(
         children: [
-          // 标签分布条
           ...topLabels.asMap().entries.map((entry) {
             final index = entry.key;
             final labelId = entry.value.key;
@@ -91,7 +88,6 @@ class LabelDistributionChart extends StatelessWidget {
               padding: const EdgeInsets.symmetric(vertical: 6),
               child: Row(
                 children: [
-                  // 标签名
                   SizedBox(
                     width: 70,
                     child: Text(
@@ -103,7 +99,6 @@ class LabelDistributionChart extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: 8),
-                  // 进度条
                   Expanded(
                     child: Stack(
                       children: [
@@ -128,7 +123,6 @@ class LabelDistributionChart extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: 8),
-                  // 数量
                   SizedBox(
                     width: 30,
                     child: Text(
@@ -145,7 +139,6 @@ class LabelDistributionChart extends StatelessWidget {
             );
           }),
 
-          // 显示更多提示
           if (sortedLabels.length > 10) ...[
             const SizedBox(height: 8),
             Text(

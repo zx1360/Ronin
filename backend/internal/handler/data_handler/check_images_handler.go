@@ -1,27 +1,32 @@
 package data_handler
 
+// 校验客户端待上传图片中哪些已存在于服务端模块目录，并在 essay 模块回传支持的 schema 版本。
+
 import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
-
-	"monarch/internal/model"
 
 	"github.com/gin-gonic/gin"
+
+	"monarch/internal/galleryfs"
+	"monarch/internal/model"
 )
 
+// CheckImagesRequest 定义客户端待上传图片存在性检查及随笔 schema 协商请求。
 type CheckImagesRequest struct {
 	Filenames          []string `json:"filenames"`
 	EssaySchemaVersion int      `json:"essay_schema_version"`
 }
 
+// CheckImagesResponse 返回服务端已存在和缺失的图片文件名；essay 模块额外回传协商后的 schema 版本。
 type CheckImagesResponse struct {
 	Existing           []string `json:"existing"`
 	Missing            []string `json:"missing"`
 	EssaySchemaVersion int      `json:"essay_schema_version,omitempty"`
 }
 
+// CheckImagesHandler 校验文件名安全后检查模块图片目录中的非空常规文件，供客户端跳过重复上传。
 func CheckImagesHandler(c *gin.Context) {
 	moduleName := c.Param("module")
 	if !validModule(moduleName) {
@@ -40,7 +45,7 @@ func CheckImagesHandler(c *gin.Context) {
 	imageDir := moduleImageDir(moduleName)
 
 	for _, filename := range req.Filenames {
-		if !validImageName(filename) {
+		if !galleryfs.IsSafeFileName(filename) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "无效的图片文件名"})
 			return
 		}
@@ -62,8 +67,4 @@ func CheckImagesHandler(c *gin.Context) {
 		Missing:            missing,
 		EssaySchemaVersion: version,
 	})
-}
-
-func validImageName(name string) bool {
-	return name == filepath.Base(name) && filepath.IsLocal(name) && name != "." && !strings.ContainsAny(name, "/\\")
 }

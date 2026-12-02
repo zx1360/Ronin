@@ -1,5 +1,7 @@
 package ai_handler
 
+// 处理 AI 后台任务队列查询、失败定位、批量入队、重试、重生成与暂停/恢复控制。
+
 import (
 	"net/http"
 	"strings"
@@ -10,7 +12,7 @@ import (
 	"monarch/internal/repository/ai_repo"
 )
 
-// ListJobs 处理 GET /API/ai/jobs
+// ListJobs 按能力与状态分页查询 AI 任务队列（limit 默认 50，上限 500）。
 func ListJobs(c *gin.Context) {
 	if !schemaGuard(c) {
 		return
@@ -31,10 +33,8 @@ func ListJobs(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"jobs": jobs, "total": total, "limit": limit, "offset": offset})
 }
 
-// ListFailures 处理 GET /API/ai/failures
-//
-// 回答"到底哪些媒体文件处理失败了"：返回失败任务 + 媒体路径 + 软删除标记，
-// 界面据此展示缩略图、定位文件，并把确认无用的直接标记软删除（复用 gallery 的软删除）。
+// ListFailures 分页返回失败任务及其媒体路径与软删除标记，
+// 供界面展示缩略图、定位文件并直接复用画廊软删除处理无用媒体。
 func ListFailures(c *gin.Context) {
 	if !schemaGuard(c) {
 		return
@@ -55,17 +55,15 @@ func ListFailures(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"failures": items, "total": total, "limit": limit, "offset": offset})
 }
 
-// enqueueRequest POST /API/ai/enqueue 请求体。
 type enqueueRequest struct {
 	Capabilities []string `json:"capabilities"`
 	MediaIDs     []string `json:"media_ids"`
-	Scope        string   `json:"scope"` // ids(默认,配合 media_ids) / missing(全库缺该产物的媒体)
-	Limit        int      `json:"limit"` // scope=missing 时的单次上限
+	Scope        string   `json:"scope"` // ids(有 media_ids 时默认) / missing(无 media_ids 时默认，全库补缺)
+	Limit        int      `json:"limit"` // scope=missing 时的单次上限（<=0 或超限时取 200000）
 }
 
-// Enqueue 处理 POST /API/ai/enqueue
-//
-// scope=missing 用于"全库补处理"：只挑尚无该能力任务行的媒体，幂等可重复调用。
+// Enqueue 为指定能力批量入队任务并唤醒 worker。
+// scope=missing 仅挑尚无该能力任务行的媒体，幂等可重复调用；scope=ids 须提供有效 media_ids。
 func Enqueue(c *gin.Context) {
 	e := engine(c)
 	if e == nil || !schemaGuard(c) {
@@ -143,13 +141,12 @@ func Enqueue(c *gin.Context) {
 	c.JSON(http.StatusOK, result)
 }
 
-// retryRequest POST /API/ai/retry 请求体。
 type retryRequest struct {
 	Capability string   `json:"capability"`
 	MediaIDs   []string `json:"media_ids"`
 }
 
-// Retry 处理 POST /API/ai/retry：把失败任务重置为待处理。
+// Retry 将失败任务重置为待处理并唤醒 worker；capability 或 media_ids 留空表示扩大到全部能力或全部失败项。
 func Retry(c *gin.Context) {
 	e := engine(c)
 	if e == nil || !schemaGuard(c) {
@@ -180,16 +177,13 @@ func Retry(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"retried": n})
 }
 
-// regenerateRequest POST /API/ai/regenerate 请求体。
 type regenerateRequest struct {
 	Capability string   `json:"capability"`
 	MediaIDs   []string `json:"media_ids"` // 留空 = 全库重生成
 }
 
-// Regenerate 处理 POST /API/ai/regenerate：单个能力的"全量重生成"。
-//
-// 破坏性操作：先把该能力的既有产物清空，再把全部未删除媒体重新排队，
-// 因此调用方（桌面端）必须二次确认。其它能力的产物完全不受影响。
+// Regenerate 重生成单个能力的产物；指定 media_ids 时仅重排目标媒体，
+// 留空则会清空该能力全库既有产物并重新排队全部未删除媒体（破坏性操作，须调用方二次确认）。
 func Regenerate(c *gin.Context) {
 	e := engine(c)
 	if e == nil || !schemaGuard(c) {
@@ -235,10 +229,8 @@ func Regenerate(c *gin.Context) {
 	})
 }
 
-// Cancel 处理 POST /API/ai/cancel：中断当前批次并暂停队列。
-//
-// 只中断批次而不暂停没有意义——worker 会立刻认领下一批，用户看到的就是
-// "点了中断还在跑"。恢复请调用 /resume。
+// Cancel 中断当前批次并持久化暂停队列（仅中断而不暂停会导致 worker 立即认领下一批）；
+// 恢复消费须调用 /API/ai/resume。
 func Cancel(c *gin.Context) {
 	e := engine(c)
 	if e == nil {
@@ -252,7 +244,7 @@ func Cancel(c *gin.Context) {
 	})
 }
 
-// Resume 处理 POST /API/ai/resume：恢复被暂停的处理队列。
+// Resume 解除队列暂停并唤醒后台 worker 继续消费待处理任务。
 func Resume(c *gin.Context) {
 	e := engine(c)
 	if e == nil {

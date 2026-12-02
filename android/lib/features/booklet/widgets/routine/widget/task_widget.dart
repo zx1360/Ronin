@@ -1,6 +1,8 @@
+// Booklet 日常打卡页的任务勾选卡片，展示配图、标题/描述及完成复选框。
 import 'package:flutter/material.dart';
 import 'package:torrid/core/widgets/file_img_builder/file_img_builder.dart';
 
+/// 打卡页单条任务项组件，勾选后为标题与描述添加删除线并触发 [switchCB]。
 class TaskWidget extends StatelessWidget {
   const TaskWidget({
     super.key,

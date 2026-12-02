@@ -1,3 +1,4 @@
+// 随笔与层级标签本机 Drift 仓库：负责事务读写、递归 CTE 隐藏子树查询、乐观冲突校验与正文/标签双版本同步合并。
 import 'dart:convert';
 
 import 'package:drift/drift.dart';
@@ -11,6 +12,8 @@ import 'package:torrid/features/essay/models/label.dart';
 import 'package:torrid/features/essay/models/label_tree.dart';
 import 'package:torrid/features/essay/services/essay_contract.dart';
 
+/// 随笔业务数据库访问层；正文（[Essay.updatedAt]）与标签（[Essay.labelsUpdatedAt]）分持独立版本戳，
+/// 同步时按维度取较新版本合并，并将数据、墓碑与主机游标在同一事务内提交。
 class EssayStore {
   EssayStore(this.db);
 
@@ -72,6 +75,7 @@ class EssayStore {
 
   Future<List<Essay>> essays() async => _readEssays(await _essayQuery().get());
 
+  /// 使用递归 CTE 展开隐藏根标签及其全部后代，返回挂载了隐藏子树标签的随笔 ID 列表。
   Future<List<String>> hiddenEssayIds() async => [
     for (final row
         in await db
@@ -146,6 +150,10 @@ class EssayStore {
       a.mood == b.mood &&
       listEquals(a.imgs, b.imgs);
 
+  /// 事务内新建或更新随笔并在成功后清除对应草稿。
+  ///
+  /// 编辑已有随笔（[original] 非空）时进行乐观校验：正文已变或已删时拒绝覆盖；
+  /// 若用户仅编辑正文而未改标签，则保留库中最新标签，允许与远端标签变更无冲突合并。
   Future<Essay> writeEssay({required Essay essay, Essay? original}) =>
       db.transaction(() async {
         final current = await this.essay(essay.id);
@@ -183,6 +191,7 @@ class EssayStore {
         return saved;
       });
 
+  /// 按正文与标签两个维度分别判定变更并各自推进单调版本戳，标签变更时校验 1–4 个仍存在的标签。
   Future<Essay> _saveEssay(
     Essay item,
     Essay? previous, {
@@ -222,6 +231,8 @@ class EssayStore {
     return saved;
   }
 
+  /// 事务内应用 AI 标题/标签建议；校验正文、标题、非隐藏状态及可选 [branchId] 子树范围未漂移。
+  /// 涉及 [removeLabelIds] 时必须处于分支整理模式且随笔标签及 [Essay.labelsUpdatedAt] 均未变动。
   Future<void> acceptSuggestions(
     Essay source, {
     String? title,
@@ -268,6 +279,7 @@ class EssayStore {
     );
   });
 
+  /// 事务内记录删除墓碑并删除随笔行（`essay_links` 由外键 `ON DELETE CASCADE` 自动清理）。
   Future<void> deleteEssay(Essay item) => db.transaction(() async {
     final current = await essay(item.id);
     if (current == null) return;
@@ -277,6 +289,7 @@ class EssayStore {
     )..where((row) => row.id.equals(item.id))).go();
   });
 
+  /// 快捷切换单个标签挂载状态，超出 1–4 个标签上下限时静默忽略。
   Future<void> retag(String essayId, String labelId) =>
       db.transaction(() async {
         final current = await essay(essayId);
@@ -292,6 +305,7 @@ class EssayStore {
         await _saveEssay(current.copyWith(labels: next), current);
       });
 
+  /// 追加留言并共用单调时间戳推进正文版本。
   Future<void> appendMessage(String essayId, String content) =>
       db.transaction(() async {
         final current = await essay(essayId);
@@ -311,6 +325,7 @@ class EssayStore {
         );
       });
 
+  /// 编辑指定位置留言；按 `(timestamp, content, updatedAt)` 与 [original] 比对防止并发覆盖。
   Future<void> editMessage(
     String essayId,
     int index,
@@ -345,6 +360,7 @@ class EssayStore {
     );
   });
 
+  /// 新增或编辑标签：校验乐观版本、保护隐藏根标签与同级重名，并在写入前整树执行 [validateLabelTree]。
   Future<void> saveLabel({
     Label? original,
     required String name,
@@ -388,6 +404,7 @@ class EssayStore {
     await db.into(db.essayLabels).insertOnConflictUpdate(_labelRow(label));
   });
 
+  /// 删除普通叶子标签并写入墓碑；禁止删除隐藏根标签或仍被随笔、子标签、草稿 JSON 引用的标签。
   Future<void> deleteLabel(Label label) => db.transaction(() async {
     final row = await (db.select(
       db.essayLabels,
@@ -409,6 +426,7 @@ class EssayStore {
     )..where((row) => row.id.equals(label.id))).go();
   });
 
+  /// 结合本机随笔版本与同步批次墓碑，计算拉取/清理阶段需要同步的随笔图片路径集合。
   Future<Set<String>> syncImages(UserDataBatch sync) => db.transaction(
     () async {
       final table = db.essayEntries;
@@ -433,6 +451,8 @@ class EssayStore {
     },
   );
 
+  /// 单事务合入增量批次：先合并标签树，再对随笔按正文（[Essay.updatedAt]）与标签（[Essay.labelsUpdatedAt]）
+  /// 各自取较新版本双版本合并，最后与删除墓碑同事务推进主机同步游标。
   Future<void> syncData(
     UserDataBatch sync, {
     required String address,
@@ -458,6 +478,7 @@ class EssayStore {
         final incoming = Essay.fromJson(raw);
         if (isDeleted(incoming.updatedAt!, tombstones[incoming.id])) continue;
         final old = existing[incoming.id];
+        // 双版本独立合并：正文取 updatedAt 较新方，标签取 labelsUpdatedAt 较新方。
         final incomingLabels = incoming.labelsUpdatedAt ?? incoming.updatedAt!;
         final tags = old?.labelsUpdatedAt?.isAfter(incomingLabels) == true
             ? old!
@@ -498,6 +519,7 @@ class EssayStore {
     await db.saveSyncCursor(address, 'essay', sync.cursor);
   });
 
+  /// 合并远端标签变更与墓碑，禁止删除隐藏根标签并在落库前整树校验（依赖延迟外键支持乱序写入）。
   Future<void> _syncLabels(UserDataBatch sync) async {
     final tombstones = await db.deletionVersions(sync, 'labels', save: true);
     final old = {for (final label in await labels()) label.id: label};
@@ -531,6 +553,7 @@ class EssayStore {
     });
   }
 
+  /// 事务内导出上传快照（标签计数基于可见随笔重算），附带全部随笔引用的图片路径。
   Future<({Map<String, dynamic> data, Iterable<String> images})> snapshot() =>
       db.transaction(() async {
         final items = await essays();

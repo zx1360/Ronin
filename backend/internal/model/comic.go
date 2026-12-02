@@ -1,5 +1,7 @@
 package model
 
+// 漫画、章节、图片清单及元数据更新请求模型。
+
 // ComicInfo 漫画概览；chapter_count / image_count 由 SQL 实时聚合。
 type ComicInfo struct {
 	ID           string `json:"id"`
@@ -28,7 +30,7 @@ type ImageInfo struct {
 	Height int32  `json:"height"`
 }
 
-// UpdateComicRequest 更新漫画元数据请求
+// UpdateComicRequest 更新漫画元数据请求；指针字段缺省表示不修改。
 type UpdateComicRequest struct {
 	IsPublic   *bool   `json:"is_public,omitempty"`
 	Readed     *bool   `json:"readed,omitempty"`

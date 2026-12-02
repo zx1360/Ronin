@@ -1,3 +1,5 @@
+// Gallery 离线媒体详情页：组内成员轮播、分成员备注编辑、解除分组、原图下载与分享。
+
 import 'dart:io';
 
 import 'package:dio/dio.dart';
@@ -17,6 +19,12 @@ import 'package:torrid/features/gallery/services/media_share_service.dart';
 import 'package:torrid/features/gallery/widgets/media_viewer_page.dart';
 import 'package:torrid/providers/api_client/api_client_provider.dart';
 
+/// 媒体详情页；用户点击「浏览分组」时会 `pop` 返回当前查看的 [MediaAsset] 供上级进入组内队列。
+///
+/// 状态与取消不变量：
+/// - `_groupMembers` 下标 0 固定为主文件（lead），其余为捆绑成员；翻页或解绑前把当前输入暂存到 `_messageDrafts` 防丢失；
+/// - `_downloadCancelToken` / `_shareCancelToken` 在 `dispose` 时主动取消在途传输；
+/// - `_placeholderFutures` 按 `id:previewPath:thumbPath` 复用本地占位文件查询，避免页面重绘重复读盘。
 class MediaDetailPage extends ConsumerStatefulWidget {
   final MediaAsset asset;
 

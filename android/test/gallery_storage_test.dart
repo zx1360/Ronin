@@ -1,3 +1,5 @@
+// 画廊本机 Drift 存储集成测试：验证图库绑定、回传队列同库持久化、确认前禁止清理/换库及确认后清理闭环。
+
 import 'dart:io';
 
 import 'package:drift/native.dart';

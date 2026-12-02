@@ -1,3 +1,4 @@
+// Package data_handler 提供随笔、积微、偏好设置与时迹备份的同步读取、合并写入、图片存在性检查及附件事务性落盘 HTTP 处理器。
 package data_handler
 
 import (
@@ -26,6 +27,8 @@ func preferencesPath() string {
 	return filepath.Join(config.AppConf.DataDir, "preferences", "preferences.json")
 }
 
+// SyncHandler 按模块分发同步读取：booklet / essay 要求 sync_version=2 并支持游标增量拉取，
+// preferences 在备份互斥锁保护下读取本地 JSON 文件。
 func SyncHandler(c *gin.Context) {
 	moduleName := c.Param("module")
 	if !validModule(moduleName) {

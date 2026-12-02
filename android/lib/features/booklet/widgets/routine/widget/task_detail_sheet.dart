@@ -1,8 +1,9 @@
+// Booklet 单个打卡任务的详情底部弹窗，展示原比例配图、标题与完整描述。
 import 'package:flutter/material.dart';
 import 'package:torrid/features/booklet/models/task.dart';
 import 'package:torrid/core/widgets/file_img_builder/file_img_builder.dart';
 
-// 双击任务查看任务详情
+/// 以底部弹窗展示单个 [task] 的原比例配图与完整文字说明。
 void showTaskDetails(BuildContext context, Task task) {
   showModalBottomSheet(
     context: context,
@@ -11,7 +12,6 @@ void showTaskDetails(BuildContext context, Task task) {
     ),
     isScrollControlled: true,
     builder: (context) {
-      // 定义本弹出页的最大高度和最小宽度.
       final maxHeight = MediaQuery.of(context).size.height * 0.85;
       final minWidth = MediaQuery.of(context).size.width;
       return Container(

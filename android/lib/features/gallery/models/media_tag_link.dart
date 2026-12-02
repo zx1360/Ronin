@@ -1,10 +1,10 @@
-/// 媒体-标签关联模型 - 对应服务端 media_tag_links 表
-library;
+// 媒体与标签的多对多关联值对象，对应服务端 media_tag_links 与本机 gallery_media_tag_links 表。
 
 import 'package:json_annotation/json_annotation.dart';
 
 part 'media_tag_link.g.dart';
 
+/// 媒体-标签关联项，以 `(mediaId, tagId)` 联合判等。
 @JsonSerializable(fieldRename: FieldRename.snake)
 class MediaTagLink {
   final String mediaId;
@@ -19,17 +19,6 @@ class MediaTagLink {
       _$MediaTagLinkFromJson(json);
 
   Map<String, dynamic> toJson() => _$MediaTagLinkToJson(this);
-
-  /// 转换为数据库 Map
-  Map<String, dynamic> toDbMap() => {
-        'media_id': mediaId,
-        'tag_id': tagId,
-      };
-
-  factory MediaTagLink.fromDbMap(Map<String, dynamic> map) => MediaTagLink(
-        mediaId: map['media_id'] as String,
-        tagId: map['tag_id'] as String,
-      );
 
   @override
   bool operator ==(Object other) =>

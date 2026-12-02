@@ -1,38 +1,48 @@
 package data_repo
 
+// 随笔与打卡的增量拉取（ReadSync）和事务内逐行合并（MergeSync / MergeSyncWithReceipt）。
+
 import (
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 
 	"monarch/internal/dbutil"
+	"monarch/internal/galleryfs"
 	"monarch/internal/model"
 	"monarch/internal/service/db"
 )
 
+// SyncVersion 为当前用户数据增量合并协议版本号。
 const SyncVersion = 2
 
+// ErrInvalidSyncCursor 表示客户端传入的同步游标超前于服务端当前修订号。
 var ErrInvalidSyncCursor = errors.New("同步游标已失效，请重新完整合并")
+
+// ErrSyncConflict 表示带 base_cursor 前提的在线提交检测到并发更新而整批拒绝。
 var ErrSyncConflict = errors.New("另一端已更新数据，本次修改未写入；请核对最新版本后重试")
+
+// ErrInvalidData 表示同步负载未通过协议版本、字段格式或关联约束校验。
 var ErrInvalidData = errors.New("同步数据校验失败")
 
 func invalidData(format string, args ...any) error {
 	return fmt.Errorf("%w: "+format, append([]any{ErrInvalidData}, args...)...)
 }
 
+// Tombstone 表示单条记录的持久化删除标记。
 type Tombstone struct {
 	Collection string         `json:"collection"`
 	ID         string         `json:"id"`
 	UpdatedAt  model.FlexTime `json:"updated_at"`
 }
 
+// SyncData 封装客户端提交的增量同步批次（每次请求仅作用于 essay 或 booklet 单模块）。
 type SyncData struct {
 	SyncVersion        int                   `json:"sync_version"`
 	BaseCursor         *int64                `json:"base_cursor,omitempty"`
@@ -194,10 +204,10 @@ func (data SyncData) Images(module string) (map[string]bool, error) {
 		path = strings.TrimPrefix(path, "/")
 		prefix := "img_storage/" + module + "/"
 		name := strings.TrimPrefix(path, prefix)
-		if strings.Contains(path, "\\") || !strings.HasPrefix(path, prefix) || name != filepath.Base(path) || !filepath.IsLocal(name) || name == "." {
+		if strings.Contains(path, "\\") || !strings.HasPrefix(path, prefix) || !galleryfs.IsSafeFileName(name) {
 			return fmt.Errorf("图片路径不在模块目录内: %s", path)
 		}
-		refs[filepath.Base(path)] = true
+		refs[name] = true
 		return nil
 	}
 	for _, essay := range data.Essays {
@@ -223,10 +233,13 @@ func (data SyncData) Images(module string) (map[string]bool, error) {
 	return refs, nil
 }
 
+// MergeSync 在单事务内校验并按逐行时间戳合并同步批次（不返回随笔落库回执）。
 func MergeSync(module string, data SyncData) error {
 	return MergeSyncWithReceipt(module, data, nil)
 }
 
+// MergeSyncWithReceipt 在单事务内校验并合并同步批次、刷新衍生统计；
+// 若传入 BaseCursor 则先做乐观锁快照比对，receipt 非 nil 时额外返回随笔落库回执。
 func MergeSyncWithReceipt(module string, data SyncData, receipt *[]EssayReceipt) error {
 	if data.SyncVersion != SyncVersion {
 		return invalidData("请更新客户端：用户数据需要 sync_version=%d 的增量合并协议", SyncVersion)

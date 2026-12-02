@@ -1,3 +1,5 @@
+// Gallery 本地队列网格总览页：支持缩略/等比/瀑布三种布局、列数调节、双击撤销删除与多选批量操作。
+
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -18,10 +20,9 @@ part '../widgets/browser/bottom_button.dart';
 part '../widgets/browser/batch_actions.dart';
 part '../widgets/browser/layouts.dart';
 
-/// 快速滚动条轨道宽度
 const double _kScrollbarTrackWidth = 8;
 
-/// 媒体总览：切换预览、列数和批量标记。
+/// 媒体网格总览页：通过 part 文件拆分滚动条、网格瓦片、布局与批量动作。
 class MediasBrowserPage extends ConsumerStatefulWidget {
   const MediasBrowserPage({super.key});
 
@@ -30,14 +31,11 @@ class MediasBrowserPage extends ConsumerStatefulWidget {
 }
 
 class _MediasBrowserPageState extends ConsumerState<MediasBrowserPage> {
-  /// 是否处于选择模式
   bool _isSelectionMode = false;
   bool _working = false;
-
-  /// 选中的媒体 ID 集合
   final Set<String> _selectedIds = {};
 
-  /// 选中顺序列表 (用于捆绑时确定主文件)
+  /// 按点击顺序记录选中 ID，捆绑分组时作为主文件默认候选顺序。
   final List<String> _selectionOrder = [];
 
   final _scrollController = ScrollController(keepScrollOffset: false);
@@ -99,12 +97,10 @@ class _MediasBrowserPageState extends ConsumerState<MediasBrowserPage> {
         _previewAssets = null;
       });
     });
-    // 使用包含已删除文件的列表
     final assetsAsync = ref.watch(galleryBrowsingAssetsProvider);
     final columns = ref.watch(
       galleryBrowseSettingsProvider.select((settings) => settings.gridColumns),
     );
-    // 获取当前媒体的 ID，而不是索引
     final currentMedia = ref.watch(currentMediaAssetProvider);
     final mode = ref.watch(
       galleryBrowseSettingsProvider.select((settings) => settings.gridMode),
@@ -124,7 +120,6 @@ class _MediasBrowserPageState extends ConsumerState<MediasBrowserPage> {
         ),
         actions: [
           if (!_isSelectionMode) ...[
-            // 预览模式切换
             PopupMenuButton<GalleryGridPreviewMode>(
               icon: const Icon(Icons.grid_view, size: 20),
               tooltip: '预览模式：${_modeLabel(mode)}',
@@ -176,7 +171,6 @@ class _MediasBrowserPageState extends ConsumerState<MediasBrowserPage> {
                 }).toList();
               },
             ),
-            // 缩小 (增加列数)
             IconButton(
               icon: const Icon(Icons.zoom_out),
               tooltip: '缩小',
@@ -188,7 +182,6 @@ class _MediasBrowserPageState extends ConsumerState<MediasBrowserPage> {
                     .changeColumns(1);
               },
             ),
-            // 放大 (减少列数)
             IconButton(
               icon: const Icon(Icons.zoom_in),
               tooltip: '放大',
@@ -202,13 +195,11 @@ class _MediasBrowserPageState extends ConsumerState<MediasBrowserPage> {
             ),
           ],
           if (_isSelectionMode) ...[
-            // 全选/取消全选
             IconButton(
               icon: const Icon(Icons.select_all),
               tooltip: '全选',
               onPressed: () => _selectAll(assetsAsync.value ?? []),
             ),
-            // 取消选择模式
             IconButton(
               icon: const Icon(Icons.close),
               tooltip: '取消',
@@ -392,14 +383,12 @@ class _MediasBrowserPageState extends ConsumerState<MediasBrowserPage> {
     }
   }
 
-  /// 构建标题
   String _buildTitle(int columns) {
     final mode = ref.read(galleryBrowseSettingsProvider).gridMode;
     final prefix = ref.read(galleryGroupProvider) == null ? '' : '组内 · ';
     return '$prefix${_modeLabel(mode)} ($columns列)';
   }
 
-  /// 预览模式标签
   String _modeLabel(GalleryGridPreviewMode mode) {
     switch (mode) {
       case GalleryGridPreviewMode.thumb:

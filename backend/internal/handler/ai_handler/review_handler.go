@@ -1,5 +1,7 @@
 package ai_handler
 
+// 处理近期回顾角色预设存取与流式回顾生成（先发确定性统计事件，再交本地模型流式叙述）。
+
 import (
 	"errors"
 	"fmt"
@@ -25,24 +27,47 @@ const (
 )
 
 var (
+	reviewStoreMu   sync.Mutex
 	reviewStoreOnce sync.Once
 	reviewStore     *config.ReviewPresetStore
 	reviewStoreErr  error
 )
 
+// SetReviewPresetStore 注入启动阶段已加载的回顾预设存储（与 OpsStore、ConfigStore 装配方式一致）。
+func SetReviewPresetStore(s *config.ReviewPresetStore) {
+	reviewStoreMu.Lock()
+	defer reviewStoreMu.Unlock()
+	reviewStore = s
+	reviewStoreErr = nil
+}
+
 func presets() (*config.ReviewPresetStore, error) {
+	reviewStoreMu.Lock()
+	if reviewStore != nil {
+		s := reviewStore
+		reviewStoreMu.Unlock()
+		return s, nil
+	}
+	reviewStoreMu.Unlock()
+
 	reviewStoreOnce.Do(func() {
 		store := config.NewReviewPresetStore(filepath.Join(config.AppConf.DataDir, "review_presets.json"))
 		if err := store.Load(); err != nil {
 			reviewStoreErr = err
 			return
 		}
-		reviewStore = store
+		reviewStoreMu.Lock()
+		if reviewStore == nil {
+			reviewStore = store
+		}
+		reviewStoreMu.Unlock()
 	})
+	reviewStoreMu.Lock()
+	defer reviewStoreMu.Unlock()
 	return reviewStore, reviewStoreErr
 }
 
-// GetReviewPresets 处理 GET /API/ai/review/presets：下发给端上做本地镜像。
+// GetReviewPresets 返回服务端当前的回顾角色预设快照与配置文件路径，供端上建立本地镜像。
 func GetReviewPresets(c *gin.Context) {
 	store, err := presets()
 	if err != nil {
@@ -52,7 +77,7 @@ func GetReviewPresets(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"presets": store.Snapshot(), "path": store.Path()})
 }
 
-// UpdateReviewPresets 处理 PUT /API/ai/review/presets：整体替换（服务端权威）。
+// UpdateReviewPresets 整体校验并替换回顾角色预设（服务端权威；空列表按存储规则恢复内置预设）。
 func UpdateReviewPresets(c *gin.Context) {
 	store, err := presets()
 	if err != nil {
@@ -74,7 +99,6 @@ func UpdateReviewPresets(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"presets": store.Snapshot(), "path": store.Path()})
 }
 
-// reviewRequest POST /API/ai/review 请求体。
 type reviewRequest struct {
 	chatTuning
 	// From/To 为 `YYYY-MM-DD` 日历日（闭区间）；都缺省时按 Days 回溯到今天。
@@ -91,10 +115,8 @@ type reviewRequest struct {
 	ExcludeEssayIDs []uuid.UUID `json:"exclude_essay_ids"`
 }
 
-// Review 处理 POST /API/ai/review：确定性统计 + 可选随机素材，交给本地模型写成叙述。
-//
-// 与 /chat 同为 NDJSON 流；正文之前先下发一条 `stats` 事件（本次依据的统计文本），
-// 端上可直接展示以便核对叙述没有跑偏。生成结果由端上本地缓存，服务端不落库。
+// Review 汇总指定日期范围的确定性统计与可选随机素材，交本地模型流式生成回顾（NDJSON）。
+// 正文之前先下发一条 `stats` 事件供端上核对统计口径；生成结果由端上本地缓存，服务端不落库。
 func Review(c *gin.Context) {
 	e := engine(c)
 	if e == nil {

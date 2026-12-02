@@ -1,9 +1,12 @@
+// 关于应用页面：使用独立 ApiClient 拉取在线 README 文档并通过 MdViewer 渲染，退出时取消请求并关闭客户端。
+
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:torrid/core/services/network/api_client.dart';
 import 'package:torrid/core/widgets/async_value_widget/async_value_widget.dart';
 import 'package:torrid/core/widgets/markdown_widget/md_viewer.dart';
 
+/// 在线应用文档展示页，不依赖 Monarch 局域网连接配置。
 class ProfileAbout extends StatefulWidget {
   const ProfileAbout({super.key});
 

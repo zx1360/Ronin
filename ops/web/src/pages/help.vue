@@ -1,4 +1,6 @@
 <script setup>
+// 使用说明页：汇总各功能模块职责、多端编辑与冲突规则、任务生命周期及备份迁移路径。
+
 import { state } from '../store.js';
 import Card from '../components/Card.vue';
 </script>

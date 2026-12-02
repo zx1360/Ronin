@@ -1,8 +1,10 @@
+// 预计算精确滚动坐标的自定义 SliverGridLayout，统一支撑等比行与瀑布流网格布局及精准定位跳转。
+
 import 'dart:math' as math;
 
 import 'package:flutter/rendering.dart';
 
-/// 已知尺寸的单一 Sliver，等比行和瀑布流共用精确滚动坐标。
+/// 已知宽高比集合的单一 Sliver 布局，预计算全部瓦片几何坐标与前缀最大底边以支持 O(log N) 可见区二分查找。
 class MediaGridLayout extends SliverGridLayout {
   final List<SliverGridGeometry> _tiles = [];
   final List<double> _trailingOffsets = [];
@@ -112,6 +114,7 @@ class MediaGridLayout extends SliverGridLayout {
   double computeMaxScrollOffset(int childCount) => _extent;
 }
 
+/// 将预计算好的 [MediaGridLayout] 桥接给 `GridView.builder` 的 [SliverGridDelegate]。
 class MediaGridDelegate extends SliverGridDelegate {
   final MediaGridLayout layout;
 

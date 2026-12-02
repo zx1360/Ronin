@@ -1,3 +1,4 @@
+// Booklet 日常打卡主页：展示最新样式下的任务勾选、心情记录与当日/补签留言编辑。
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:torrid/features/booklet/pages/booklet_overview.dart';
@@ -15,6 +16,7 @@ import 'package:torrid/core/modals/snack_bar.dart';
 import 'package:torrid/core/widgets/mood_selector/mood_selector.dart';
 import 'package:torrid/core/utils/util.dart';
 
+/// 积微日常打卡主页面；点击顶部统计栏可进入 [BookletOverviewPage]，右上角支持历史回看与日期切换。
 class BookletPage extends ConsumerStatefulWidget {
   const BookletPage({super.key});
 
@@ -23,6 +25,7 @@ class BookletPage extends ConsumerStatefulWidget {
 }
 
 class _BookletPageState extends ConsumerState<BookletPage> {
+  // 缓存尚未落盘的空白记录，保证同日多次局部编辑复用同一个 record.id。
   final _draftRecords = <(String, DateTime), Record>{};
   final _messageController = TextEditingController();
   final _focusNode = FocusNode();
@@ -40,6 +43,7 @@ class _BookletPageState extends ConsumerState<BookletPage> {
     ), () => Record.empty(style: style, date: date));
   }
 
+  // 仅在切换样式/日期或输入框未产生本地未保存改动时同步外部留言，避免打断正在输入的内容。
   void _syncMessage(Record? record) {
     final scope = record == null ? null : (record.styleId, record.date);
     final message = record?.message ?? '';
@@ -191,7 +195,7 @@ class _BookletPageState extends ConsumerState<BookletPage> {
                 margin: const EdgeInsets.all(12),
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
-                  color: Colors.yellow[100], // 淡黄色背景，符合记事本风格
+                  color: Colors.yellow[100],
                   borderRadius: BorderRadius.circular(8),
                   boxShadow: [
                     BoxShadow(

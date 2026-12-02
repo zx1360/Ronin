@@ -1,3 +1,5 @@
+// 在线相册（Album）核心状态管理：筛选条件、分页媒体列表、多选集合、跨页变更广播与在线写操作。
+
 import 'package:dio/dio.dart';
 import 'package:torrid/core/services/network/api_client.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,16 +13,18 @@ import 'package:torrid/features/gallery/services/gallery_write_buffer.dart';
 
 part 'album_providers.g.dart';
 
+/// 人物分组列表，provider 销毁时自动取消在途请求。
 final albumPeopleProvider = FutureProvider.autoDispose<List<AiPerson>>((ref) {
   final token = CancelToken();
   ref.onDispose(token.cancel);
   return ref.watch(aiApiProvider).fetchPersons(cancelToken: token);
 });
 
-/// 媒体筛选条件
+/// 媒体筛选条件。
 ///
-/// [tagIds] 为人工标签（可写），[vlmTags] 为服务端 AI 标签（只读）。
-/// 两者物理隔离、互不覆盖，同时在筛选条件里出现时取交集。
+/// [tagIds] 为人工标签（可写），[vlmTags] 为服务端 AI 标签（只读）；
+/// 两者物理隔离、互不覆盖，同时出现时取交集。`==` 与 `hashCode` 按无序集合比较标签列表，
+/// 避免仅元素顺序变化导致列表重新拉取。
 class AlbumFilter {
   final List<String> tagIds;
   final bool includeDescendants;
@@ -168,7 +172,13 @@ final albumAiTagsProvider = FutureProvider<List<AiTagCount>>((ref) async {
   }
 });
 
-/// 媒体列表（按当前筛选条件分页拉取, 并把服务端结果写回本地缓存）
+/// 在线相册分页媒体列表。
+///
+/// 取消与写回不变量：
+/// - `build()` 订阅筛选条件与网络客户端，销毁或重建时取消在途 `_request`；
+/// - `loadMore()` 防重入，并在写状态前以 `token.isCancelled` 丢弃过期分页响应；
+/// - 优先携本机绑定 `library_id` 查询并写回离线缓存（`preserveOperations: true` 不覆盖离线队列），
+///   服务端返回 409（图库不匹配）时退化为无绑定直查且跳过本地写回。
 @riverpod
 class AlbumMedia extends _$AlbumMedia {
   CancelToken? _request;
@@ -216,13 +226,14 @@ class AlbumMedia extends _$AlbumMedia {
     await future;
   }
 
-  /// 重新拉取并保持已加载条数（批量操作后刷新, 不退回第一页）
+  /// 重新拉取并保持当前已加载条数（上限 1000），避免批量操作后退回第一页。
   Future<void> reloadKeepingLength() async {
     final loaded = state.value?.assets.length ?? _kPageSize;
     _reloadLimit = loaded.clamp(_kPageSize, 1000);
     await refresh();
   }
 
+  /// 就地替换已加载列表中的受影响媒体；若列表正在加载或翻页则退化为整表保长重载。
   Future<void> replaceLoadedAssets(List<MediaAsset> updated) async {
     final current = state.value;
     if (state.isLoading || (current?.loadingMore ?? false)) {
@@ -270,6 +281,7 @@ class AlbumMedia extends _$AlbumMedia {
     try {
       result = await query(GalleryApiService(api.client, libraryId: binding));
     } on ApiException catch (error) {
+      // 本机离线库绑定的图库与当前服务端不一致：放弃写回本地，改用无绑定直查。
       if (!matched || error.statusCode != 409) rethrow;
       matched = false;
       result = await query(api);
@@ -305,7 +317,7 @@ class AlbumMedia extends _$AlbumMedia {
   }
 }
 
-/// 选中集合
+/// 照片页多选媒体 ID 集合（切换网络客户端时自动清空）。
 @riverpod
 class AlbumSelection extends _$AlbumSelection {
   @override
@@ -325,8 +337,10 @@ class AlbumSelection extends _$AlbumSelection {
   void clear() => state = {};
 }
 
+/// 在线媒体变更事件：[changesVisibility] 为 true 表示删除状态改变，筛选页需整表重载而非就地替换。
 typedef AlbumMediaUpdate = ({List<MediaAsset> assets, bool changesVisibility});
 
+/// 相册写操作广播槽，供检索页等独立标签页响应标签变更与媒体增量补丁。
 @riverpod
 class AlbumEdits extends _$AlbumEdits {
   @override
@@ -340,7 +354,12 @@ class AlbumEdits extends _$AlbumEdits {
       state = (tagRevision: state.tagRevision, media: update);
 }
 
-/// 批量操作状态与动作（在线直达服务端, 成功后刷新列表与标签计数）
+/// 相册在线写操作协调器（`state` 表示是否有提交中的写操作）。
+///
+/// 并发与一致性不变量：
+/// - 串行互斥：同一时刻仅允许一笔写提交，避免并发冲突；执行期间 `keepAlive()` 防止被过早回收；
+/// - 写顺序：经 `galleryWriteBufferProvider.writeOnline` 先排空离线队列，再以 [retryServerWrite] 写服务端并同步本地库；
+/// - 刷新策略：[action] 返回 `null`（标签/删除状态变更）时整表保长重载并同步标签树，否则仅就地替换已加载行。
 @riverpod
 class AlbumActions extends _$AlbumActions {
   @override

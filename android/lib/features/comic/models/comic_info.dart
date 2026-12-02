@@ -1,8 +1,11 @@
+// 漫画目录条目模型：映射 Monarch 漫画列表接口、Drift `comic_catalog` 表与本地 `comic.json`。
+
 import 'package:json_annotation/json_annotation.dart';
 import 'package:torrid/core/utils/util.dart';
 
 part 'comic_info.g.dart';
 
+/// 漫画基础元数据；JSON `title` 映射至 [comicName]，`readed` 字段名与服务端接口及本地库列保持一致。
 @JsonSerializable(fieldRename: FieldRename.snake)
 class ComicInfo {
   final String id;

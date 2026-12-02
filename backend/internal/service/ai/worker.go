@@ -1,5 +1,7 @@
 package ai
 
+// 后台单 worker 任务调度、增量对账入队以及各类 AI 能力的批处理执行器。
+
 import (
 	"context"
 	"encoding/base64"
@@ -193,7 +195,7 @@ func (e *Engine) executeBatch(parent context.Context, capability string, claimed
 	if capability == model.CapCleanup {
 		e.runCleanup(batchCtx, claimed, succeeded, failed)
 	} else {
-		items, missing, err := e.resolveItems(capability, mediaIDs)
+		items, missing, err := e.resolveItems(batchCtx, capability, mediaIDs)
 		if err != nil {
 			e.failJobs(claimed, capability, fmt.Sprintf("解析媒体失败: %v", err))
 			info.Failed = len(claimed)
@@ -515,6 +517,10 @@ func firstNonEmpty(values ...string) string {
 	return ""
 }
 
+// Paused 报告后台 AI 队列当前是否处于暂停状态。
+func (e *Engine) Paused() bool { return e.paused.Load() }
+
+// PauseRun 将后台 AI 队列置为暂停并持久化；若当前有批次运行则取消其上下文并退回未完成任务，返回是否中断了运行中批次。
 func (e *Engine) PauseRun() bool {
 	e.paused.Store(true)
 	e.persistPaused(true)
@@ -537,6 +543,7 @@ func (e *Engine) PauseRun() bool {
 	return false
 }
 
+// ResumeRun 解除后台 AI 队列暂停状态、持久化设置并立即唤醒 worker。
 func (e *Engine) ResumeRun() {
 	e.paused.Store(false)
 	e.persistPaused(false)

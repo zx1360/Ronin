@@ -1,4 +1,6 @@
 <script setup>
+// 全局二次确认模态宿主：消费 store.js 中的 dialog 状态，点击遮罩等效于取消。
+
 import { state, resolveDialog } from '../store.js';
 </script>
 

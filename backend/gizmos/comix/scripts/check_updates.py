@@ -9,6 +9,7 @@
 可直接加入系统计划任务定时执行，实现无人值守自动追更。
 退出码：0 成功；2 无已登记漫画。
 """
+
 from __future__ import annotations
 
 import argparse

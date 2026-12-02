@@ -1,3 +1,5 @@
+// 个人资料编辑页：支持更换/重置头像、修改昵称与签名，并汇总展示本机打卡与随笔使用足迹。
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
@@ -15,6 +17,7 @@ import 'package:torrid/features/booklet/providers/providers.dart';
 import 'package:torrid/features/essay/providers/status_provider.dart'
     as essay_status;
 
+/// 个人资料与本机使用统计页面。
 class ProfileUser extends ConsumerStatefulWidget {
   const ProfileUser({super.key});
 

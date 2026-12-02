@@ -1,8 +1,8 @@
+// 个人页分组容器组件：为一组导航列表项提供统一的分组标题与纵向排布。
+
 import 'package:flutter/material.dart';
 
-
-
-// 构建分组(标题和各个tile组件)
+/// 带分组标题的个人中心列表项容器。
 class SectionTile extends StatelessWidget {
   final String title;
   final List<Widget> children;
@@ -25,4 +25,3 @@ class SectionTile extends StatelessWidget {
     );
   }
 }
-

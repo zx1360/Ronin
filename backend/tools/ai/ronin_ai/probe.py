@@ -8,9 +8,17 @@ from __future__ import annotations
 
 import importlib.metadata
 import importlib.util
-from typing import Any, Dict
+from typing import Any
 
-from .paths import models_dir, siglip_dir
+from .paths import (
+    BUFFALO_DET_FILE,
+    BUFFALO_REC_FILE,
+    SIGLIP_TEXT_FILE,
+    SIGLIP_TOKENIZER_FILE,
+    SIGLIP_VISION_FILE,
+    buffalo_dir,
+    siglip_dir,
+)
 
 # Go 侧按这些 key 判断各能力是否可用（见 backend/internal/service/ai/status.go）
 PACKAGE_KEYS = [
@@ -23,13 +31,13 @@ PACKAGE_KEYS = [
 ]
 
 # onnxruntime 有多个发行版（CPU / directml / gpu），模块名相同而 dist 名不同，
-# 按此顺序取第一个已安装的版本号，否则 /status 只会显示 "installed"。
+# 按此顺序取第一个已安装的版本号，避免探针结果只回退显示为 "installed"。
 ORT_DISTRIBUTIONS = ["onnxruntime-directml", "onnxruntime-gpu", "onnxruntime"]
 
 SIGLIP_MODELS = {
-    "siglip_vision": "vision_model_quantized.onnx",
-    "siglip_text": "text_model_quantized.onnx",
-    "siglip_tokenizer": "tokenizer.json",
+    "siglip_vision": SIGLIP_VISION_FILE,
+    "siglip_text": SIGLIP_TEXT_FILE,
+    "siglip_tokenizer": SIGLIP_TOKENIZER_FILE,
 }
 
 
@@ -53,8 +61,8 @@ def _onnxruntime_version() -> str:
     return "installed"
 
 
-def collect_packages() -> Dict[str, str]:
-    packages: Dict[str, str] = {}
+def collect_packages() -> dict[str, str]:
+    packages: dict[str, str] = {}
     for module_name, dist_name in PACKAGE_KEYS:
         if importlib.util.find_spec(module_name) is None:
             continue
@@ -65,20 +73,20 @@ def collect_packages() -> Dict[str, str]:
     return packages
 
 
-def collect_models() -> Dict[str, bool]:
-    models: Dict[str, bool] = {}
+def collect_models() -> dict[str, bool]:
+    models: dict[str, bool] = {}
     directory = siglip_dir()
     for key, filename in SIGLIP_MODELS.items():
         models[key] = (directory / filename).is_file()
 
-    buffalo = models_dir() / "buffalo_l"
+    buffalo = buffalo_dir()
     models["face_buffalo_l"] = (
-        (buffalo / "det_10g.onnx").is_file() and (buffalo / "w600k_r50.onnx").is_file()
+        (buffalo / BUFFALO_DET_FILE).is_file() and (buffalo / BUFFALO_REC_FILE).is_file()
     )
     return models
 
 
-def run_probe() -> Dict[str, Any]:
+def run_probe() -> dict[str, Any]:
     return {
         "ok": True,
         "packages": collect_packages(),

@@ -1,3 +1,5 @@
+// 跨端数据同步与备份编排器：统筹打卡、随笔、时迹与偏好的上传、增量拉取及附件原子落盘。
+
 import 'dart:convert';
 import 'dart:io';
 
@@ -14,13 +16,12 @@ import 'package:torrid/features/booklet/providers/providers.dart';
 import 'package:torrid/features/essay/providers/essay_data_provider.dart';
 import 'package:torrid/features/essay/services/essay_contract.dart';
 import 'package:torrid/features/profile/second_page/data/models/transfer_progress.dart';
+import 'package:torrid/features/profile/second_page/data/services/preferences_transfer.dart';
+import 'package:torrid/features/profile/second_page/data/services/transfer_files.dart';
 import 'package:torrid/features/trace/trace_backup.dart';
 import 'package:torrid/features/trace/trace_store.dart';
 import 'package:torrid/providers/api_client/api_client_provider.dart';
 import 'package:torrid/providers/personalization/personalization_providers.dart';
-
-import 'preferences_transfer.dart';
-import 'transfer_files.dart';
 
 part 'transfer_controller.g.dart';
 
@@ -28,6 +29,14 @@ const int _maxConcurrent = 5;
 const int _maxRetries = 3;
 const Duration _retryDelay = Duration(milliseconds: 300);
 
+/// 管理单次串行数据传输（同步/备份）的 Riverpod 控制器。
+///
+/// 关键协议与顺序约束：
+/// - 单任务串行：同一时刻仅允许一个传输执行，并通过 `ref.keepAlive()` 防止页面退出导致中途销毁。
+/// - 模块策略：`booklet` 与 `essay` 均执行“先上传本地快照与缺失附件，再按主机游标拉取增量并同事务提交”；
+///   `trace` 走手机端合并后上传修订备份；`preferences` 区分单向备份上传与远端全量恢复。
+/// - 附件安全顺序：拉取阶段先校验路径边界并全部下载到 `TransferFiles.staged`，确认零失败且服务器连接未切换后，
+///   再在 `TransferFiles.apply` 中完成图片切换与数据库/偏好落库，任意一步异常均自动回滚文件。
 @riverpod
 class TransferController extends _$TransferController {
   bool _running = false;
@@ -35,6 +44,7 @@ class TransferController extends _$TransferController {
   @override
   TransferProgress build() => TransferProgress.idle();
 
+  /// 执行指定方向与目标的数据传输；目标为 [TransferTarget.all] 时依次串行执行四个模块。
   Future<TransferResult> execute({
     required TransferType type,
     required TransferTarget target,
@@ -73,12 +83,15 @@ class TransferController extends _$TransferController {
     }
   }
 
+  /// 全量双向同步（打卡、随笔、时迹合并；偏好从服务端恢复）。
   Future<TransferResult> syncAll() =>
       execute(type: TransferType.sync, target: TransferTarget.all);
 
+  /// 全量备份（打卡、随笔、时迹双向合并；偏好整体上传）。
   Future<TransferResult> backupAll() =>
       execute(type: TransferType.backup, target: TransferTarget.all);
 
+  /// 在空闲状态下将进度卡片重置为初始隐藏状态。
   void reset() {
     if (!_running) state = TransferProgress.idle();
   }
@@ -115,6 +128,7 @@ class TransferController extends _$TransferController {
     }
   }
 
+  // 随笔与打卡严格先上传本地改动再拉取服务端增量；若上传失败则终止拉取以免覆盖未提交内容。
   Future<TransferResult> _sync(TransferTarget target, ApiClient client) async {
     if (target != TransferTarget.preferences) {
       final result = await _backup(target, client);
@@ -154,6 +168,7 @@ class TransferController extends _$TransferController {
         response = await fetch(cursor);
       } on DioException catch (error) {
         final payload = error.response?.data;
+        // 服务端尚无偏好备份时视为安全空操作，保留本机偏好。
         if (target == TransferTarget.preferences &&
             error.response?.statusCode == 404 &&
             payload is Map &&
@@ -162,6 +177,7 @@ class TransferController extends _$TransferController {
           _completeTransfer(true, message);
           return TransferResult.success(message: message)._withElapsed(started);
         }
+        // 游标失效（如服务端重建库）返回 409 invalid_sync_cursor，降级为 after=0 全量拉取。
         if (cursor == 0 ||
             error.response?.statusCode != 409 ||
             payload is! Map ||
@@ -198,6 +214,7 @@ class TransferController extends _$TransferController {
       final images = _imagePaths(target, paths, relativeDir);
       final directory = await IoService.userDirectory(relativeDir);
       if (target != TransferTarget.preferences) {
+        // 内容寻址/不可变附件若本机已存在非空文件则跳过重复下载；偏好图片始终全量同步以防覆盖更新。
         for (final key in images.keys.toList()) {
           final file = File(IoService.safePath(directory, key));
           if (await file.exists() && await file.length() > 0) {
@@ -211,6 +228,7 @@ class TransferController extends _$TransferController {
         _completeTransfer(false, result.message, result.failedItems);
         return result._withElapsed(started);
       }
+      // 先将暂存图片切入目标目录再提交数据事务；若连接已切换或写库失败，TransferFiles 自动回滚图片。
       await files.apply(() async {
         if (!identical(ref.read(apiClientManagerProvider), client)) {
           throw StateError('服务器连接已切换，请重试同步');
@@ -254,6 +272,7 @@ class TransferController extends _$TransferController {
     }
   }
 
+  // 校验附件路径严格位于模块允许目录层级内并无重名冲突，返回「本地相对路径 -> 服务端 `/static/` 相对路径」映射。
   Map<String, String> _imagePaths(
     TransferTarget target,
     Iterable<String> paths,
@@ -344,8 +363,7 @@ class TransferController extends _$TransferController {
     }
   }
 
-  /// 向服务端查询哪些图片文件已存在，返回仅需上传的缺失文件列表
-  /// 若查询失败则回退为全量上传（返回原列表）
+  // 向服务端探测已有附件以过滤重复上传；essay 必须通过 schema 版本校验故异常向上抛出，其余模块失败回退全量上传。
   Future<List<File>> _filterMissingFiles(
     ApiClient client,
     List<File> allFiles,
@@ -378,7 +396,7 @@ class TransferController extends _$TransferController {
     } catch (e) {
       if (module == 'essay') rethrow;
       AppLogger().warning("检查服务端已有图片失败，回退全量上传: $e");
-      return allFiles; // 查询失败时回退为全量上传
+      return allFiles;
     }
   }
 

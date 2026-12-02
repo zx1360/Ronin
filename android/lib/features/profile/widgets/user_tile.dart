@@ -1,3 +1,5 @@
+// 个人页顶部用户资料卡片：展示本机头像、昵称与签名，点击进入个人资料编辑页。
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -5,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:torrid/core/widgets/file_img_builder/file_img_builder.dart';
 import 'package:torrid/providers/personalization/personalization_providers.dart';
 
+/// 个人中心用户信息入口卡片，监听 [appSettingsProvider] 实时反映资料变更。
 class UserTile extends ConsumerWidget {
   const UserTile({super.key});
 
