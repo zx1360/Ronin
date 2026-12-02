@@ -79,10 +79,10 @@ class ComicService extends _$ComicService {
       synced++;
 
       if (server.chapterCount > local.chapterCount) {
-        await ref
+        final queued = await ref
             .read(comicDownloadTasksProvider.notifier)
             .enqueueComic(comicInfo: local);
-        updated++;
+        if (queued != null) updated++;
       }
     }
     return ComicSyncResult(

@@ -347,12 +347,8 @@ class _LabelListPageState extends ConsumerState<LabelListPage> {
   }
 
   Future<void> _toggleSelection(String tagId) async {
-    final current = (ref.read(currentMediaTagsProvider).value ?? const <Tag>[])
-        .map((t) => t.id)
-        .toList();
-    if (!current.remove(tagId)) current.add(tagId);
     try {
-      await ref.read(currentMediaTagsProvider.notifier).setTags(current);
+      await ref.read(currentMediaTagsProvider.notifier).toggleTag(tagId);
     } catch (e) {
       if (mounted) displaySnackBar(context, '保存失败: $e');
     }

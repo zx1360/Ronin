@@ -126,3 +126,69 @@ func TestIndexRebuildAfterIdleKeepsSearchResults(t *testing.T) {
 	}
 	search()
 }
+
+func TestDuplicateGroupsSkipHardDeletedMedia(t *testing.T) {
+	initAITestDB(t)
+	keptA, keptB, gone := insertTestMedia(t), insertTestMedia(t), insertTestMedia(t)
+	ix := NewIndex("test")
+	// 预先载入相同感知哈希到内存索引，再硬删其中一条模拟 gallery execute 外部删除。
+	for _, id := range []uuid.UUID{keptA, keptB, gone} {
+		if err := ai_repo.SavePHash(id, 42, "sig"); err != nil {
+			t.Fatal(err)
+		}
+		ix.PutPHash(id, 42)
+	}
+	if _, err := db.Exec(t.Context(), `DELETE FROM media_assets WHERE id = ?`, gone); err != nil {
+		t.Fatal(err)
+	}
+	groups, err := ix.DuplicateGroups(0, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(groups) != 1 || len(groups[0].MediaIDs) != 2 {
+		t.Fatalf("硬删媒体未过滤: %+v", groups)
+	}
+	for i, id := range groups[0].MediaIDs {
+		if id == gone || groups[0].Files[i] == "" {
+			t.Fatalf("返回了已硬删或空路径条目: %+v", groups[0])
+		}
+	}
+}
+
+func TestSimilarMediaExcludesSoftDeleted(t *testing.T) {
+	initAITestDB(t)
+	queryID, deletedID, liveID := insertTestMedia(t), insertTestMedia(t), insertTestMedia(t)
+	if _, err := db.Exec(t.Context(), `UPDATE media_assets SET is_deleted = 1 WHERE id = ?`, deletedID); err != nil {
+		t.Fatal(err)
+	}
+	if err := ai_repo.SaveEmbeddings([]ai_repo.EmbeddingWrite{
+		{MediaID: queryID, Kind: "image", Model: "test", Dim: 2, Scale: 0.01, Vec: []byte{100, 0}},
+		{MediaID: deletedID, Kind: "image", Model: "test", Dim: 2, Scale: 0.01, Vec: []byte{100, 0}},
+		{MediaID: liveID, Kind: "image", Model: "test", Dim: 2, Scale: 0.01, Vec: []byte{90, 10}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	e := New(nil, config.AiConfig{EmbedModel: "test"})
+	res, err := e.SimilarMedia(t.Context(), queryID, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Hits) != 1 || res.Hits[0].ID != liveID {
+		t.Fatalf("相似媒体未排除软删除项: %+v", res.Hits)
+	}
+}
+
+func TestPauseAndResumeResetCancelState(t *testing.T) {
+	e := New(nil, config.AiConfig{})
+	if e.PauseRun() {
+		t.Fatal("空闲时 PauseRun 不应报告中断了运行中批次")
+	}
+	if e.cancelRequested.Load() {
+		t.Fatal("空闲暂停不应遗留 cancelRequested")
+	}
+	e.cancelRequested.Store(true)
+	e.ResumeRun()
+	if e.cancelRequested.Load() || e.Paused() {
+		t.Fatal("ResumeRun 应同时清理 cancelRequested 与 paused")
+	}
+}

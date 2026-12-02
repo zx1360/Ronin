@@ -113,6 +113,7 @@ const markIgnored = (ids) => {
     toast(`已保留 ${ids.length} 张（共 ${num(data?.total)} 张）`, 'success');
     selected.value = selected.value.filter((id) => !ids.includes(id));
     await load();
+    if (showIgnored.value) await loadIgnored();
   }, '标记失败');
 };
 

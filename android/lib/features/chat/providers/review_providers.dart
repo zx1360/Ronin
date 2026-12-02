@@ -52,9 +52,21 @@ class ReviewPresetsState {
 /// 写：整体推送到服务端，成功后才用服务端返回的列表刷新镜像。
 @Riverpod(keepAlive: true)
 class ReviewPresetsController extends _$ReviewPresetsController {
+  CancelToken? _refreshToken;
+
   @override
   ReviewPresetsState build() {
-    Future.microtask(() => refresh(loadCache: true));
+    // 监听 reviewApiProvider，切换或初次配置服务器地址后自动重新同步预设。
+    final api = ref.watch(reviewApiProvider);
+    final token = CancelToken();
+    _refreshToken = token;
+    ref.onDispose(() {
+      token.cancel();
+      if (identical(_refreshToken, token)) _refreshToken = null;
+    });
+    Future.microtask(
+      () => _syncWith(api, loadCache: true, cancelToken: token),
+    );
     return const ReviewPresetsState(syncing: true);
   }
 
@@ -63,13 +75,40 @@ class ReviewPresetsController extends _$ReviewPresetsController {
   /// 从服务端拉取并覆盖本地镜像；失败时保留镜像并如实提示。
   Future<void> refresh({bool loadCache = false}) async {
     if (state.syncing && !loadCache) return;
+    _refreshToken?.cancel();
+    final token = CancelToken();
+    _refreshToken = token;
+    await _syncWith(
+      ref.read(reviewApiProvider),
+      loadCache: loadCache,
+      cancelToken: token,
+    );
+  }
+
+  Future<void> _syncWith(
+    ReviewApiService api, {
+    required bool loadCache,
+    required CancelToken cancelToken,
+  }) async {
+    if (!ref.mounted || !identical(_refreshToken, cancelToken)) return;
     state = state.copyWith(syncing: true, clearError: true);
     try {
-      if (loadCache) state = state.copyWith(presets: await _store.presets());
-      final presets = await ref.read(reviewApiProvider).fetchPresets();
+      if (loadCache) {
+        final cached = await _store.presets();
+        if (!ref.mounted || !identical(_refreshToken, cancelToken)) return;
+        state = state.copyWith(presets: cached);
+      }
+      final presets = await api.fetchPresets(cancelToken: cancelToken);
+      if (!ref.mounted || !identical(_refreshToken, cancelToken)) return;
       await _store.replacePresets(presets);
+      if (!ref.mounted || !identical(_refreshToken, cancelToken)) return;
       state = ReviewPresetsState(presets: _sorted(presets));
     } catch (e) {
+      if (!ref.mounted ||
+          !identical(_refreshToken, cancelToken) ||
+          ApiClient.isCancelError(e)) {
+        return;
+      }
       state = state.copyWith(syncing: false, error: e.toString());
     }
   }
@@ -80,10 +119,13 @@ class ReviewPresetsController extends _$ReviewPresetsController {
     state = state.copyWith(syncing: true, clearError: true);
     try {
       final saved = await ref.read(reviewApiProvider).savePresets(presets);
+      if (!ref.mounted) return false;
       await _store.replacePresets(saved);
+      if (!ref.mounted) return false;
       state = ReviewPresetsState(presets: _sorted(saved));
       return true;
     } catch (e) {
+      if (!ref.mounted) return false;
       state = state.copyWith(syncing: false, error: e.toString());
       return false;
     }

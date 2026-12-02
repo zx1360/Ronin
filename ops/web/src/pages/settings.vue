@@ -25,7 +25,15 @@ const form = ref({
 const showKey = ref(false);
 const origin = window.location.origin;
 
-const syncForm = () => Object.assign(form.value, state.settings);
+const syncForm = () => {
+  const s = state.settings || {};
+  form.value = {
+    auto_refresh_seconds: s.auto_refresh_seconds ?? 10,
+    ai_refresh_seconds: s.ai_refresh_seconds ?? 3,
+    log_line_limit: s.log_line_limit ?? 800,
+    confirm_destructive: s.confirm_destructive ?? true,
+  };
+};
 onMounted(syncForm);
 
 const save = async () => {
@@ -35,7 +43,12 @@ const save = async () => {
     return;
   }
   await runSave(async () => {
-    await saveSettings({ ...form.value }, api);
+    await saveSettings({
+      auto_refresh_seconds: form.value.auto_refresh_seconds,
+      ai_refresh_seconds: form.value.ai_refresh_seconds,
+      log_line_limit: form.value.log_line_limit,
+      confirm_destructive: form.value.confirm_destructive,
+    }, api);
     syncForm();
     toast('偏好已保存到服务端', 'success');
   }, '保存失败');

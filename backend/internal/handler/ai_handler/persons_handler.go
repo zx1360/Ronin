@@ -133,7 +133,7 @@ func MergePersons(c *gin.Context) {
 	defer e.ClusterUnlock()
 	moved, err := ai_repo.MergePersons(sources, target)
 	if err != nil {
-		fail(c, err)
+		writePersonError(c, err)
 		return
 	}
 	e.Cluster().Invalidate()
@@ -175,7 +175,7 @@ func AssignFaces(c *gin.Context) {
 	e.ClusterLock()
 	defer e.ClusterUnlock()
 	if err := ai_repo.ReassignFaces(faces, personID); err != nil {
-		fail(c, err)
+		writePersonError(c, err)
 		return
 	}
 	e.Cluster().Invalidate()

@@ -58,10 +58,19 @@ func ensureUserDataSync(ctx context.Context, tx *sql.Tx) error {
 			return err
 		}
 	}
-	_, err := tx.ExecContext(ctx, `INSERT INTO essay_labels(id,name)
+	if _, err := tx.ExecContext(ctx, `INSERT INTO essay_labels(id,name)
 		SELECT ?, ?
 		WHERE NOT EXISTS (SELECT 1 FROM essay_labels WHERE id = ? OR (name = ? AND parent_id IS NULL))`,
-		model.HiddenEssayLabelID, model.HiddenEssayLabelName, model.HiddenEssayLabelID, model.HiddenEssayLabelName)
+		model.HiddenEssayLabelID, model.HiddenEssayLabelName, model.HiddenEssayLabelID, model.HiddenEssayLabelName); err != nil {
+		return err
+	}
+	// 同步补齐隐藏根标签的变更记录，使增量拉取（after > 0）也能感知迁移新增的默认标签。
+	_, err := tx.ExecContext(ctx, `INSERT INTO user_data_changes(module,collection,row_id,updated_at,deleted)
+		SELECT 'essay', 'labels', id, updated_at, 0 FROM essay_labels
+		WHERE id = ? AND NOT EXISTS (
+			SELECT 1 FROM user_data_changes WHERE module = 'essay' AND collection = 'labels' AND row_id = ?
+		)`,
+		model.HiddenEssayLabelID, model.HiddenEssayLabelID)
 	return err
 }
 

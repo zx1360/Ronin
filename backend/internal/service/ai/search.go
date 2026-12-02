@@ -394,12 +394,22 @@ func buildHits(ctx context.Context, ids []uuid.UUID, scores []float32, sources [
 	return hits, nil
 }
 
-// SimilarMedia 返回与指定媒体在视觉上最接近的其它媒体。
+// SimilarMedia 返回与指定媒体在视觉上最接近的其它未删除媒体。
 func (e *Engine) SimilarMedia(ctx context.Context, mediaID uuid.UUID, limit int) (*model.AiSearchResponse, error) {
 	if limit <= 0 || limit > 200 {
 		limit = 60
 	}
-	hits, err := e.index.SimilarTo(ctx, mediaID, limit)
+	candidateIDs, _, err := ai_repo.SearchMediaIDs(ctx, ai_repo.SearchFilters{Limit: -1})
+	if err != nil {
+		return nil, err
+	}
+	allowed := make(map[uuid.UUID]bool, len(candidateIDs))
+	for _, id := range candidateIDs {
+		if id != mediaID {
+			allowed[id] = true
+		}
+	}
+	hits, err := e.index.SimilarTo(ctx, mediaID, limit, func(id uuid.UUID) bool { return allowed[id] })
 	if err != nil {
 		return nil, err
 	}

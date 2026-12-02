@@ -230,7 +230,6 @@ func (o *Ollama) Chat(ctx context.Context, model string, messages []ChatMessage,
 			return fmt.Errorf("读取对话流失败: %w", err)
 		}
 		if chunk.Error != "" {
-			_ = emit(ChatEvent{Type: "error", Error: chunk.Error})
 			return errors.New(chunk.Error)
 		}
 		if chunk.Message.Thinking != "" {

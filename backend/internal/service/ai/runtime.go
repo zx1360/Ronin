@@ -48,8 +48,9 @@ func (r *runtimeStore) StorePath() string {
 	return r.store.Path()
 }
 
-// UpdateRuntime 应用运行时配置（写文件 + 刷新引擎使用的副本 + 唤醒 worker）。
+// UpdateRuntime 应用运行时配置（写文件 + 刷新引擎使用的副本 + 必要时重启侧车 + 唤醒 worker）。
 func (e *Engine) UpdateRuntime(update config.RuntimeConfig) error {
+	prevDevice := e.rt.Config().Device
 	if err := e.rt.store.Update(update); err != nil {
 		return err
 	}
@@ -60,16 +61,25 @@ func (e *Engine) UpdateRuntime(update config.RuntimeConfig) error {
 		e.rt.vlmModel = selected
 		e.rt.mu.Unlock()
 	}
-	return e.reloadRuntime()
+	return e.reloadRuntime(prevDevice)
 }
 
 // reloadRuntime 依据配置文件重建引擎使用的配置副本（模型选择另行维护）。
-func (e *Engine) reloadRuntime() error {
+func (e *Engine) reloadRuntime(prevDevice string) error {
 	cfg := e.rt.Config()
 	e.rt.store.ApplyTo(&cfg)
 	e.rt.mu.Lock()
 	e.rt.snap = cfg
 	e.rt.mu.Unlock()
+	// 推理设备变更后停止已常驻的 GPU 可选侧车，下次执行按新设备重新加载。
+	if cfg.Device != prevDevice {
+		if e.face != nil {
+			e.face.Stop()
+		}
+		if e.ocr != nil {
+			e.ocr.Stop()
+		}
+	}
 	e.Wake()
 	return nil
 }

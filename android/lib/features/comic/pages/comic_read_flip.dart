@@ -189,9 +189,9 @@ class _ComicReadPageState extends ConsumerState<ComicReadPage>
 
   @override
   Widget build(BuildContext context) {
-    // 在线章节列表不含页明细，images 为空时按需拉取远端章节图片列表。
+    // 在线章节列表不含页明细，images 为空时按需拉取远端章节图片列表；本地空章节不发远端请求。
     AsyncValue<List<Map<String, dynamic>>> imagesAsync;
-    if (images.isEmpty) {
+    if (images.isEmpty && !widget.isLocal) {
       imagesAsync = ref.watch(
         onlineImagesWithChapterIdProvider(chapterId: currentChapter.id),
       );
@@ -285,7 +285,9 @@ class _ComicReadPageState extends ConsumerState<ComicReadPage>
 
   Widget _buildGallery() {
     if (images.isEmpty) {
-      return const Center(child: Text('该章节没有找到图片'));
+      return const Center(
+        child: Text('该章节没有找到图片', style: TextStyle(color: Colors.white)),
+      );
     }
 
     return PhotoViewGallery.builder(

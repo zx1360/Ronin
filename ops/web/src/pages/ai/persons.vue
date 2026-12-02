@@ -153,19 +153,21 @@ const removePerson = async (card) => {
 };
 
 const mergeSelected = () => {
-  const sources = selectedCards.value.map((item) => item.id).filter((id) => id !== mergeTarget.value);
-  if (!mergeTarget.value || !sources.length) {
+  const target = mergeTarget.value;
+  const sources = selectedCards.value.map((item) => item.id).filter((id) => id !== target);
+  if (!target || !sources.length) {
     toast('请选择至少两个分组并指定合并目标', 'error');
     return;
   }
   return run(async () => {
     const data = await api.post('/API/ai/persons/merge', {
       source_ids: sources,
-      target_id: mergeTarget.value,
+      target_id: target,
     });
     toast(`已合并 ${num(data?.moved_faces)} 张人脸`, 'success');
     clearSelection();
     await load();
+    if (facesOf.value === target) await loadFacePage(true);
   }, '合并失败');
 };
 

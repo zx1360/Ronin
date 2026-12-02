@@ -397,7 +397,7 @@ class _AlbumCleanupTabState extends ConsumerState<AlbumCleanupTab>
                 children: [
                   TextButton(
                     onPressed: busy ? null : () => setState(_selected.clear),
-                    child: Text('已选 ${_selected.length}'),
+                    child: Text(_selectedLabel()),
                   ),
                   OutlinedButton(
                     onPressed: busy ? null : _keepSelected,
@@ -414,6 +414,17 @@ class _AlbumCleanupTabState extends ConsumerState<AlbumCleanupTab>
         ],
       ),
     );
+  }
+
+  String _selectedLabel() {
+    if (_group case final group?) {
+      final inGroup = group.media
+          .where((media) => _selected.contains(media.id))
+          .length;
+      final other = _selected.length - inGroup;
+      if (other > 0) return '已选 ${_selected.length}（含其他组 $other）';
+    }
+    return '已选 ${_selected.length}';
   }
 
   Widget _toolbar(bool busy) {

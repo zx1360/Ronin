@@ -6,7 +6,6 @@ import 'package:torrid/core/services/network/api_client.dart';
 import 'package:torrid/features/gallery/models/media_patch_intent.dart';
 import 'package:torrid/features/gallery/services/gallery_api_service.dart';
 import 'package:torrid/features/gallery/services/gallery_database_service.dart';
-import 'package:torrid/features/gallery/services/gallery_write_verification.dart';
 
 /// 画廊本地写队列与服务端顺序回传协调器。
 ///
@@ -14,7 +13,7 @@ import 'package:torrid/features/gallery/services/gallery_write_verification.dart
 /// - [_localWrites] 串行链保证本地事务按入队顺序提交，且单次错误不中断后续入队；
 /// - [_sending] 单飞锁 + [_timer] 指数退避（250ms/500ms/1000ms）后台顺序回传，每次发送前
 ///   校验客户端实例未切换，防止切服后跨主机误写；
-/// - 已确认操作留在 `gallery_operations` 中，直到 [confirmAndLock] 校验通过并完成批次清理。
+/// - 已确认操作留在 `gallery_operations` 中，供「标记已处理」计算最远触及位置并在批次清理时删除。
 class GalleryWriteBuffer {
   GalleryWriteBuffer({required this.db, required this.currentClient});
 
@@ -124,25 +123,28 @@ class GalleryWriteBuffer {
     await _sending;
   }
 
-  /// 加锁、排空所有待回传操作并执行服务端一致性校验，失败时自动解锁。
+  /// 加锁并排空所有待回传操作，失败时自动解锁。
   ///
-  /// 用于批次下载、标记已处理与在线相册写入前的强一致门禁；[requireConnection] 为 false
-  /// 且本地无任何未清理操作时允许离线通过（如纯本地清空缓存）。
+  /// 用于批次下载、标记已处理与在线相册写入前的顺序回传门禁（依赖 `library_id`、`request_id`
+  /// 幂等键与服务端事务返回确认）；[requireConnection] 为 false 且本地无未回传操作或未完成
+  /// `processed` 批次时允许离线通过（如纯本地清空缓存）。
   Future<GalleryApiService> confirmAndLock({
     bool requireConnection = true,
   }) async {
     await lock();
     try {
       final client = currentClient();
-      if (!requireConnection && (await db.operations(limit: 1)).isEmpty) {
-        return GalleryApiService(client);
+      if (!requireConnection) {
+        final hasUnfinished = (await db.operations()).any(
+          (op) => !op.synced || op.kind == 'processed',
+        );
+        if (!hasUnfinished) return GalleryApiService(client);
       }
       if (client.baseUrl.isEmpty) {
         throw StateError('请先配置服务器地址，本机修改已保留');
       }
       final api = await _boundApi(client);
       await _drain(api);
-      await verifyGalleryWrites(db, api, await db.operations());
       return api;
     } catch (_) {
       unlock();

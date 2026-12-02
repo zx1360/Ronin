@@ -325,25 +325,43 @@ func FinishFailed(jobIDs []int64, errMsg string, maxAttempts int, inputSig strin
 	if len(jobIDs) == 0 {
 		return nil
 	}
+	errs := make(map[int64]string, len(jobIDs))
+	for _, id := range jobIDs {
+		errs[id] = errMsg
+	}
+	return FinishFailedEach(errs, maxAttempts, inputSig)
+}
+
+// FinishFailedEach 按任务记录各自失败原因（按截断后的错误文本分组批更新，避免单条错误覆盖整批）。
+func FinishFailedEach(errs map[int64]string, maxAttempts int, inputSig string) error {
+	if len(errs) == 0 {
+		return nil
+	}
+	byMsg := make(map[string][]int64)
+	for id, msg := range errs {
+		clipped := dbutil.TruncateRunes(msg, 1000)
+		byMsg[clipped] = append(byMsg[clipped], id)
+	}
 	ctx, cancel := db.GetLongCtx()
 	defer cancel()
-	clipped := dbutil.TruncateRunes(errMsg, 1000)
 	return db.Tx(ctx, func(tx *sql.Tx) error {
-		for start := 0; start < len(jobIDs); start += insertChunk {
-			chunk := jobIDs[start:min(start+insertChunk, len(jobIDs))]
-			if _, err := tx.ExecContext(ctx, `
-				UPDATE jobs
-				SET last_error = ?,
-				    input_sig = ?,
-				    status = CASE WHEN attempts < ? THEN 'pending' ELSE 'failed' END,
-				    started_at = CASE WHEN attempts < ? THEN NULL ELSE started_at END,
-				    finished_at = CASE WHEN attempts < ?
-				                       THEN NULL
-				                       ELSE strftime('%Y-%m-%d %H:%M:%f', 'now', 'localtime') END
-				WHERE id IN (`+dbutil.Placeholders(len(chunk))+`)`,
-				append([]any{clipped, inputSig, maxAttempts, maxAttempts, maxAttempts},
-					dbutil.Args(chunk)...)...); err != nil {
-				return fmt.Errorf("更新任务失败状态失败: %w", err)
+		for clipped, jobIDs := range byMsg {
+			for start := 0; start < len(jobIDs); start += insertChunk {
+				chunk := jobIDs[start:min(start+insertChunk, len(jobIDs))]
+				if _, err := tx.ExecContext(ctx, `
+					UPDATE jobs
+					SET last_error = ?,
+					    input_sig = ?,
+					    status = CASE WHEN attempts < ? THEN 'pending' ELSE 'failed' END,
+					    started_at = CASE WHEN attempts < ? THEN NULL ELSE started_at END,
+					    finished_at = CASE WHEN attempts < ?
+					                       THEN NULL
+					                       ELSE strftime('%Y-%m-%d %H:%M:%f', 'now', 'localtime') END
+					WHERE id IN (`+dbutil.Placeholders(len(chunk))+`)`,
+					append([]any{clipped, inputSig, maxAttempts, maxAttempts, maxAttempts},
+						dbutil.Args(chunk)...)...); err != nil {
+					return fmt.Errorf("更新任务失败状态失败: %w", err)
+				}
 			}
 		}
 		return nil

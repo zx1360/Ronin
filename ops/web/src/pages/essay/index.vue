@@ -150,7 +150,7 @@ const detailMeta = (row) => [
               追加留言
               <textarea v-model="message" rows="3" placeholder="后来想说的话…"></textarea>
             </label>
-            <button class="primary" :disabled="busy || !message.trim()">添加留言</button>
+            <button class="primary" :disabled="busy || loading || !message.trim()">添加留言</button>
           </form>
         </Card>
       </div>

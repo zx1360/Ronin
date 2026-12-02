@@ -23,9 +23,11 @@ class OcrEngine:
 
     def __init__(self) -> None:
         self._engine: Any = None
+        self._device: str | None = None
 
     def ensure_loaded(self, params: dict[str, Any] | None = None) -> None:
-        if self._engine is not None:
+        device = str((params or {}).get("device", "auto"))
+        if self._engine is not None and self._device == device:
             return
         from rapidocr import RapidOCR
 
@@ -38,12 +40,13 @@ class OcrEngine:
             "EngineConfig.onnxruntime.intra_op_num_threads": intra_op_threads(),
         }
         # rapidocr 自己拼 provider 列表：开了 use_dml 仍是 DML 优先、CPU 兜底
-        use_gpu = use_gpu_provider("ocr", str((params or {}).get("device", "auto")))
+        use_gpu = use_gpu_provider("ocr", device)
         if use_gpu:
             settings["EngineConfig.onnxruntime.use_dml"] = True
 
         log(f"加载 RapidOCR（PP-OCR ONNX，{'DmlExecutionProvider' if use_gpu else 'CPUExecutionProvider'}）")
         self._engine = RapidOCR(params=settings)
+        self._device = device
 
     def loaded_models(self) -> list[str]:
         return ["rapidocr_ppocr"] if self._engine is not None else []

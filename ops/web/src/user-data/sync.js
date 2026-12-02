@@ -3,6 +3,12 @@
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 export const syncVersion = 2;
 export const syncCollections = (module) => module === 'essay' ? ['labels', 'essays'] : ['styles', 'records'];
+// LWW 单调递增保障：即使本机时钟落后、同毫秒连续写入，或服务端曾独立更新标签时间，也确保新时间戳严格领先。
+export const stamp = (row) => new Date(Math.max(
+  Date.now(),
+  Date.parse(row?.updated_at || '') + 1 || 0,
+  Date.parse(row?.labels_updated_at || '') + 1 || 0,
+)).toISOString();
 
 // 整批校验通过后才返回新快照；after === 0 为全量替换（清空旧缓存），墓碑仅在时间戳不早于现存行时生效。
 export function applySyncDelta(module, current, payload, after) {

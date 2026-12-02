@@ -589,13 +589,20 @@ class TransferController extends _$TransferController {
     final allSuccess = results.every((r) => r.success);
     final typeName = type == TransferType.sync ? '同步' : '备份';
 
-    _completeTransfer(
-      allSuccess,
-      allSuccess ? '全部数据$typeName成功' : '$typeName完成，部分失败',
-      allFailedItems,
-      allSuccess
+    state = TransferProgress(
+      type: type,
+      target: TransferTarget.all,
+      status: allSuccess ? TransferStatus.success : TransferStatus.failed,
+      total: state.total,
+      current: state.current,
+      currentMessage: state.currentMessage,
+      message: allSuccess ? '全部数据$typeName成功' : '$typeName完成，部分失败',
+      failedItems: allFailedItems,
+      errorMessage: allSuccess
           ? null
           : results.where((r) => !r.success).map((r) => r.message).join('\n'),
+      startTime: startTime,
+      endTime: DateTime.now(),
     );
 
     return TransferResult(

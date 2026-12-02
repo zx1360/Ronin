@@ -598,7 +598,7 @@ class _ComicScrollPageState extends ConsumerState<ComicScrollPage>
   @override
   Widget build(BuildContext context) {
     AsyncValue<List<Map<String, dynamic>>> imagesAsync;
-    if (images.isEmpty) {
+    if (images.isEmpty && !widget.isLocal) {
       imagesAsync = ref.watch(
         onlineImagesWithChapterIdProvider(chapterId: currentChapter.id),
       );
@@ -668,7 +668,7 @@ class _ComicScrollPageState extends ConsumerState<ComicScrollPage>
 
     if (images.isEmpty) {
       return const Center(
-        child: CircularProgressIndicator(color: Colors.white),
+        child: Text('该章节没有找到图片', style: TextStyle(color: Colors.white)),
       );
     }
     return Listener(

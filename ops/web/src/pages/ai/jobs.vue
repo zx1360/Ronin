@@ -22,6 +22,7 @@ const props = defineProps({
   aiDisabled: { type: Boolean, default: false },
   active: { type: Boolean, default: false },
 });
+const emit = defineEmits(['refresh']);
 
 const api = useApi();
 const { busy: retrying, run: runRetry } = useAction(api);
@@ -130,6 +131,7 @@ const retryFailed = () => runRetry(async () => {
   const data = await api.post('/API/ai/retry', capability.value ? { capability: capability.value } : {});
   toast(`已重新排队 ${num(data?.retried)} 条失败任务`, 'success');
   await reload();
+  emit('refresh');
 }, '重试失败');
 </script>
 

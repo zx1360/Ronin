@@ -220,6 +220,12 @@ func Regenerate(c *gin.Context) {
 		fail(c, err)
 		return
 	}
+	switch capability {
+	case model.CapPHash, model.CapEmbed:
+		e.Index().Invalidate()
+	case model.CapFace:
+		e.Cluster().Invalidate()
+	}
 	e.Wake()
 	c.JSON(http.StatusOK, gin.H{
 		"capability": capability,

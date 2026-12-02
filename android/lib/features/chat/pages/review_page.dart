@@ -135,6 +135,8 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
             scope: _scope,
             focusController: _focusController,
             onPresetChanged: (id) => setState(() => _presetId = id),
+            onRefreshPresets: () =>
+                ref.read(reviewPresetsControllerProvider.notifier).refresh(),
             onRangeChanged: _selectRange,
           ),
           const Divider(height: 1),
@@ -189,6 +191,7 @@ class _ScopeBar extends StatelessWidget {
     required this.scope,
     required this.focusController,
     required this.onPresetChanged,
+    required this.onRefreshPresets,
     required this.onRangeChanged,
   });
 
@@ -197,6 +200,7 @@ class _ScopeBar extends StatelessWidget {
   final ReviewScope scope;
   final TextEditingController focusController;
   final ValueChanged<String> onPresetChanged;
+  final VoidCallback onRefreshPresets;
   final ValueChanged<ReviewRangeKind> onRangeChanged;
 
   @override
@@ -255,9 +259,25 @@ class _ScopeBar extends StatelessWidget {
           if (presets.error != null)
             Padding(
               padding: const EdgeInsets.only(top: 4),
-              child: Text(
-                '预设未能与服务端同步，当前用的是本地副本：${presets.error}',
-                style: const TextStyle(fontSize: 11, color: AppTheme.errorVivid),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '预设未能与服务端同步，当前用的是本地副本：${presets.error}',
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: AppTheme.errorVivid,
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: presets.syncing ? null : onRefreshPresets,
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    child: const Text('重试', style: TextStyle(fontSize: 12)),
+                  ),
+                ],
               ),
             ),
           const SizedBox(height: 8),

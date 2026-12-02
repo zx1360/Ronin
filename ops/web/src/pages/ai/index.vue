@@ -43,9 +43,9 @@ const active = computed(() => {
   if (source.sidecars?.some((sidecar) => sidecar.running)) return true;
   if (source.capabilities?.some((cap) => cap?.sidecar?.running === true)) return true;
   if (source.last_run?.running === true) return true;
+  if (source.ollama?.owned_server === true) return true;
   if (source.paused === true) return false;
-  if (Number(source.pending_total) > 0) return true;
-  return source.ollama?.owned_server === true;
+  return Number(source.pending_total) > 0;
 });
 
 let diagnostics = true;
@@ -150,6 +150,7 @@ const run = (action, errorPrefix) => runBusy(async () => {
       :capabilities="capabilities"
       :ai-disabled="disabled"
       :active="active"
+      @refresh="refresh()"
     />
     <PersonsTab v-else-if="tab === 'persons'" :ai-disabled="disabled" />
     <SearchTab v-else-if="tab === 'search'" :ai-disabled="disabled" />

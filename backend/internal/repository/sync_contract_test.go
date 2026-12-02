@@ -170,3 +170,78 @@ func TestUserDataContract(t *testing.T) {
 		}
 	}
 }
+
+func TestBookletRecordConflictDeletesLiveRow(t *testing.T) {
+	const (
+		styleID  = "00000000-0000-4000-8000-999999999981"
+		winnerID = "00000000-0000-4000-8000-999999999982"
+		loserID  = "00000000-0000-4000-8000-999999999983"
+		taskID   = "00000000-0000-4000-8000-999999999984"
+	)
+	t.Cleanup(func() {
+		ctx, cancel := db.GetDefaultCtx()
+		defer cancel()
+		for _, q := range []string{
+			"DELETE FROM booklet_records WHERE id IN (?, ?)",
+			"DELETE FROM booklet_styles WHERE id = ?",
+			"DELETE FROM user_data_changes WHERE row_id IN (?, ?, ?)",
+		} {
+			switch q {
+			case "DELETE FROM booklet_styles WHERE id = ?":
+				_, _ = db.Exec(ctx, q, styleID)
+			case "DELETE FROM booklet_records WHERE id IN (?, ?)":
+				_, _ = db.Exec(ctx, q, winnerID, loserID)
+			default:
+				_, _ = db.Exec(ctx, q, styleID, winnerID, loserID)
+			}
+		}
+	})
+
+	var initial data_repo.SyncData
+	if err := json.Unmarshal([]byte(`{
+		"sync_version": 2,
+		"styles": [{"id":"`+styleID+`","start_date":"2026-01-01","tasks":[{"id":"`+taskID+`","title":"早起","description":"","image":""}],"updated_at":"2026-01-01T01:00:00Z"}],
+		"records": [
+			{"id":"`+loserID+`","style_id":"`+styleID+`","date":"2026-01-02","message":"旧","task_completion":{"`+taskID+`":true},"updated_at":"2026-01-02T01:00:00Z"},
+			{"id":"`+winnerID+`","style_id":"`+styleID+`","date":"2026-01-03","message":"新","task_completion":{"`+taskID+`":true},"updated_at":"2026-01-03T05:00:00Z"}
+		]
+	}`), &initial); err != nil {
+		t.Fatal(err)
+	}
+	if err := data_repo.MergeSync("booklet", initial); err != nil {
+		t.Fatal(err)
+	}
+	// loserID 改到 2026-01-03 但时间戳早于 winnerID：应被删除并写 tombstone，不得残留活行。
+	var conflict data_repo.SyncData
+	if err := json.Unmarshal([]byte(`{
+		"sync_version": 2,
+		"records": [
+			{"id":"`+loserID+`","style_id":"`+styleID+`","date":"2026-01-03","message":"冲突败者","task_completion":{"`+taskID+`":false},"updated_at":"2026-01-03T02:00:00Z"}
+		]
+	}`), &conflict); err != nil {
+		t.Fatal(err)
+	}
+	if err := data_repo.MergeSync("booklet", conflict); err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	if err := db.Read().QueryRow(`SELECT COUNT(*) FROM booklet_records WHERE id = ?`, loserID).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 0 {
+		t.Fatalf("冲突落败的打卡记录仍残留活行: count=%d", count)
+	}
+}
+
+func TestHiddenEssayLabelTrackedInChanges(t *testing.T) {
+	var tracked int
+	if err := db.Read().QueryRow(
+		`SELECT COUNT(*) FROM user_data_changes WHERE module='essay' AND collection='labels' AND row_id=? AND deleted=0`,
+		model.HiddenEssayLabelID,
+	).Scan(&tracked); err != nil {
+		t.Fatal(err)
+	}
+	if tracked != 1 {
+		t.Fatalf("隐藏根标签未写入 user_data_changes: tracked=%d", tracked)
+	}
+}

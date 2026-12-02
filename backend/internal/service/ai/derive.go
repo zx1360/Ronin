@@ -17,7 +17,8 @@ import (
 	"github.com/disintegration/imaging"
 	"github.com/google/uuid"
 
-	// 标准库解码器必须显式注册，imaging 才会认这些格式
+	// 标准库与 WebP 解码器必须显式注册，imaging 才会认这些格式
+	_ "golang.org/x/image/webp"
 	_ "image/gif"
 	_ "image/jpeg"
 	_ "image/png"

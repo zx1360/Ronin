@@ -437,9 +437,12 @@ class _GallerySettingPageState extends ConsumerState<GallerySettingPage> {
     final controller = ref.read(galleryDownloadFiltersProvider.notifier);
     final serverOverview = ref.watch(galleryServerOverviewProvider).value;
 
-    // 动态年份范围：服务端最早年份 ~ 今年
-    final minYear = serverOverview?.minYear ?? 2000;
+    // 动态年份范围：服务端最早年份 ~ 今年（空库返回 0 时回落到 2000，避免与“全部”值 0 冲突）
     final int maxYear = DateTime.now().year;
+    final rawMin = serverOverview?.minYear ?? 0;
+    final minYear = (rawMin > 0 && rawMin <= maxYear)
+        ? rawMin
+        : (maxYear < 2000 ? maxYear : 2000);
 
     return Card(
       child: Padding(
@@ -772,8 +775,10 @@ class _GallerySettingPageState extends ConsumerState<GallerySettingPage> {
       danger: true,
     );
     if (confirmed && mounted) {
+      final controller = ref.read(galleryLocalDataControllerProvider.notifier);
       await _clearLocal(
-        ref.read(galleryLocalDataControllerProvider.notifier).clearDatabase,
+        controller.clearDatabase,
+        forceAction: () => controller.clearDatabase(force: true),
       );
     }
   }
@@ -800,18 +805,44 @@ class _GallerySettingPageState extends ConsumerState<GallerySettingPage> {
       danger: true,
     );
     if (confirmed && mounted) {
+      final controller = ref.read(galleryLocalDataControllerProvider.notifier);
       await _clearLocal(
-        ref.read(galleryLocalDataControllerProvider.notifier).clearAll,
+        controller.clearAll,
+        forceAction: () => controller.clearAll(force: true),
       );
     }
   }
 
-  Future<void> _clearLocal(Future<void> Function() action) async {
+  Future<void> _clearLocal(
+    Future<void> Function() action, {
+    Future<void> Function()? forceAction,
+  }) async {
     var message = '本机数据已清理';
     try {
       await action();
     } catch (error) {
-      message = '清理失败：$error';
+      if (forceAction != null && mounted) {
+        final force = await showConfirmDialog(
+          context: context,
+          title: '未能先回传本机修改',
+          content: '清空前同步失败：$error\n\n是否放弃未回传的本机修改并强制清空本地缓存？（不会影响服务端已有数据）',
+          confirmText: '强制清空',
+          danger: true,
+        );
+        if (force && mounted) {
+          try {
+            await forceAction();
+            if (mounted) displaySnackBar(context, '已强制清空本地缓存');
+            return;
+          } catch (forceError) {
+            message = '强制清理失败：$forceError';
+          }
+        } else {
+          return;
+        }
+      } else {
+        message = '清理失败：$error';
+      }
     }
     if (mounted) displaySnackBar(context, message);
   }

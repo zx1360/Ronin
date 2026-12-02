@@ -127,3 +127,19 @@ func TestSupportsThinking(t *testing.T) {
 		}
 	}
 }
+
+func TestOllamaChatChunkErrorDoesNotEmitDuplicateEvent(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"error":"context limit exceeded"}` + "\n"))
+	}))
+	defer server.Close()
+	o := NewOllama(config.AiConfig{OllamaURL: server.URL}, nil)
+	events := 0
+	err := o.Chat(t.Context(), "m", []ChatMessage{{Role: "user", Content: "hi"}}, ChatOptions{}, func(ChatEvent) error {
+		events++
+		return nil
+	})
+	if err == nil || events != 0 {
+		t.Fatalf("流中错误应由调用方统一发出单条事件: err=%v events=%d", err, events)
+	}
+}

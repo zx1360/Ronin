@@ -197,6 +197,11 @@ const toggleProcess = (card) => props.run(async () => {
   toast(card.running ? '已释放模型进程' : '模型已就绪', 'success');
 });
 
+const startVlm = () => props.run(async () => {
+  await api.post('/API/ai/process/vlm/start', {}, { timeoutMs: 180000 });
+  toast('VLM 模型已就绪', 'success');
+});
+
 const unloadVlm = () => props.run(async () => {
   await api.post('/API/ai/process/vlm/stop', {}, { timeoutMs: 60000 });
   toast('已请求卸载 VLM 模型', 'success');
@@ -327,6 +332,7 @@ const toggleAuto = (name) => {
             <button class="ghost sm" v-if="card.hasSidecar" :disabled="busy" @click="toggleProcess(card)">
               {{ card.running ? '释放模型' : '启动模型' }}
             </button>
+            <button class="ghost sm" v-if="card.isVlm" :disabled="busy" @click="startVlm()">启动模型</button>
             <button class="ghost sm" v-if="card.isVlm" :disabled="busy" @click="unloadVlm()">卸载 VLM 模型</button>
             <button class="ghost sm" v-if="!card.manual" :disabled="busy || card.missing === 0" @click="enqueueMissing(card)">
               补处理 {{ card.missing }}

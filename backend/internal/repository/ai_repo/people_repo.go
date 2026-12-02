@@ -6,6 +6,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -363,11 +364,29 @@ func assignFaceRows(ctx context.Context, q querier, faceIDs []uuid.UUID, personI
 	return nil
 }
 
+func personExists(ctx context.Context, q querier, id uuid.UUID) (bool, error) {
+	var exists int
+	err := q.QueryRowContext(ctx, `SELECT 1 FROM persons WHERE id = ?`, id).Scan(&exists)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
 // ReassignFaces 人工纠正时同事务更新两侧统计并清理空分组。
 func ReassignFaces(faceIDs []uuid.UUID, personID *uuid.UUID) error {
 	ctx, cancel := db.GetDefaultCtx()
 	defer cancel()
 	return db.Tx(ctx, func(tx *sql.Tx) error {
+		if personID != nil {
+			exists, err := personExists(ctx, tx, *personID)
+			if err != nil {
+				return err
+			}
+			if !exists {
+				return ErrPersonMissing
+			}
+		}
 		if err := assignFaceRows(ctx, tx, faceIDs, personID); err != nil {
 			return err
 		}
@@ -400,6 +419,13 @@ func MergePersons(srcIDs []uuid.UUID, dstID uuid.UUID) (int64, error) {
 
 	var moved int64
 	err := db.Tx(ctx, func(tx *sql.Tx) error {
+		exists, err := personExists(ctx, tx, dstID)
+		if err != nil {
+			return err
+		}
+		if !exists {
+			return ErrPersonMissing
+		}
 		for chunk := range slices.Chunk(srcIDs, insertChunk) {
 			res, err := tx.ExecContext(ctx,
 				`UPDATE faces SET person_id = ? WHERE person_id IN (`+dbutil.Placeholders(len(chunk))+`)`,

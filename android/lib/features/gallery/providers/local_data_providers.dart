@@ -12,19 +12,26 @@ class GalleryLocalDataController extends _$GalleryLocalDataController {
   @override
   bool build() => false;
 
-  Future<void> clearDatabase() => _clear(database: true, files: false);
+  Future<void> clearDatabase({bool force = false}) =>
+      _clear(database: true, files: false, force: force);
 
-  Future<void> clearFiles() => _clear(database: false, files: true);
+  Future<void> clearFiles() =>
+      _clear(database: false, files: true, force: false);
 
-  Future<void> clearAll() => _clear(database: true, files: true);
+  Future<void> clearAll({bool force = false}) =>
+      _clear(database: true, files: true, force: force);
 
-  Future<void> _clear({required bool database, required bool files}) async {
+  Future<void> _clear({
+    required bool database,
+    required bool files,
+    required bool force,
+  }) async {
     if (state) return;
     state = true;
     final buffer = ref.read(galleryWriteBufferProvider);
     var locked = false;
     try {
-      if (database) {
+      if (database && !force) {
         await buffer.confirmAndLock(requireConnection: false);
       } else {
         await buffer.lock();
@@ -32,6 +39,7 @@ class GalleryLocalDataController extends _$GalleryLocalDataController {
       locked = true;
       final db = ref.read(galleryDatabaseProvider);
       if (database &&
+          !force &&
           (await db.operations()).any((op) => op.kind == 'processed')) {
         throw StateError('请先重试完成上次的标记已处理');
       }

@@ -278,14 +278,16 @@ func (ix *Index) SearchVector(ctx context.Context, query []float32, topK int, al
 	return hits[:min(topK, len(hits))], nil
 }
 
-// SimilarTo 读取指定媒体的图像向量并在索引中检索除自身外最相似的前 topK 条媒体。
-func (ix *Index) SimilarTo(ctx context.Context, mediaID uuid.UUID, topK int) ([]SimilarHit, error) {
+// SimilarTo 读取指定媒体的图像向量并在索引中检索除自身外最相似的前 topK 条媒体；allow 为空时不过滤其余条目。
+func (ix *Index) SimilarTo(ctx context.Context, mediaID uuid.UUID, topK int, allow func(uuid.UUID) bool) ([]SimilarHit, error) {
 	row, err := ai_repo.GetEmbedding(mediaID, "image", ix.model)
 	if err != nil || row == nil {
 		return nil, err
 	}
 	query := dequantizeBytes(row.Vec, row.Scale)
-	return ix.SearchVector(ctx, query, topK, func(id uuid.UUID) bool { return id != mediaID })
+	return ix.SearchVector(ctx, query, topK, func(id uuid.UUID) bool {
+		return id != mediaID && (allow == nil || allow(id))
+	})
 }
 
 func dequantizeBytes(raw []byte, scale float32) []float32 {

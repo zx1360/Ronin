@@ -123,29 +123,39 @@ export function useEssayBoard() {
     draftStatus.value = '正在保存草稿…';
     clearTimeout(timer);
     timer = setTimeout(persist, 500);
-  }, { deep: true });
+  }, { deep: true, flush: 'sync' });
 
   async function openEditor(row = null, draft = null) {
     if (!await persist()) return;
+    if (row && !draft) {
+      const existing = drafts.value.find((item) => item.id === row.id);
+      if (existing) {
+        draft = existing;
+        toast('已恢复这篇随笔的本机草稿', 'info');
+      }
+    }
     hydrating = true;
-    original.value = clone(draft?.original || row);
-    files.value = new Map(draft?.files || []);
-    editor.value = clone(draft?.essay || row || {
-      id: crypto.randomUUID(),
-      date: new Date().toISOString(),
-      title: '',
-      content: '',
-      imgs: [],
-      labels: [],
-      messages: [],
-      mood: null,
-      word_count: 0,
-    });
-    editorDirty = !!draft;
-    pending = false;
-    draftStatus.value = draft ? '草稿已存本机' : '';
-    preview.value = false;
-    hydrating = false;
+    try {
+      original.value = clone(draft?.original || row);
+      files.value = new Map(draft?.files || []);
+      editor.value = clone(draft?.essay || row || {
+        id: crypto.randomUUID(),
+        date: new Date().toISOString(),
+        title: '',
+        content: '',
+        imgs: [],
+        labels: [],
+        messages: [],
+        mood: null,
+        word_count: 0,
+      });
+      editorDirty = !!draft;
+      pending = false;
+      draftStatus.value = draft ? '草稿已存本机' : '';
+      preview.value = false;
+    } finally {
+      hydrating = false;
+    }
   }
 
   async function closeEditor() {
@@ -203,6 +213,7 @@ export function useEssayBoard() {
       essay.word_count = essay.content.length;
       essay.messages = current?.messages || essay.messages;
       essay.updated_at = stamp(current || essay);
+      essay.labels_updated_at = essay.updated_at;
       if (await save({ essays: [essay] }, attachments)) {
         if (editor.value === draft) {
           // 比对提交快照与实时草稿：保存期间无新输入则关闭编辑器并清理本机草稿，否则保留新输入并推进 original 基线。
@@ -222,7 +233,15 @@ export function useEssayBoard() {
             detailId.value = essay.id;
             tab.value = 'browse';
           } else {
-            original.value = clone(data.value.essays.find((e) => e.id === essay.id) || essay);
+            const committed = data.value.essays.find((e) => e.id === essay.id) || essay;
+            original.value = clone(committed);
+            hydrating = true;
+            try {
+              draft.updated_at = committed.updated_at;
+              draft.labels_updated_at = committed.labels_updated_at || committed.updated_at;
+            } finally {
+              hydrating = false;
+            }
             await persist();
           }
         }
@@ -261,11 +280,12 @@ export function useEssayBoard() {
 
   async function appendMessage() {
     const submitted = message.value;
-    if (!submitted.trim() || !detail.value) return;
+    if (!submitted.trim() || !detail.value || board.loading.value) return;
+    const baseCursor = board.snapshotCursor();
     const row = clone(detail.value);
     row.messages.push({ timestamp: new Date().toISOString(), content: submitted.trim() });
     row.updated_at = stamp(row);
-    if (await save({ essays: [row] }, undefined, { checkLabels: false })) {
+    if (await save({ essays: [row] }, undefined, { checkLabels: false, baseCursor })) {
       if (messages.value.get(row.id) === submitted) messages.value.delete(row.id);
       toast('留言已添加', 'success');
     }

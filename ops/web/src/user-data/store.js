@@ -4,7 +4,9 @@ import { ref, onMounted } from 'vue';
 import { useApi, assetUrl } from '../api.js';
 import { toast } from '../store.js';
 import { encodeStaticPath, formatLocalDate } from '../utils.js';
-import { applySyncDelta, syncCollections, syncVersion } from './sync.js';
+import { applySyncDelta, syncCollections, syncVersion, stamp } from './sync.js';
+
+export { stamp };
 
 // 跨端契约（Monarch / Torrid / Northstar）内置「隐藏」根标签的固定 UUID，受保护不可编辑或删除。
 const HIDDEN_LABEL_ID = '00000000-0000-4000-8000-000000000001';
@@ -19,8 +21,6 @@ export const moods = [
 export const moodText = (value) => moods.find((m) => m.value === value)?.label || '';
 export const clone = (value) => JSON.parse(JSON.stringify(value));
 export const day = formatLocalDate;
-// LWW 单调递增保障：即使本机时钟落后或同毫秒连续写入，也确保新 updated_at 严格大于旧行。
-export const stamp = (row) => new Date(Math.max(Date.now(), Date.parse(row?.updated_at || '') + 1 || 0)).toISOString();
 // 仅放行 img_storage/ 下的个人附件相对路径，逐段编码后附加鉴权参数。
 export const imageUrl = (path) => {
   const relative = path?.replace(/^\//, '');

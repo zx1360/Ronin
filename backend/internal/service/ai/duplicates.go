@@ -177,7 +177,8 @@ func (ix *Index) DuplicateGroups(maxDistance, minGroupSize int) ([]model.Duplica
 		names := make([]string, 0, len(g))
 		worst := 0
 		for _, id := range g {
-			if deleted[id] {
+			filePath, exists := files[id]
+			if !exists || deleted[id] {
 				continue
 			}
 			for _, kept := range keptIDs {
@@ -186,7 +187,7 @@ func (ix *Index) DuplicateGroups(maxDistance, minGroupSize int) ([]model.Duplica
 				}
 			}
 			keptIDs = append(keptIDs, id)
-			names = append(names, files[id])
+			names = append(names, filePath)
 		}
 		if len(keptIDs) < minGroupSize {
 			continue

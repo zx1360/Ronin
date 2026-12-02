@@ -29,8 +29,9 @@ class GalleryOperation {
 
 /// [GalleryDatabaseService] 的操作队列事务扩展，保证本地镜像修改与队列入队原子一致。
 extension GalleryOperationStore on GalleryDatabaseService {
+  // 仅未回传的常规编辑会阻塞外部缓存回写；已确认（synced=true）的历史操作仅用于计算已处理队列边界。
   Future<bool> _hasOperations() async =>
-      (await operations(limit: 1)).isNotEmpty;
+      (await operations(pendingOnly: true, limit: 1)).isNotEmpty;
 
   /// 按 `seq` 升序读取操作记录；[pendingOnly] 仅筛选未回传的常规编辑（不含 `processed`）。
   Future<List<GalleryOperation>> operations({
@@ -136,12 +137,17 @@ extension GalleryOperationStore on GalleryDatabaseService {
           : const Value.absent(),
       groupId: leadId == null ? const Value.absent() : Value(leadId),
     );
+    final rawMessage = body.containsKey('message')
+        ? (body['message'] as String?)?.trim()
+        : null;
+    final normalizedMessage =
+        rawMessage == null || rawMessage.isEmpty ? null : rawMessage;
     final annotations = GalleryAssetsCompanion(
       groupId: groupChanged && leadId == null
           ? const Value(null)
           : const Value.absent(),
       message: body.containsKey('message')
-          ? Value(body['message'] as String?)
+          ? Value(normalizedMessage)
           : const Value.absent(),
       editParams: body.containsKey('edit_params')
           ? Value(body['edit_params'] as String?)
@@ -214,7 +220,7 @@ extension GalleryOperationStore on GalleryDatabaseService {
   ];
 
   // 本地预校验名称唯一、父节点有效及无环，并重算自身与全部子孙的 full_path，
-  // 使离线标签树展示与回传后 verifyGalleryWrites 比对口径一致。
+  // 使离线标签树展示与服务端写入后的层级路径口径一致。
   Future<void> _applyTag(
     Map<String, dynamic> body, {
     required bool create,

@@ -24,7 +24,7 @@ class TagTree extends _$TagTree {
     await ref.read(galleryWriteBufferProvider).writeOnline((api) async {
       final db = ref.read(galleryDatabaseProvider);
       final tags = await retryServerWrite(api.fetchTags);
-      await db.syncTagsCache(tags);
+      await db.syncTagsCache(tags, preserveOperations: false);
     });
   }
 
@@ -48,7 +48,12 @@ class TagTree extends _$TagTree {
       final tag = await retryServerWrite(
         () => api.createTag(name: name, parentId: parentId),
       );
-      await db.upsertTagLocal(tag);
+      if (tag.parentId != null && await db.getTag(tag.parentId!) == null) {
+        final tags = await retryServerWrite(api.fetchTags);
+        await db.syncTagsCache(tags, preserveOperations: false);
+      } else {
+        await db.upsertTagLocal(tag);
+      }
 
       return tag;
     });
@@ -115,15 +120,25 @@ class TagTree extends _$TagTree {
     return ref.read(galleryWriteBufferProvider).writeOnline((api) async {
       final db = ref.read(galleryDatabaseProvider);
       final target = await db.getTag(tagId);
-      if (target == null || target.isFavorite == value) return;
+      if (target != null && target.isFavorite == value) return;
 
-      final updated = target.copyWith(isFavorite: value);
-      await db.upsertTagLocal(updated);
+      if (target != null) {
+        await db.upsertTagLocal(target.copyWith(isFavorite: value));
+      }
 
       try {
-        await retryServerWrite(() => api.updateTag(tagId, isFavorite: value));
+        final saved = await retryServerWrite(
+          () => api.updateTag(tagId, isFavorite: value),
+        );
+        if (saved.parentId != null &&
+            await db.getTag(saved.parentId!) == null) {
+          final tags = await retryServerWrite(api.fetchTags);
+          await db.syncTagsCache(tags, preserveOperations: false);
+        } else {
+          await db.upsertTagLocal(saved);
+        }
       } catch (e) {
-        await db.upsertTagLocal(target);
+        if (target != null) await db.upsertTagLocal(target);
         rethrow;
       }
     });

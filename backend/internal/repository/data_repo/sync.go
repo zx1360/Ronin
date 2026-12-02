@@ -489,6 +489,9 @@ func mergeRow(ctx context.Context, tx *sql.Tx, module string, spec collection, r
 			return false, err
 		}
 		if deleted && parent >= stamp {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM booklet_records WHERE id=?`, id); err != nil {
+				return false, err
+			}
 			return true, trackChange(ctx, tx, module, spec, id, parent, true)
 		}
 		var tasksRaw string
@@ -521,6 +524,9 @@ func mergeRow(ctx context.Context, tx *sql.Tx, module string, spec collection, r
 		}
 		if other != "" {
 			if otherStamp >= stamp {
+				if _, err := tx.ExecContext(ctx, `DELETE FROM booklet_records WHERE id=?`, id); err != nil {
+					return false, err
+				}
 				return true, trackChange(ctx, tx, module, spec, id, otherStamp, true)
 			}
 			if _, err := deleteRow(ctx, tx, module, spec, other, stamp); err != nil {

@@ -60,13 +60,14 @@ func Bootstrap(c *gin.Context) {
 	})
 }
 
-// UpdateSettings 局部更新网页端界面偏好（未提供的项保持不变）。
+// UpdateSettings 局部更新网页端界面偏好（未提供的项保持不变；ai_paused 由 /API/ai/cancel 与 /API/ai/resume 独占维护）。
 func UpdateSettings(c *gin.Context) {
 	var update config.OpsSettings
 	if err := c.ShouldBindJSON(&update); err != nil {
 		badRequest(c, "请求体无效: "+err.Error())
 		return
 	}
+	update.AiPaused = nil
 	if err := store.Update(update); err != nil {
 		badRequest(c, err.Error())
 		return
@@ -74,7 +75,7 @@ func UpdateSettings(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"ok": true, "data": gin.H{"settings": store.Snapshot()}})
 }
 
-// StartTask 按给定选项启动 Gallery CLI 异步任务；ingest 模式结束时自动通知 AI 引擎补入新媒体队列。
+// StartTask 按给定选项启动 Gallery CLI 异步任务；ingest/execute 结束时自动刷新 AI 索引并补入队列。
 func StartTask(c *gin.Context) {
 	opt := gallery.DefaultOptions()
 	if err := c.ShouldBindJSON(&opt); err != nil {
@@ -83,8 +84,17 @@ func StartTask(c *gin.Context) {
 	}
 
 	var afterExit func()
-	if opt.Mode == gallery.ModeIngest && ai.Default != nil {
-		afterExit = ai.Default.NotifyMediaImported
+	if ai.Default != nil {
+		switch opt.Mode {
+		case gallery.ModeIngest:
+			afterExit = ai.Default.NotifyMediaImported
+		case gallery.ModeExecute:
+			afterExit = func() {
+				ai.Default.Index().Invalidate()
+				ai.Default.Cluster().Invalidate()
+				ai.Default.NotifyMediaImported()
+			}
+		}
 	}
 	task, err := gallery.Start(opt, afterExit)
 	if err != nil {

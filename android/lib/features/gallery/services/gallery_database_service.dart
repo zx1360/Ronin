@@ -148,8 +148,41 @@ class GalleryDatabaseService {
           if ((await operations(pendingOnly: true, limit: 1)).isNotEmpty) {
             throw StateError('请先回传本机修改再更新图库缓存');
           }
+          final replacedIds = replaced.map((asset) => asset.id).toSet();
+          final existingOps = await operations();
           await db.batch((batch) {
-            for (final chunk in _chunks(replaced.map((asset) => asset.id))) {
+            for (final op in existingOps) {
+              if (!op.synced || op.kind == 'processed') continue;
+              final touched = {
+                ...(op.body['media_ids'] as List? ?? []).cast<String>(),
+                if (op.kind == 'patch')
+                  ...(op.body['affected_ids'] as List? ?? []).cast<String>(),
+                if (op.kind == 'tags') op.body['media_id'] as String,
+              };
+              if (touched.isEmpty) continue;
+              final remaining = touched.difference(replacedIds);
+              if (remaining.isEmpty) {
+                batch.deleteWhere(
+                  db.galleryOperations,
+                  (row) => row.seq.equals(op.seq),
+                );
+              } else if (remaining.length < touched.length &&
+                  op.kind == 'patch') {
+                final body = {
+                  ...op.body,
+                  'media_ids': (op.body['media_ids'] as List)
+                      .where((id) => !replacedIds.contains(id))
+                      .toList(),
+                  'affected_ids': remaining.toList(),
+                };
+                batch.update(
+                  db.galleryOperations,
+                  GalleryOperationsCompanion(body: Value(jsonEncode(body))),
+                  where: (row) => row.seq.equals(op.seq),
+                );
+              }
+            }
+            for (final chunk in _chunks(replacedIds)) {
               batch.deleteWhere(db.galleryAssets, (row) => row.id.isIn(chunk));
             }
           });
@@ -212,9 +245,14 @@ class GalleryDatabaseService {
       ),
     );
     if (tagIdsByMedia != null) {
+      final knownTagIds = (await getAllTags()).map((tag) => tag.id).toSet();
       await _replaceMediaTags({
         for (final id in cached)
-          if (tagIdsByMedia[id] case final ids?) id: ids,
+          if (tagIdsByMedia[id] case final ids?)
+            id: [
+              for (final tagId in ids)
+                if (knownTagIds.contains(tagId)) tagId,
+            ],
       });
     }
   });

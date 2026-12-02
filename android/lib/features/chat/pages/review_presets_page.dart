@@ -23,6 +23,18 @@ class _ReviewPresetsPageState extends ConsumerState<ReviewPresetsPage> {
   /// 正在编辑的副本（未保存前只保留在页面）。
   List<ReviewPreset>? _draft;
 
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final state = ref.read(reviewPresetsControllerProvider);
+      if (!state.syncing && _draft == null) {
+        ref.read(reviewPresetsControllerProvider.notifier).refresh();
+      }
+    });
+  }
+
   List<ReviewPreset> _current(ReviewPresetsState state) =>
       _draft ?? List.of(state.presets);
 
@@ -154,9 +166,26 @@ class _ReviewPresetsPageState extends ConsumerState<ReviewPresetsPage> {
             if (state.error != null)
               Padding(
                 padding: const EdgeInsets.only(bottom: 8),
-                child: Text(
-                  '与服务端同步失败，当前展示本地副本：${state.error}',
-                  style: const TextStyle(fontSize: 12, color: AppTheme.errorVivid),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '与服务端同步失败，当前展示本地副本：${state.error}',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: AppTheme.errorVivid,
+                        ),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: state.syncing
+                          ? null
+                          : () => ref
+                              .read(reviewPresetsControllerProvider.notifier)
+                              .refresh(),
+                      child: const Text('重试'),
+                    ),
+                  ],
                 ),
               ),
             const Padding(

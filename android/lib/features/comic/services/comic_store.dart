@@ -117,7 +117,7 @@ class ComicStore {
         );
   });
 
-  /// 仅将服务端权威字段（公开性、已读标记与章节/页统计）回写到本地目录，不覆盖本地封面路径。
+  /// 仅将服务端元数据标记（公开性、已读标记）回写到本地目录；本地章节/页数由实际下载完成后更新。
   Future<void> syncFields(ComicInfo server) =>
       (db.update(
         db.comicCatalog,
@@ -129,8 +129,6 @@ class ComicStore {
           readed: server.readed == null
               ? const Value.absent()
               : Value(server.readed),
-          chapterCount: Value(server.chapterCount),
-          imageCount: Value(server.imageCount),
         ),
       );
 

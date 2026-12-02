@@ -222,15 +222,17 @@ async function removeStyle() {
 const month = ref(today.value.slice(0, 7));
 const taskFilter = ref('');
 watch(() => selected.value?.id, () => { taskFilter.value = ''; });
+const validMonth = (value) => (/^\d{4}-\d{2}$/.test(value || '') ? value : today.value.slice(0, 7));
 // 月历步进与网格均锚定本地正午（T12:00:00），避开夏令时切换日午夜加减天数造成的日期偏移。
 function moveMonth(amount) {
-  const d = new Date(`${month.value}-01T12:00:00`);
+  const d = new Date(`${validMonth(month.value)}-01T12:00:00`);
   d.setMonth(d.getMonth() + amount);
   month.value = day(d).slice(0, 7);
 }
 
 const calendar = computed(() => {
-  const first = new Date(`${month.value}-01T12:00:00`);
+  const currentMonth = validMonth(month.value);
+  const first = new Date(`${currentMonth}-01T12:00:00`);
   // 将周日为 0 的 getDay() 转为周一首列偏移（0=周一…6=周日），固定渲染 6 周 × 7 列 = 42 格。
   const offset = (first.getDay() + 6) % 7;
   const byDate = new Map(related.value.map((record) => [record.date, record]));
@@ -240,7 +242,7 @@ const calendar = computed(() => {
     const key = day(d);
     const record = byDate.get(key);
     const checked = record && (taskFilter.value ? !!record.task_completion[taskFilter.value] : Object.values(record.task_completion).every(Boolean));
-    return { date: key, number: d.getDate(), outside: key.slice(0, 7) !== month.value, record, checked };
+    return { date: key, number: d.getDate(), outside: key.slice(0, 7) !== currentMonth, record, checked };
   });
 });
 
@@ -287,6 +289,14 @@ const refresh = async () => {
   if (!dirty.value) loadRecord();
 };
 
+const syncForStyle = async () => {
+  await board.refresh();
+  if (!error.value) {
+    styleCursor = board.snapshotCursor();
+    toast('已同步最新数据，可重新启用样式', 'info');
+  }
+};
+
 async function discardRecord() {
   if (!dirty.value || !await confirmAction('撤销尚未保存的打卡修改，恢复已保存的内容？', { danger: true, force: true })) return;
   await board.refresh();
@@ -301,6 +311,9 @@ async function discardRecord() {
       <div class="row" v-if="!creating">
         <button :disabled="loading || busy" @click="refresh">刷新</button>
         <button class="primary" :disabled="loading || busy" @click="createStyle">新建样式</button>
+      </div>
+      <div class="row" v-else>
+        <button :disabled="loading || busy" @click="syncForStyle">刷新基线</button>
       </div>
     </div>
     <Placeholder v-if="error" :error="error" />

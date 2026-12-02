@@ -120,7 +120,10 @@ func searchWhere(f SearchFilters) (string, []any, error) {
 		if err != nil {
 			return "", nil, err
 		}
-		f.TagIDs = expanded
+		// 不存在的标签 ID 展开为空时保留原 ID，避免静默清空标签筛选条件返回全库。
+		if len(expanded) > 0 {
+			f.TagIDs = expanded
+		}
 	}
 	where, args := BuildSearchWhere(f)
 	return where, args, nil

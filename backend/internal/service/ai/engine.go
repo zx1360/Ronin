@@ -57,10 +57,9 @@ type Engine struct {
 	stopOnce      sync.Once
 	loops         sync.WaitGroup
 
-	runMu       sync.RWMutex
-	lastRun     *RunInfo
-	runCancelMu sync.Mutex
-	runCancel   context.CancelFunc
+	runMu     sync.RWMutex
+	lastRun   *RunInfo
+	runCancel context.CancelFunc
 
 	cancelRequested atomic.Bool
 	paused          atomic.Bool
@@ -322,13 +321,6 @@ func (e *Engine) IgnoredDuplicates() ([]model.MediaAsset, error) {
 		return nil, err
 	}
 	return fetchAssets(ids)
-}
-
-func (e *Engine) setRun(info RunInfo) {
-	copied := info
-	e.runMu.Lock()
-	e.lastRun = &copied
-	e.runMu.Unlock()
 }
 
 // LastRun 返回最近一次批量运行的进度快照副本（未运行过时返回 nil）。

@@ -487,6 +487,7 @@ class _AlbumPageState extends ConsumerState<AlbumPage>
   Future<void> _sync() async {
     try {
       await ref.read(tagTreeProvider.notifier).syncFromServer();
+      ref.invalidate(albumAiTagsProvider);
       await ref.read(albumMediaProvider.notifier).refresh();
       _snack('已同步');
     } catch (e) {
@@ -496,6 +497,7 @@ class _AlbumPageState extends ConsumerState<AlbumPage>
 
   Future<void> _refresh() async {
     try {
+      ref.invalidate(albumAiTagsProvider);
       await ref.read(albumMediaProvider.notifier).refresh();
     } catch (e) {
       _snack('刷新失败: $e');

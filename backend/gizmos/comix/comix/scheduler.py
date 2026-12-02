@@ -146,6 +146,8 @@ def _register_comic(
     latest_n: int | None,
 ) -> dict:
     """按已解析的 ComicDetail 登记漫画与章节，可选增量下载。"""
+    if not detail.comic.site_comic_id.strip():
+        raise RuntimeError("漫画站内标识为空，请检查详情页链接格式")
     site = db.get_site_by_code(site_code)
     assert site is not None
     existing = db.find_comic_by_site(site["id"], detail.comic.site_comic_id)

@@ -1,5 +1,6 @@
 // 时迹远端修订备份同步：手机端合并全量快照，以乐观锁 revision 写回并处理 409 重试。
 
+import 'package:dio/dio.dart';
 import 'package:torrid/core/services/network/api_client.dart';
 import 'package:torrid/features/trace/trace_data.dart';
 import 'package:torrid/features/trace/trace_store.dart';
@@ -36,10 +37,16 @@ Future<void> syncTraceBackup(
     final snapshot = await store.mergeBackup(remote);
     if (snapshot == null) return;
     checkConnection();
-    final saved = await client.putJson(
-      path,
-      data: {'revision': revision, 'snapshot': snapshot.toJson()},
-    );
+    final Response<dynamic> saved;
+    try {
+      saved = await client.putJson(
+        path,
+        data: {'revision': revision, 'snapshot': snapshot.toJson()},
+      );
+    } on DioException catch (error) {
+      if (error.response?.statusCode == 409) continue;
+      rethrow;
+    }
     if (saved.statusCode == 200 &&
         saved.data is Map &&
         saved.data['revision'] == revision + 1) {

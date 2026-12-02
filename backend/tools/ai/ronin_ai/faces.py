@@ -46,12 +46,14 @@ class FaceEngine:
         self._det: Any = None
         self._rec: Any = None
         self._det_input: str | None = None
+        self._device: str | None = None
         self._self_checked = False
 
     # ---------- 加载 ----------
 
     def ensure_loaded(self, params: dict[str, Any] | None = None) -> None:
-        if self._det is not None and self._rec is not None:
+        device = str((params or {}).get("device", "auto"))
+        if self._det is not None and self._rec is not None and self._device == device:
             return
 
         directory = buffalo_dir()
@@ -61,12 +63,12 @@ class FaceEngine:
             if not path.is_file():
                 raise FileNotFoundError(f"缺少模型文件 {path}（运行 tools/ai/install.ps1）")
 
-        device = str((params or {}).get("device", "auto"))
         det = create_onnx_session(det_path, "face", device, label="SCRFD 检测模型")
         rec = create_onnx_session(rec_path, "face", device, label="ArcFace 识别模型")
         self._det = det
         self._det_input = det.get_inputs()[0].name
         self._rec = rec
+        self._device = device
 
     def loaded_models(self) -> list[str]:
         return ["face_buffalo_l"] if (self._det is not None and self._rec is not None) else []

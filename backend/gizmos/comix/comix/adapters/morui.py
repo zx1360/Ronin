@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 import re
-from urllib.parse import quote, urljoin
+from urllib.parse import quote, urljoin, urlparse
 
 from lxml import etree
 
@@ -119,11 +119,13 @@ class MoruiAdapter(BaseAdapter):
         if not chapters:
             raise RuntimeError("未解析到章节列表，请检查页面结构是否变更")
 
-        m = _DETAIL_RE.search(detail_url)
+        m = _DETAIL_RE.search(urlparse(detail_url).path)
+        if not m:
+            raise RuntimeError("详情页链接格式不正确，无法提取漫画标识")
         comic = ComicInfo(
             title=comic_name,
             detail_url=detail_url,
-            site_comic_id=m.group(1) if m else "",
+            site_comic_id=m.group(1),
             cover_url=self.extract_cover_url(root, detail_url),
         )
         return ComicDetail(comic=comic, chapters=chapters)

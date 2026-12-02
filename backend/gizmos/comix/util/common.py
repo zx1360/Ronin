@@ -199,11 +199,14 @@ def finalize_chapter_dir(temp_dir: Path, final_dir: Path) -> None:
     """将校验完成的临时目录原子替换至正式目录。
 
     Windows 下杀毒软件或文件索引器可能短暂占用目录句柄导致 PermissionError，
-    失败时递增退避重试。
+    失败时递增退避重试；若正式目录仅残留扫描忽略的元数据文件（`.` 开头或 Thumbs.db）则先清理。
     """
     for attempt in range(3):
         try:
             if final_dir.is_dir():
+                for entry in list(final_dir.iterdir()):
+                    if entry.is_file() and (entry.name.startswith(".") or entry.name.lower() == "thumbs.db"):
+                        entry.unlink()
                 final_dir.rmdir()
             temp_dir.replace(final_dir)
             return

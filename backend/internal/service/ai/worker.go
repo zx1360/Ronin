@@ -157,11 +157,6 @@ func (e *Engine) batchLimit(capability string) int {
 func (e *Engine) executeBatch(parent context.Context, capability string, claimed []ai_repo.ClaimedJob) {
 	cfg := e.Config()
 	batchCtx, cancel := context.WithTimeout(parent, cfg.JobTimeout)
-	e.setRunCancel(cancel)
-	defer func() {
-		e.setRunCancel(nil)
-		cancel()
-	}()
 
 	info := RunInfo{
 		Capability: capability,
@@ -169,10 +164,29 @@ func (e *Engine) executeBatch(parent context.Context, capability string, claimed
 		StartedAt:  time.Now(),
 		Running:    true,
 	}
-	e.setRun(info)
+	// 在同一把锁下检查暂停并登记运行态与取消函数，避免与 PauseRun 交错遗留陈旧取消标记。
+	e.runMu.Lock()
+	if e.paused.Load() {
+		e.runMu.Unlock()
+		cancel()
+		ids := make([]int64, 0, len(claimed))
+		for _, job := range claimed {
+			ids = append(ids, job.JobID)
+		}
+		if err := ai_repo.ReleaseRunning(ids); err != nil {
+			log.Printf("[AI] 释放已认领任务失败: %v", err)
+		}
+		return
+	}
+	e.runCancel = cancel
+	copied := info
+	e.lastRun = &copied
+	e.runMu.Unlock()
+
 	defer func() {
 		info.Running = false
-		e.setRun(info)
+		e.finishRun(info)
+		cancel()
 	}()
 
 	mediaIDs := make([]string, 0, len(claimed))
@@ -197,6 +211,19 @@ func (e *Engine) executeBatch(parent context.Context, capability string, claimed
 	} else {
 		items, missing, err := e.resolveItems(batchCtx, capability, mediaIDs)
 		if err != nil {
+			e.finishRun(info)
+			cancelled := e.cancelRequested.Swap(false)
+			switched := e.TakeSwitchAbort()
+			if parent.Err() != nil || cancelled || switched {
+				ids := make([]int64, 0, len(claimed))
+				for _, job := range claimed {
+					ids = append(ids, job.JobID)
+				}
+				if relErr := ai_repo.ReleaseRunning(ids); relErr != nil {
+					log.Printf("[AI] 释放任务失败: %v", relErr)
+				}
+				return
+			}
 			e.failJobs(claimed, capability, fmt.Sprintf("解析媒体失败: %v", err))
 			info.Failed = len(claimed)
 			return
@@ -224,35 +251,36 @@ func (e *Engine) executeBatch(parent context.Context, capability string, claimed
 	}
 
 	var doneJobIDs, failedJobIDs []int64
-	var firstErr string
+	failedErrs := make(map[int64]string)
 	for mediaID, jobID := range jobByMedia {
 		if succeeded[mediaID] {
 			doneJobIDs = append(doneJobIDs, jobID)
 			continue
 		}
 		failedJobIDs = append(failedJobIDs, jobID)
-		if firstErr == "" {
-			firstErr = firstNonEmpty(failed[mediaID], "未返回处理结果")
-		}
+		failedErrs[jobID] = firstNonEmpty(failed[mediaID], "未返回处理结果")
 	}
 
 	if err := ai_repo.FinishDone(doneJobIDs, spec.InputSig); err != nil {
 		log.Printf("[AI] 标记任务完成失败: %v", err)
 	}
-	// 用户主动中断或前台模型抢占时退回队列并撤销本次认领计数。
-	if parent.Err() != nil || e.cancelRequested.Load() || e.TakeSwitchAbort() {
+	// 先摘除 runCancel 与运行态，再无短路同时消费主动中断与模型抢占标记，避免状态泄漏到下一批。
+	info.Running = false
+	info.Processed = len(doneJobIDs)
+	info.Failed = len(failedJobIDs)
+	e.finishRun(info)
+	cancelled := e.cancelRequested.Swap(false)
+	switched := e.TakeSwitchAbort()
+	if parent.Err() != nil || cancelled || switched {
 		if err := ai_repo.ReleaseRunning(failedJobIDs); err != nil {
 			log.Printf("[AI] 释放任务失败: %v", err)
 		}
-		e.cancelRequested.Store(false)
-	} else if len(failedJobIDs) > 0 {
-		if err := ai_repo.FinishFailed(failedJobIDs, firstErr, cfg.MaxAttempts, spec.InputSig); err != nil {
+	} else if len(failedErrs) > 0 {
+		if err := ai_repo.FinishFailedEach(failedErrs, cfg.MaxAttempts, spec.InputSig); err != nil {
 			log.Printf("[AI] 标记任务失败失败: %v", err)
 		}
 	}
 
-	info.Processed = len(doneJobIDs)
-	info.Failed = len(failedJobIDs)
 	log.Printf("[AI] %s 批次完成: 成功 %d / 失败 %d（本批 %d 条）",
 		capability, info.Processed, info.Failed, info.Total)
 }
@@ -526,16 +554,12 @@ func (e *Engine) PauseRun() bool {
 	e.persistPaused(true)
 
 	e.runMu.Lock()
-	hasRun := e.lastRun != nil && e.lastRun.Running
-	e.runMu.Unlock()
-	if !hasRun {
-		return false
+	var cancel context.CancelFunc
+	if e.lastRun != nil && e.lastRun.Running && e.runCancel != nil {
+		e.cancelRequested.Store(true)
+		cancel = e.runCancel
 	}
-
-	e.cancelRequested.Store(true)
-	e.runCancelMu.Lock()
-	cancel := e.runCancel
-	e.runCancelMu.Unlock()
+	e.runMu.Unlock()
 	if cancel != nil {
 		cancel()
 		return true
@@ -545,13 +569,17 @@ func (e *Engine) PauseRun() bool {
 
 // ResumeRun 解除后台 AI 队列暂停状态、持久化设置并立即唤醒 worker。
 func (e *Engine) ResumeRun() {
+	e.cancelRequested.Store(false)
 	e.paused.Store(false)
 	e.persistPaused(false)
 	e.Wake()
 }
 
-func (e *Engine) setRunCancel(cancel context.CancelFunc) {
-	e.runCancelMu.Lock()
-	e.runCancel = cancel
-	e.runCancelMu.Unlock()
+func (e *Engine) finishRun(info RunInfo) {
+	info.Running = false
+	copied := info
+	e.runMu.Lock()
+	e.runCancel = nil
+	e.lastRun = &copied
+	e.runMu.Unlock()
 }

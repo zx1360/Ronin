@@ -106,19 +106,6 @@ func (p *Pipeline) RunExecution(ctx context.Context, pruneMissing bool) (stats *
 		}
 	}()
 	moved := make(map[uuid.UUID]bool)
-	move := func(asset *model.MediaAsset) bool {
-		if moved[asset.ID] {
-			return true
-		}
-		if err := p.moveAssetToDeleted(asset, pruneMissing); err != nil {
-			log.Printf("移动资产文件失败 [%s]: %v", asset.ID, err)
-			stats.FailedFiles++
-			return false
-		}
-		moved[asset.ID] = true
-		deleting = append(deleting, asset)
-		return true
-	}
 	leadIDs := make([]uuid.UUID, len(deletedAssets))
 	for i, asset := range deletedAssets {
 		leadIDs[i] = asset.ID
@@ -135,14 +122,39 @@ func (p *Pipeline) RunExecution(ctx context.Context, pruneMissing bool) (stats *
 		default:
 		}
 
-		groupMoved := true
+		// 将 lead 与其捆绑成员视为原子单元：任一成员移动失败时立即恢复本组已移动文件，避免部分删除。
+		groupBatch := make([]*model.MediaAsset, 0, len(groupedByLead[asset.ID])+1)
+		groupOK := true
 		for _, grouped := range groupedByLead[asset.ID] {
-			if !move(grouped) {
-				groupMoved = false
+			if moved[grouped.ID] {
+				continue
+			}
+			if err := p.moveAssetToDeleted(grouped, pruneMissing); err != nil {
+				log.Printf("移动资产文件失败 [%s]: %v", grouped.ID, err)
+				stats.FailedFiles++
+				groupOK = false
+				break
+			}
+			groupBatch = append(groupBatch, grouped)
+		}
+		if groupOK && !moved[asset.ID] {
+			if err := p.moveAssetToDeleted(asset, pruneMissing); err != nil {
+				log.Printf("移动资产文件失败 [%s]: %v", asset.ID, err)
+				stats.FailedFiles++
+				groupOK = false
+			} else {
+				groupBatch = append(groupBatch, asset)
 			}
 		}
-		if groupMoved {
-			move(asset)
+		if !groupOK {
+			if restoreErr := p.restoreDeletedAssets(groupBatch); restoreErr != nil {
+				log.Printf("回滚部分移动的捆绑资产失败 [%s]: %v", asset.ID, restoreErr)
+			}
+			continue
+		}
+		for _, item := range groupBatch {
+			moved[item.ID] = true
+			deleting = append(deleting, item)
 		}
 	}
 

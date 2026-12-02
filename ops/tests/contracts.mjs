@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 const read = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'));
-const { applySyncDelta } = await import(new URL('../web/src/user-data/sync.js', import.meta.url));
+const { applySyncDelta, stamp } = await import(new URL('../web/src/user-data/sync.js', import.meta.url));
 const { mergeProgress } = await import(new URL('../web/src/pages/ai/state.js', import.meta.url));
 const { validateRange, validateLatest } = await import(new URL('../web/src/pages/comix/helpers.js', import.meta.url));
 const fixture = read('../../backend/data/contracts/user_data.json');
@@ -59,4 +59,10 @@ test('漫画区间与最新章数校验拒绝纯分隔符和非法值', () => {
   assert.equal(validateLatest('20'), null);
   assert.ok(validateLatest('0'));
   assert.ok(validateLatest('abc'));
+});
+test('LWW 时间戳同时领先于 updated_at 与 labels_updated_at', () => {
+  const futureLabel = new Date(Date.now() + 60_000).toISOString();
+  const olderContent = new Date(Date.now() - 60_000).toISOString();
+  const next = stamp({ updated_at: olderContent, labels_updated_at: futureLabel });
+  assert.ok(Date.parse(next) > Date.parse(futureLabel));
 });
