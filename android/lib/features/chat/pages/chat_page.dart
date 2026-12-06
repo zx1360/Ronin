@@ -1,4 +1,4 @@
-// 对话主页面：展示多会话消息流、贴底自动滚动控制、"问问AI"一次性附件预置与底部输入栏。
+// 对话页展示流式回复，处理一次性图库附件和生成反馈。
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,7 +11,7 @@ import 'package:torrid/features/chat/widgets/chat_composer.dart';
 import 'package:torrid/features/chat/widgets/chat_message_bubble.dart';
 import 'package:torrid/features/chat/widgets/conversation_drawer.dart';
 
-/// 对话页：与本地 Ollama + Qwen 对话，支持上传图片、思考链与多会话。
+/// 使用设置中选定的本地 Ollama 模型，未选择时跟随服务端当前模型。
 ///
 /// [args] 由"问问AI"入口传入：预置图片附件并直接进入输入态。
 class ChatPage extends ConsumerStatefulWidget {
@@ -27,7 +27,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   final ScrollController _scrollController = ScrollController();
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
 
-  /// "问问AI"带过来的附件：首次发送后即失效，避免切换会话时反复预置。
+  // 「问问AI」附件在首次提交时清除，避免重建输入栏时再次预置。
   late List<ChatAttachment> _launchAttachments = [...?widget.args?.attachments];
 
   /// 是否自动贴住最新内容：用户向上翻阅历史时置为 false，回到底部再置回。
@@ -95,12 +95,13 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       _scrollToBottomIfSticking();
     });
 
+    // 模型抢占等一次性通知用 SnackBar，失败留在输入栏上方供重试。
     ref.listen(chatControllerProvider.select((value) => value.value?.notice), (
       previous,
       next,
     ) {
       if (next == null || next == previous) return;
-      displaySnackBar(context, next, duration: const Duration(seconds: 3));
+      showSnackBar(context, next, duration: const Duration(seconds: 3));
       controller.clearNotice();
     });
 
@@ -171,6 +172,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
               _stickToBottom = true;
               controller.send(text, attachments: attachments);
             },
+            // 停止请求由控制器收尾，保留已收到的流式内容。
             onStop: controller.stop,
           ),
         ],

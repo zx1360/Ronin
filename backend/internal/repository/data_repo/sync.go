@@ -253,7 +253,7 @@ func MergeSyncWithReceipt(module string, data SyncData, receipt *[]EssayReceipt)
 	ctx, cancel := db.GetLongCtx()
 	defer cancel()
 	return db.Tx(ctx, func(tx *sql.Tx) error {
-		// 在线编辑以读取快照为前提；离线客户端仍按逐行时间戳合并。
+		// BaseCursor 校验依赖 _txlock=immediate 在读游标前取得写锁，防止其他事务在校验与落库之间提交。
 		if data.BaseCursor != nil {
 			var current int64
 			if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(revision),0) FROM user_data_changes WHERE module=?`, module).Scan(&current); err != nil {
@@ -285,6 +285,8 @@ func MergeSyncWithReceipt(module string, data SyncData, receipt *[]EssayReceipt)
 			}
 			changed = changed || updated
 		}
+		// 借助 JSON 标签和自定义编码将类型化切片转为 []map[string]any，复用行校验和按列写入。
+		// 转换失败时，同一事务内已应用的删除标记和行也会回滚。
 		merge := func(name string, value any) error {
 			raw, err := json.Marshal(value)
 			if err != nil {
@@ -387,7 +389,7 @@ func deleteRow(ctx context.Context, tx *sql.Tx, module string, spec collection, 
 		var name string
 		var parent *string
 		_ = tx.QueryRowContext(ctx, `SELECT name,parent_id FROM essay_labels WHERE id=?`, id).Scan(&name, &parent)
-		if id == model.HiddenEssayLabelID || (name == "隐藏" && parent == nil) {
+		if id == model.HiddenEssayLabelID || (name == model.HiddenEssayLabelName && parent == nil) {
 			return false, invalidData("隐藏标签不可删除")
 		}
 	}
@@ -446,6 +448,8 @@ func mergeRow(ctx context.Context, tx *sql.Tx, module string, spec collection, r
 	changeContent := stamp > current
 	var labelStamp string
 	changeLabels := false
+	// v3 用 updated_at 合并正文，显式 labels_updated_at 可独立推进现有记录的标签，缺省时沿用正文版本。
+	// v2 用 updated_at 推进标签。现有记录还要求正文获胜、标签有变化且附带的标签版本未落后。
 	if spec.name == "essays" && (changeContent || (splitLabels && !deleted && row["labels_updated_at"] != nil)) {
 		labelStamp = stamp
 		var observed string
@@ -516,6 +520,7 @@ func mergeRow(ctx context.Context, tx *sql.Tx, module string, spec collection, r
 				return false, invalidData("打卡任务与样式不一致")
 			}
 		}
+		// validateRow 已确认 date 是合法日期字符串，可安全取前 10 字节作为日历日。
 		dateText, _ := row["date"].(string)
 		var other, otherStamp string
 		err = tx.QueryRowContext(ctx, `SELECT id,updated_at FROM booklet_records WHERE style_id=? AND date=? AND id<>?`, styleID, dateText[:10], id).Scan(&other, &otherStamp)
@@ -535,6 +540,7 @@ func mergeRow(ctx context.Context, tx *sql.Tx, module string, spec collection, r
 		}
 	}
 	columns := strings.Split(spec.columns, ",")
+	// created_at 和随笔 date 只在插入时写入，冲突更新保留原始创建时间与归档日期。
 	values, assignments := []any{}, []string{}
 	for _, column := range columns {
 		value := row[column]

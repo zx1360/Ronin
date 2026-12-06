@@ -13,7 +13,7 @@ import 'package:torrid/features/gallery/models/media_orientation.dart';
 import 'package:torrid/features/gallery/providers/settings_providers.dart';
 import 'package:torrid/features/gallery/services/gallery_api_service.dart';
 import 'package:torrid/features/gallery/widgets/main_widgets/gallery_video.dart';
-import 'package:torrid/features/gallery/widgets/main_widgets/network_image_widget.dart';
+import 'package:torrid/features/gallery/widgets/main_widgets/gallery_image_view.dart';
 import 'package:torrid/features/gallery/services/media_share_service.dart';
 import 'package:torrid/providers/api_client/api_client_provider.dart';
 
@@ -275,7 +275,7 @@ class _MediaViewerPageState extends ConsumerState<MediaViewerPage> {
                 key: ValueKey('review_image_${item.id}'),
                 onTap: _toggleChrome,
                 onDoubleTap: _rotate,
-                child: NetworkImageWidget(
+                child: GalleryImageView(
                   asset: item.copyWith(clearEditParams: true),
                   imageUrl: galleryMediaUrl(api.baseUrl, item),
                   httpHeaders: api.headers,
@@ -335,7 +335,7 @@ class _MediaViewerPageState extends ConsumerState<MediaViewerPage> {
       );
     } catch (error) {
       if (mounted && !cancel.isCancelled) {
-        displaySnackBar(context, '分享失败：$error');
+        showSnackBar(context, '分享失败：$error');
       }
     } finally {
       if (mounted) setState(() => _shareCancel = null);

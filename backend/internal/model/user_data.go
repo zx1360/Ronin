@@ -10,13 +10,15 @@ import (
 	"github.com/google/uuid"
 )
 
-// FlexYear 兼容 JSON 中字符串和整数形式的年份；输出统一为字符串以兼容 Android。
+// FlexYear 表示跨端同步的日历年份。
 type FlexYear int
 
+// MarshalJSON 按 Android 契约输出十进制年份字符串。
 func (y FlexYear) MarshalJSON() ([]byte, error) {
 	return []byte(fmt.Sprintf(`"%d"`, y)), nil
 }
 
+// UnmarshalJSON 接受十进制字符串或 JSON 整数。
 func (y *FlexYear) UnmarshalJSON(data []byte) error {
 	var s string
 	if err := json.Unmarshal(data, &s); err == nil {
@@ -51,7 +53,6 @@ type EssayArticle struct {
 	LabelsUpdatedAt *FlexTime       `json:"labels_updated_at,omitempty"`
 }
 
-// EssayLabel 对应 essay_labels 表。
 type EssayLabel struct {
 	ID         uuid.UUID  `json:"id"`
 	Name       string     `json:"name"`
@@ -61,7 +62,6 @@ type EssayLabel struct {
 	UpdatedAt  FlexTime   `json:"updated_at"`
 }
 
-// EssayYearSummary 对应 essay_year_summaries 表。
 type EssayYearSummary struct {
 	Year           FlexYear        `json:"year"`
 	EssayCount     int             `json:"essay_count"`
@@ -83,7 +83,6 @@ type BookletStyle struct {
 	UpdatedAt          FlexTime        `json:"updated_at"`
 }
 
-// BookletRecord 对应 booklet_records 表。
 type BookletRecord struct {
 	ID             uuid.UUID       `json:"id"`
 	StyleID        uuid.UUID       `json:"style_id"`

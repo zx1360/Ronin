@@ -1,29 +1,28 @@
-// 随笔详情正文与留言区组件：展示元信息、标签操作（当天删除/续写草稿）、正文、配图九宫格与可编辑留言列表。
+// 随笔详情的正文、配图与留言列表。详情页另行挂载追加留言输入和快捷改标签入口。
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:intl/intl.dart';
 import 'package:torrid/app/theme/theme_book.dart';
+import 'package:torrid/core/utils/formatters.dart';
 import 'package:torrid/features/essay/models/essay.dart';
 import 'package:torrid/features/essay/pages/write_page.dart';
 import 'package:torrid/features/essay/providers/essay_data_provider.dart';
-import 'package:torrid/features/essay/providers/status_provider.dart';
+import 'package:torrid/features/essay/providers/essay_derived_providers.dart';
 import 'package:torrid/features/essay/services/essay_draft_store.dart';
-import 'package:torrid/features/essay/widgets/detail/check_image_sheet.dart';
-import 'package:torrid/core/modals/confirm_modal.dart';
+import 'package:torrid/features/essay/widgets/detail/essay_image_viewer_dialog.dart';
+import 'package:torrid/core/modals/confirm_dialog.dart';
 import 'package:torrid/core/modals/snack_bar.dart';
 import 'package:torrid/core/utils/util.dart';
 import 'package:torrid/core/widgets/file_img_builder/file_img_builder.dart';
 import 'package:torrid/core/widgets/mood_selector/mood_selector.dart';
 
-final _fmtEssayDateTime = DateFormat('yyyy年MM月dd日 HH:mm');
-
-/// 随笔详情主内容视图；仅当随笔为当日创建时显示删除入口，支持复制正文、双击全屏看图及就地编辑留言。
+/// 展示随笔原文与本机图片附件，提供已有留言编辑和续写草稿入口。
 class EssayContentWidget extends ConsumerWidget {
   final Essay essay;
   const EssayContentWidget({super.key, required this.essay});
 
+  // 写入时携带原留言供存储层比对，失败后留在弹窗供重试。
   Future<void> _editMessage(BuildContext context, WidgetRef ref, int index) {
     final message = essay.messages[index];
     var text = message.content;
@@ -85,10 +84,9 @@ class EssayContentWidget extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
-    final dateFormat = _fmtEssayDateTime;
 
-    final idMap = ref.watch(idMapProvider);
-    // 标签可能已被删除：查不到名称时保留 id，避免整页崩溃
+    final idMap = ref.watch(essayLabelPathsProvider);
+    // 标签目录缺少节点时，显示随笔仍引用的标签 ID。
     final labelNames = essay.labels.map((l) => idMap[l] ?? l);
 
     final isToday = isSameDay(essay.date, DateTime.now());
@@ -96,7 +94,6 @@ class EssayContentWidget extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // 日期、心情、字数与复制文本内容按钮
         Wrap(
           alignment: WrapAlignment.spaceBetween,
           crossAxisAlignment: WrapCrossAlignment.center,
@@ -109,7 +106,7 @@ class EssayContentWidget extends ConsumerWidget {
               runSpacing: 4,
               children: [
                 Text(
-                  dateFormat.format(essay.date),
+                  formatCnDateTime(essay.date),
                   style: Theme.of(
                     context,
                   ).textTheme.bodySmall?.copyWith(color: Colors.grey[600]),
@@ -180,7 +177,7 @@ class EssayContentWidget extends ConsumerWidget {
               IconButton(
                 onPressed: () async {
                   final confirmed = await showConfirmDialog(
-                    context: context,
+                    context,
                     title: "确认删除",
                     content: "删除后随笔将无法恢复, 是否继续?",
                   );
@@ -199,6 +196,7 @@ class EssayContentWidget extends ConsumerWidget {
             IconButton(
               onPressed: () async {
                 try {
+                  // 优先恢复该随笔的草稿，正文和标签修改沿用同一编辑流程。
                   final draft = await ref
                       .read(essayDraftStoreProvider)
                       .forEssay(essay.id);
@@ -212,7 +210,7 @@ class EssayContentWidget extends ConsumerWidget {
                   );
                 } catch (error) {
                   if (context.mounted) {
-                    displaySnackBar(context, '打开草稿失败：$error');
+                    showSnackBar(context, '打开草稿失败：$error');
                   }
                 }
               },
@@ -234,6 +232,7 @@ class EssayContentWidget extends ConsumerWidget {
         ],
 
         Text(
+          // 正文按原文排版，Markdown 标记随文本显示。
           essay.content,
           style: Theme.of(
             context,
@@ -243,6 +242,7 @@ class EssayContentWidget extends ConsumerWidget {
 
         const SizedBox(height: 24),
 
+        // 图片路径独立于正文，缩略图与全屏查看器共用同一本机附件引用。
         if (essay.imgs.isNotEmpty)
           Column(
             children: [
@@ -259,7 +259,7 @@ class EssayContentWidget extends ConsumerWidget {
                 itemBuilder: (context, index) {
                   return GestureDetector(
                     onDoubleTap: () =>
-                        showBigScaledImage(context, essay.imgs[index]),
+                        showEssayImageViewer(context, essay.imgs[index]),
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular(8.0),
                       child: FileImageBuilder(
@@ -304,7 +304,7 @@ class EssayContentWidget extends ConsumerWidget {
                       children: [
                         Expanded(
                           child: Text(
-                            dateFormat.format(message.timestamp),
+                            formatCnDateTime(message.timestamp),
                             style: theme.textTheme.bodySmall?.copyWith(
                               color: Colors.grey[500],
                             ),

@@ -19,7 +19,7 @@ GPU_CAPABILITIES = frozenset({"face", "ocr"})
 
 
 def use_gpu(capability: str, device: str) -> bool:
-    """判断指定能力在当前 device 配置与运行时环境下是否启用 DirectML。"""
+    """判断指定能力能否按设备配置启用 Windows DirectML（DmlExecutionProvider）。"""
     if (device or "").strip().lower() == "cpu":
         return False
     if capability not in GPU_CAPABILITIES:

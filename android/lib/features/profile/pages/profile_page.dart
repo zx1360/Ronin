@@ -1,20 +1,15 @@
 // 个人中心首页：展示用户资料卡片及“设置”“关于”二级页面导航入口。
 
 import 'package:flutter/material.dart';
-import 'package:torrid/features/profile/datas/nav_tile_datas.dart';
+import 'package:torrid/features/profile/data/profile_nav_items.dart';
 import 'package:torrid/features/profile/widgets/nav_tile.dart';
 import 'package:torrid/features/profile/widgets/section_tile.dart';
 import 'package:torrid/features/profile/widgets/user_tile.dart';
 
 /// 个人模块主入口页面。
-class ProfilePage extends StatefulWidget {
+class ProfilePage extends StatelessWidget {
   const ProfilePage({super.key});
 
-  @override
-  State<ProfilePage> createState() => _ProfilePageState();
-}
-
-class _ProfilePageState extends State<ProfilePage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -33,14 +28,14 @@ class _ProfilePageState extends State<ProfilePage> {
           SectionTile(
             title: "设置",
             children: settingPages
-                .map((c) => NavTile(context: context, config: c))
+                .map((c) => NavTile(config: c))
                 .toList(),
           ),
 
           SectionTile(
             title: "关于",
             children: aboutPages
-                .map((c) => NavTile(context: context, config: c))
+                .map((c) => NavTile(config: c))
                 .toList(),
           ),
 

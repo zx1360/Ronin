@@ -8,12 +8,16 @@ from __future__ import annotations
 
 import json
 import re
-from urllib.parse import quote, urljoin, urlparse
+from typing import TYPE_CHECKING
+from urllib.parse import quote, urljoin
 
 from lxml import etree
 
 from ..models import ChapterInfo, ComicDetail, ComicInfo
 from .base import BaseAdapter
+
+if TYPE_CHECKING:
+    from lxml.etree import _Element
 
 # 详情页链接形如 /comic/1165/
 _DETAIL_RE = re.compile(r"/comic/(\d+)/?$")
@@ -31,37 +35,27 @@ class MoruiAdapter(BaseAdapter):
     cover_xpaths = ['//p[contains(@class,"cover")]//img/@src']
 
     def search(self, name: str) -> list[ComicInfo]:
+        """从搜索结果链接或封面读取漫画标题。"""
         url = f"{self.base_url}search/?q={quote(name)}"
         root = etree.HTML(self.get(url).text)
 
-        results: list[ComicInfo] = []
-        seen: set[str] = set()
-        for a in root.xpath("//a[@href]"):
-            m = _DETAIL_RE.search(a.get("href", ""))
-            if not m:
-                continue
-            cid = m.group(1)
-            if cid in seen:
-                continue
-            # 搜索页是"最近更新"流，同一漫画多次出现；标题取 title 属性
-            title = (a.get("title") or "").strip()
-            if not title:
-                img = a.xpath(".//img")
-                if img:
-                    title = (img[0].get("alt") or "").strip()
-            if not title:
-                continue
-            seen.add(cid)
-            results.append(
-                ComicInfo(
-                    title=title,
-                    detail_url=urljoin(self.base_url, f"/comic/{cid}/"),
-                    site_comic_id=cid,
-                )
-            )
+        def read_title(link: _Element) -> str:
+            title = (link.get("title") or "").strip()
+            if title:
+                return title
+            images = link.xpath(".//img")
+            return (images[0].get("alt") or "").strip() if images else ""
+
+        results = self.collect_search_candidates(
+            root.xpath("//a[@href]"),
+            _DETAIL_RE,
+            "/comic/{}/",
+            read_title,
+        )
         return self.normalize_match(results, name)
 
     def get_chapters(self, detail_url: str) -> ComicDetail:
+        """按分区提取章节及标题。"""
         root = etree.HTML(self.get(detail_url).text)
 
         comic_name_raw = root.xpath("//div[contains(@class,'book-title')]//h1//span/text()")
@@ -119,13 +113,10 @@ class MoruiAdapter(BaseAdapter):
         if not chapters:
             raise RuntimeError("未解析到章节列表，请检查页面结构是否变更")
 
-        m = _DETAIL_RE.search(urlparse(detail_url).path)
-        if not m:
-            raise RuntimeError("详情页链接格式不正确，无法提取漫画标识")
         comic = ComicInfo(
             title=comic_name,
             detail_url=detail_url,
-            site_comic_id=m.group(1),
+            site_comic_id=self.extract_detail_id(detail_url, _DETAIL_RE),
             cover_url=self.extract_cover_url(root, detail_url),
         )
         return ComicDetail(comic=comic, chapters=chapters)
@@ -136,16 +127,8 @@ class MoruiAdapter(BaseAdapter):
             return match.group(1).strip()
         return None
 
-    def _resolve_image_urls(self, raw_urls: list[str], image_host: str) -> list[str]:
-        resolved: list[str] = []
-        for u in raw_urls:
-            if re.match(r"^(https?:)?//", u):
-                resolved.append(u)
-            else:
-                resolved.append(image_host.rstrip("/") + "/" + u.lstrip("/"))
-        return resolved
-
     def _fetch_chapter_image_urls(self, chapter_url: str) -> tuple[list[str], int]:
+        """提取 chapterImages 并补全相对 CDN 路径。"""
         def _attempt() -> tuple[list[str], int]:
             html = self.get(chapter_url).text
             match = re.search(r"var\s+chapterImages\s*=\s*(\[.*?\])\s*;", html, re.S)
@@ -165,7 +148,10 @@ class MoruiAdapter(BaseAdapter):
 
             if any(not re.match(r"^(https?:)?//", u) for u in img_urls):
                 image_host = self._extract_chapter_image_host(html) or IMG_CDN_FALLBACK
-                img_urls = self._resolve_image_urls(img_urls, image_host)
+                img_urls = [
+                    u if re.match(r"^(https?:)?//", u) else self.prefix_image_host(u, image_host)
+                    for u in img_urls
+                ]
             return img_urls, len(img_urls)
 
         return self.retry_chapter(_attempt)

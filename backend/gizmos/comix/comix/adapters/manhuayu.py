@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 from typing import TYPE_CHECKING
-from urllib.parse import quote, urljoin, urlparse
+from urllib.parse import quote, urljoin
 
 from lxml import etree
 
@@ -18,12 +18,9 @@ from .base import BaseAdapter
 if TYPE_CHECKING:
     from playwright.sync_api import Page
 
-PAGE_TIMEOUT_MS = 60000
-SCROLL_ROUNDS = 60
-PLAYWRIGHT_OP_TIMEOUT_SEC = 300
-
 # 详情页链接形如 /8375（数字 id）
 _DETAIL_RE = re.compile(r"/(\d+)/?$")
+_SEARCH_DETAIL_RE = re.compile(r"/(\d{3,})/?$")
 
 
 class ManhuayuAdapter(BaseAdapter):
@@ -35,32 +32,20 @@ class ManhuayuAdapter(BaseAdapter):
     cover_xpaths = ['//div[contains(@class,"metas-image")]//img/@src']
 
     def search(self, name: str) -> list[ComicInfo]:
+        """搜索漫画并跳过短数字分页链接。"""
         url = f"{self.base_url}search/{quote(name)}/"
         root = etree.HTML(self.get(url).text)
 
-        results: list[ComicInfo] = []
-        seen: set[str] = set()
-        for a in root.xpath("//a[@href]"):
-            m = _DETAIL_RE.search(a.get("href", ""))
-            if not m or len(m.group(1)) < 3:  # 排除翻页等短数字链接
-                continue
-            cid = m.group(1)
-            if cid in seen:
-                continue
-            txt = "".join(a.xpath(".//text()")).strip()
-            if not txt:
-                continue
-            seen.add(cid)
-            results.append(
-                ComicInfo(
-                    title=txt,
-                    detail_url=urljoin(self.base_url, f"/{cid}"),
-                    site_comic_id=cid,
-                )
-            )
+        results = self.collect_search_candidates(
+            root.xpath("//a[@href]"),
+            _SEARCH_DETAIL_RE,
+            "/{}",
+            lambda link: "".join(link.xpath(".//text()")).strip(),
+        )
         return self.normalize_match(results, name)
 
     def get_chapters(self, detail_url: str) -> ComicDetail:
+        """按详情页列表顺序提取章节。"""
         root = etree.HTML(self.get(detail_url).text)
 
         comic_name_raw = root.xpath('//*[@id="content-container"]/div[1]/ul/li[3]/span/text()')
@@ -86,23 +71,20 @@ class ManhuayuAdapter(BaseAdapter):
         if not chapters:
             raise RuntimeError("未解析到章节列表，请检查页面结构是否变更")
 
-        m = _DETAIL_RE.search(urlparse(detail_url).path)
-        if not m:
-            raise RuntimeError("详情页链接格式不正确，无法提取漫画标识")
         comic = ComicInfo(
             title=comic_name,
             detail_url=detail_url,
-            site_comic_id=m.group(1),
+            site_comic_id=self.extract_detail_id(detail_url, _DETAIL_RE),
             cover_url=self.extract_cover_url(root, detail_url),
         )
         return ComicDetail(comic=comic, chapters=chapters)
 
     def _collect_image_urls(self, page: Page) -> tuple[list[str], int]:
-        img_urls, expected_total = self.scroll_chapter_images(page, rounds=SCROLL_ROUNDS)
+        img_urls, expected_total = self.scroll_chapter_images(page)
         # 安全网：数量不足时从页面 HTML 补充 mhpic.net 图片
         if expected_total > 0 and len(img_urls) < expected_total:
             html_urls = list(dict.fromkeys(re.findall(
-                r"https?://[^\"'\s>]*mhpic\.net[^\"'\s>]+\.(?:webp|jpg|jpeg|png)",
+                r"https?://[^\"'\s>]*mhpic\.net[^\"'\s>]+" + self.IMAGE_EXTENSION_PATTERN,
                 page.content(),
                 flags=re.IGNORECASE,
             )))
@@ -111,8 +93,9 @@ class ManhuayuAdapter(BaseAdapter):
         return img_urls, expected_total
 
     def _fetch_chapter_image_urls(self, chapter_url: str) -> tuple[list[str], int]:
+        """读取解密后的图片链接，失败时回退滚动采集。"""
         def _attempt() -> tuple[list[str], int]:
-            with self.reader(chapter_url, PAGE_TIMEOUT_MS) as page:
+            with self.open_browser_page(chapter_url) as page:
                 self.sleep()
                 urls = self.poll_window_params(page, "images_domain")
                 if urls:
@@ -122,4 +105,4 @@ class ManhuayuAdapter(BaseAdapter):
                     raise RuntimeError("未提取到任何图片链接")
                 return img_urls, expected_total
 
-        return self.run_playwright_chapter(_attempt, PLAYWRIGHT_OP_TIMEOUT_SEC)
+        return self.run_playwright_chapter(_attempt)

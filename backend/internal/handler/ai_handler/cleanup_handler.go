@@ -97,7 +97,7 @@ func ScanCleanup(c *gin.Context) {
 	if limit == 0 {
 		limit = -1
 	}
-	n, err := ai_repo.EnqueueMissing(model.CapCleanup, limit, 50, e.InputSignature(model.CapCleanup))
+	n, err := ai_repo.EnqueueMissing(model.CapCleanup, limit, e.InputSignature(model.CapCleanup), 50)
 	if err != nil {
 		fail(c, err)
 		return

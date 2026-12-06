@@ -17,11 +17,12 @@ import (
 	"monarch/internal/model"
 	"monarch/internal/repository/ai_repo"
 	"monarch/internal/service/db"
+	"monarch/internal/testdb"
 )
 
 func initAITestDB(t *testing.T) {
 	t.Helper()
-	if err := db.Init(config.DbConfig{File: filepath.Join(t.TempDir(), "ai.db"), SchemaFile: "../../../references/db/sqlite.sql"}); err != nil {
+	if err := db.Init(testdb.Config(filepath.Join(t.TempDir(), "ai.db"))); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(db.Close)

@@ -27,7 +27,7 @@ type EmbeddingWrite struct {
 	InputSig string // 输入档位 + 执行者指纹（追溯用）
 }
 
-// ---------- 写入 ----------
+// 产物写入
 
 // SavePHash 写入感知哈希（-1 表示无法解码，同样落库以避免重复尝试）。
 func SavePHash(mediaID uuid.UUID, hash int64, inputSig string) error {
@@ -126,7 +126,7 @@ func SaveEmbeddings(rows []EmbeddingWrite) error {
 	})
 }
 
-// ---------- 读取 ----------
+// 产物读取
 
 // LoadPHashes 载入全部感知哈希（7w 条约 1MB，常驻内存便于快速分组）。
 func LoadPHashes() (map[uuid.UUID]int64, error) {
@@ -347,4 +347,23 @@ func CountMediaMissingAll() (map[string]int, error) {
 	counts[model.CapOCR] = ocr
 	counts[model.CapVLM] = vlm
 	return counts, nil
+}
+
+// ClearMediaAIForEdit 清除编辑后失效的产物，并保留已归组人脸的身份。
+func ClearMediaAIForEdit(ctx context.Context, tx *sql.Tx, mediaID uuid.UUID) error {
+	for _, stmt := range []string{
+		`DELETE FROM media_ai_tags WHERE media_id = ?`,
+		`DELETE FROM media_ai WHERE media_id = ?`,
+		`DELETE FROM embeddings WHERE media_id = ?`,
+		`DELETE FROM jobs WHERE media_id = ?`,
+		`DELETE FROM deletion_candidates WHERE media_id = ?`,
+		`DELETE FROM faces WHERE media_id = ? AND person_id IS NULL`,
+	} {
+		if _, err := tx.ExecContext(ctx, stmt, mediaID); err != nil {
+			return err
+		}
+	}
+	// 保留已归组人脸的特征与归属，旧坐标等待重检替换。
+	_, err := tx.ExecContext(ctx, `UPDATE faces SET bbox = '[]' WHERE media_id = ?`, mediaID)
+	return err
 }

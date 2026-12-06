@@ -1,11 +1,4 @@
-"""人脸检测与特征提取：SCRFD(det_10g) + ArcFace(w600k_r50)，纯 onnxruntime 实现。
-
-不依赖 insightface 包（其 sdist 需要本地 C++ 编译），只使用 buffalo_l 里
-两个 ONNX 文件，配合 numpy/opencv 完成检测后处理与五点对齐。
-
-坐标系约定：检测框按原图宽高归一化为 [x1,y1,x2,y2]；特征为 512 维 L2 归一化
-float32，base64 编码后交给 Go 侧落库 faces。
-"""
+"""使用 SCRFD 检测人脸并提取 ArcFace 特征。"""
 
 from __future__ import annotations
 
@@ -14,6 +7,7 @@ import functools
 import math
 from typing import Any
 
+import cv2
 import numpy as np
 
 from .paths import BUFFALO_DET_FILE, BUFFALO_REC_FILE, buffalo_dir
@@ -49,8 +43,6 @@ class FaceEngine:
         self._device: str | None = None
         self._self_checked = False
 
-    # ---------- 加载 ----------
-
     def ensure_loaded(self, params: dict[str, Any] | None = None) -> None:
         device = str((params or {}).get("device", "auto"))
         if self._det is not None and self._rec is not None and self._device == device:
@@ -73,8 +65,6 @@ class FaceEngine:
     def loaded_models(self) -> list[str]:
         return ["face_buffalo_l"] if (self._det is not None and self._rec is not None) else []
 
-    # ---------- 推理 ----------
-
     def detect(self, path: str) -> dict[str, Any]:
         if self._det is None or self._rec is None:
             raise RuntimeError("人脸模型尚未加载")
@@ -95,7 +85,7 @@ class FaceEngine:
             side = math.sqrt(max(0.0, (box[2] - box[0]) * (box[3] - box[1])))
             if side < MIN_FACE_SIDE:
                 continue
-            embedding = self._extract(image, kps)
+            embedding = self._extract_embedding(image, kps)
             if embedding is None:
                 continue
 
@@ -182,9 +172,7 @@ class FaceEngine:
         return width, height
 
     def _preprocess(self, image: np.ndarray) -> tuple[np.ndarray, float]:
-        """等比缩放并左上角贴到 DET_SIZE 画布，返回 blob 与缩放比例。"""
-        import cv2
-
+        """等比缩放后贴到模型画布左上角，返回输入张量与缩放比例。"""
         width, height = self._det_size()
         image_ratio = image.shape[0] / image.shape[1]
         model_ratio = height / width
@@ -205,10 +193,8 @@ class FaceEngine:
         )
         return blob, det_scale
 
-    def _extract(self, image: np.ndarray, keypoints: np.ndarray) -> np.ndarray | None:
+    def _extract_embedding(self, image: np.ndarray, keypoints: np.ndarray) -> np.ndarray | None:
         """五点相似变换对齐到 112×112 后提取 512 维归一化特征。"""
-        import cv2
-
         transform, _ = cv2.estimateAffinePartial2D(
             keypoints.reshape(5, 2).astype(np.float32), ARCFACE_DST, method=cv2.LMEDS
         )
@@ -259,7 +245,7 @@ def _group_heads(outputs: list[np.ndarray], width: int, height: int) -> dict[int
         head["spatial"] = spatial
         head[kind] = array
 
-    # 三个 head 都齐备才可用
+    # 每个步长需要检测分、检测框和关键点输出。
     return {
         stride: head
         for stride, head in heads.items()

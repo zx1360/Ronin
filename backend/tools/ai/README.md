@@ -11,7 +11,7 @@ pwsh -File .\install.ps1
 重建 `.venv` 而保留已下载模型时用 `pwsh -File .\install.ps1 -Recreate -SkipModels`（未传 `-Python` 时优先使用本目录 `.python\python.exe`）。`-PipIndex` 覆盖清华镜像，`-HfEndpoint` 覆盖 `hf-mirror.com`。Monarch 依次查找 `AI_PYTHON`、本目录 `.venv`、PATH 中的 `python`。
 
 - `models/` 存放 SigLIP 2（`onnx-community/siglip2-base-patch16-224-ONNX`）和 `buffalo_l`（`det_10g.onnx`、`w600k_r50.onnx`）；PP-OCR 随 `rapidocr` wheel 附带。
-- 向量模型必须支持中文多语词表（SigLIP 2），不得退回无中文词表的 SigLIP 1。
+- 向量模型采用支持中文多语词表的 SigLIP 2。
 - `vlm` / `cleanup` 通过 HTTP 调用本机 Ollama（不在本目录）；自拉 `ollama serve` 时需通过 `backend/.env` 的 `OLLAMA_MODELS` 指向真实模型目录。
 
 ## NDJSON 通信协议

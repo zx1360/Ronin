@@ -9,21 +9,19 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	_ "image/gif"
 	"image/jpeg"
+	_ "image/png"
 	"log"
 	"os"
 	"path/filepath"
 
 	"github.com/disintegration/imaging"
 	"github.com/google/uuid"
-
-	// 标准库与 WebP 解码器必须显式注册，imaging 才会认这些格式
 	_ "golang.org/x/image/webp"
-	_ "image/gif"
-	_ "image/jpeg"
-	_ "image/png"
 
 	"monarch/internal/config"
+	"monarch/internal/fsutil"
 	"monarch/internal/galleryfs"
 	"monarch/internal/model"
 	"monarch/internal/service/media_probe"
@@ -164,23 +162,20 @@ func saveAIImage(img image.Image, dst string) error {
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		return fmt.Errorf("创建 AI 派生图目录失败: %w", err)
 	}
-	file, err := os.CreateTemp(dir, ".ai-*.tmp")
-	if err != nil {
-		return fmt.Errorf("创建 AI 派生图失败: %w", err)
-	}
-	tmp := file.Name()
-	if err := jpeg.Encode(file, img, &jpeg.Options{Quality: aiImageQuality}); err != nil {
-		file.Close()
-		_ = os.Remove(tmp)
+	var encoded bytes.Buffer
+	if err := jpeg.Encode(&encoded, img, &jpeg.Options{Quality: aiImageQuality}); err != nil {
 		return fmt.Errorf("编码 AI 派生图失败: %w", err)
 	}
-	if err := file.Close(); err != nil {
-		_ = os.Remove(tmp)
+	if err := fsutil.WriteFileAtomic(dst, encoded.Bytes(), 0600); err != nil {
+		var renameErr *os.LinkError
+		if errors.As(err, &renameErr) {
+			return fmt.Errorf("保存 AI 派生图失败: %w", err)
+		}
+		var pathErr *os.PathError
+		if errors.As(err, &pathErr) && pathErr.Op == "open" {
+			return fmt.Errorf("创建 AI 派生图失败: %w", err)
+		}
 		return fmt.Errorf("写入 AI 派生图失败: %w", err)
-	}
-	if err := os.Rename(tmp, dst); err != nil {
-		_ = os.Remove(tmp)
-		return fmt.Errorf("保存 AI 派生图失败: %w", err)
 	}
 	return nil
 }
@@ -190,7 +185,7 @@ func extractVideoFrame(ctx context.Context, mediaID uuid.UUID, src string) ([]by
 	if src == "" || !fileExists(src) {
 		return nil, errAIUnavailable
 	}
-	info, err := media_probe.ProbeVideoContext(ctx, mediaID, src)
+	info, err := media_probe.ProbeVideo(ctx, mediaID, src)
 	if err != nil {
 		return nil, err
 	}
@@ -198,7 +193,7 @@ func extractVideoFrame(ctx context.Context, mediaID uuid.UUID, src string) ([]by
 	if sec < 0.1 {
 		sec = 0.1
 	}
-	return media_probe.ExtractFrameContext(ctx, mediaID, src, sec)
+	return media_probe.ExtractFrame(ctx, mediaID, src, sec)
 }
 
 // fileExists 报告路径存在且是普通文件。

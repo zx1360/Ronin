@@ -16,13 +16,13 @@ import 'package:torrid/features/essay/pages/browse_page.dart';
 import 'package:torrid/features/home/pages/splash_page.dart';
 import 'package:torrid/features/trace/trace_page.dart';
 import 'package:torrid/features/others/pages/others_page.dart';
-import 'package:torrid/features/profile/datas/nav_tile_datas.dart';
+import 'package:torrid/features/profile/data/profile_nav_items.dart';
 
 import 'package:torrid/features/profile/pages/profile_page.dart';
-import 'package:torrid/features/profile/pages/profile_second_shell.dart';
-import 'package:torrid/features/profile/second_page/user/profile_user.dart';
-import 'package:torrid/features/profile/second_page/preferences/background_setting_page.dart';
-import 'package:torrid/features/profile/second_page/preferences/motto_setting_page.dart';
+import 'package:torrid/features/profile/pages/profile_detail_shell.dart';
+import 'package:torrid/features/profile/subpages/user/profile_user_page.dart';
+import 'package:torrid/features/profile/subpages/preferences/background_setting_page.dart';
+import 'package:torrid/features/profile/subpages/preferences/motto_setting_page.dart';
 
 /// 供 `GoRouter` 使用的完整路由列表。
 final List<RouteBase> routes = [
@@ -99,7 +99,7 @@ final List<RouteBase> routes = [
       GoRoute(
         path: 'user',
         name: 'profile_user',
-        builder: (context, state) => const ProfileUser(),
+        builder: (context, state) => const ProfileUserPage(),
       ),
       GoRoute(
         path: 'background',

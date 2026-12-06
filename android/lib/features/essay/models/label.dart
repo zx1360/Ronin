@@ -1,10 +1,10 @@
-// 随笔层级标签模型，包含固定隐藏根标签常量与跨端同步 JSON 映射。
+// 随笔标签树节点及跨端同步映射，统一隐藏根标签的识别规则。
 import 'package:json_annotation/json_annotation.dart';
 import 'package:torrid/core/utils/util.dart';
 
 part 'label.g.dart';
 
-/// 随笔标签节点，通过 [parentId] 构成树形层级；[essayCount] 为派生统计值。
+/// [parentId] 指向父标签，[essayCount] 由随笔关联派生。
 @JsonSerializable(fieldRename: FieldRename.snake)
 class Label {
 
@@ -30,9 +30,10 @@ class Label {
     this.parentId,
   });
 
-  /// 匹配固定隐藏 ID 或同名根级隐藏标签（兼容未迁移到固定 ID 的数据）。
+  /// ID 为固定隐藏 UUID，或位于顶级且名称为 `隐藏`，即视为隐藏根。
   bool get isHiddenRoot => id == hiddenId || (name == '隐藏' && parentId == null);
 
+  /// 复制标签，传入 [clearParent] 可将节点移到顶级。
   Label copyWith({
     DateTime? updatedAt,
     String? id,
@@ -50,6 +51,7 @@ class Label {
     );
   }
 
+  /// 为新标签生成 ID，可挂到指定父节点。
   factory Label.newOne(String name, {String? parentId}) {
     return Label(
       id: generateId(),
@@ -59,6 +61,7 @@ class Label {
     );
   }
 
+  /// 按跨端约定创建内置隐藏根节点。
   factory Label.hidden() => Label(id: hiddenId, name: '隐藏', essayCount: 0);
 
   factory Label.fromJson(Map<String, dynamic> json) => _$LabelFromJson(json);

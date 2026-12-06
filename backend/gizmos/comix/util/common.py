@@ -1,8 +1,4 @@
-"""网络请求安全控制、超时保护与章节图片原子下载工具。
-
-提供公开地址 SSRF 校验、隔离环境代理的 HTTP 会话、单页流式校验下载、
-`.downloading` 临时目录原子提交以及已落盘章节目录扫描复用。
-"""
+"""提供带 SSRF 校验的 HTTP 会话、线程等待超时和章节图片原子下载。"""
 
 from __future__ import annotations
 
@@ -34,15 +30,17 @@ IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".jpe", ".jfif", ".png", ".webp", ".gif", "
 _T = TypeVar("_T")
 
 
+def log_stderr(message: str) -> None:
+    """将日志写入 stderr 并立即刷新。"""
+    print(message, file=sys.stderr, flush=True)
+
+
 class OperationTimeoutError(RuntimeError):
-    """阻塞操作超出上限时间（如驱动/浏览器启动挂死），调用方应立即中止而非重试。"""
+    """阻塞操作超出等待时限，调用方应立即中止。"""
 
 
 def run_with_timeout(fn: Callable[[], _T], timeout_sec: float) -> _T:
-    """在守护线程中执行 fn 并等待结果；超时抛 OperationTimeoutError。
-
-    用于防止 Playwright 等外部驱动启动卡死整个下载进程。
-    """
+    """限时等待守护线程的结果，超时抛出 OperationTimeoutError，线程仍可继续运行。"""
     box: dict[str, Any] = {}
 
     def _runner() -> None:
@@ -110,7 +108,7 @@ class PublicHTTPAdapter(HTTPAdapter):
 
 
 def create_http_session(proxy: str | None) -> requests.Session:
-    """构造带 SSRF 防护、显式代理隔离、CA 证书透传与幂等 GET 退避重试的 HTTP 会话。"""
+    """创建校验公网地址的 HTTP 会话，使用显式代理、环境 CA 证书和 GET 退避重试。"""
     session = requests.Session()
     session.trust_env = False
     session.verify = os.getenv("REQUESTS_CA_BUNDLE") or os.getenv("CURL_CA_BUNDLE") or True
@@ -225,7 +223,7 @@ def download_pages_atomic(
     image_retry_times: int,
     strict_expected_total: bool,
 ) -> list[dict]:
-    """原子下载整章图片：已落盘有效原件直接复用，否则先写入 .downloading 目录，全部校验通过后提交。"""
+    """复用已校验的章节原件，或将新图片写入 .downloading 并在校验后原子提交。"""
     final_dir = Path(save_dir)
     if final_dir.is_dir() and (existing := scan_images(final_dir)):
         return existing
@@ -243,7 +241,7 @@ def download_pages_atomic(
         message = f"预期 {expected} 页，解析到 {len(image_urls)} 页"
         if strict_expected_total:
             raise RuntimeError(message)
-        print(message, file=sys.stderr, flush=True)
+        log_stderr(message)
 
     temp_dir.mkdir(parents=True)
     try:
@@ -256,7 +254,7 @@ def download_pages_atomic(
             )
             images.append({"sort_num": i, "file_name": name, "width": width, "height": height})
             if i % 20 == 0:
-                print(f"已下载 {i}/{len(image_urls)} 页", file=sys.stderr, flush=True)
+                log_stderr(f"已下载 {i}/{len(image_urls)} 页")
             random_sleep(0.3, 0.4)
         finalize_chapter_dir(temp_dir, final_dir)
         return images

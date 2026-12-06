@@ -1,3 +1,4 @@
+// Package repository_test 验证 Monarch 数据访问与同步契约。
 package repository_test
 
 // 数据层验收测试，覆盖 AI 产物/任务/检索、画廊标签与媒体变更、用户数据同步与漫画查询；
@@ -11,21 +12,21 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 
-	"monarch/internal/config"
+	"monarch/internal/dbutil"
 	"monarch/internal/model"
 	"monarch/internal/repository/ai_repo"
 	"monarch/internal/repository/comic_repo"
 	"monarch/internal/repository/data_repo"
 	"monarch/internal/repository/gallery_repo"
 	"monarch/internal/service/db"
+	"monarch/internal/testdb"
 )
-
-const schemaFile = "../../references/db/sqlite.sql"
 
 func TestMain(m *testing.M) {
 	os.Exit(runAcceptance(m))
@@ -46,7 +47,7 @@ func runAcceptance(m *testing.M) int {
 			return 1
 		}
 	}
-	if err := db.Init(config.DbConfig{File: dst, SchemaFile: schemaFile}); err != nil {
+	if err := db.Init(testdb.Config(dst)); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
@@ -129,7 +130,7 @@ func sampleMediaID(t *testing.T) uuid.UUID {
 	return id
 }
 
-// ---------- AI 产物写入 ----------
+// AI 产物写入
 
 func TestAiWrites(t *testing.T) {
 	mediaID := sampleMediaID(t)
@@ -267,7 +268,7 @@ func TestAiWrites(t *testing.T) {
 	}
 }
 
-// ---------- AI 任务队列 ----------
+// AI 任务队列
 
 func TestAiJobQueue(t *testing.T) {
 	clearTestVLMJobs(t)
@@ -373,7 +374,7 @@ func TestAiStaleInput(t *testing.T) {
 	}
 }
 
-// ---------- AI 检索 ----------
+// AI 检索
 
 func TestAiSearch(t *testing.T) {
 	if _, err := db.Exec(t.Context(), "DELETE FROM media_ai_tags"); err != nil {
@@ -425,7 +426,7 @@ func TestAiSearch(t *testing.T) {
 	}
 }
 
-// ---------- 标签树与媒体标注 ----------
+// 标签树与媒体标注
 
 func TestGalleryTagTree(t *testing.T) {
 	root, err := gallery_repo.CreateTag("验收根", nil)
@@ -596,7 +597,7 @@ func TestGalleryMediaPatch(t *testing.T) {
 	}
 }
 
-// ---------- 用户数据同步合并 ----------
+// 用户数据同步合并
 
 func TestUserDataReplace(t *testing.T) {
 	articles, err := data_repo.FetchAllEssayArticles()
@@ -667,7 +668,7 @@ func TestUserDataReplace(t *testing.T) {
 	}
 }
 
-// ---------- comix 漫画读取与管理字段 ----------
+// comix 漫画读取与管理字段
 
 func TestComicRepo(t *testing.T) {
 	var bookCount int
@@ -690,7 +691,7 @@ func TestComicRepo(t *testing.T) {
 		t.Skip("跳过：库中没有含章节的漫画")
 	}
 
-	chapters, err := comic_repo.GetChaptersWithComicId(withChapters.ID)
+	chapters, err := comic_repo.GetChaptersWithComicID(withChapters.ID)
 	if err != nil || len(chapters) == 0 {
 		t.Fatalf("章节列表失败: %v", err)
 	}
@@ -702,7 +703,7 @@ func TestComicRepo(t *testing.T) {
 		t.Fatalf("章节 ID 投影不符: %+v", first)
 	}
 
-	images, err := comic_repo.GetImagesWithChapterId(first.ID)
+	images, err := comic_repo.GetImagesWithComicID(first.ID)
 	if err != nil {
 		t.Fatalf("图片清单失败: %v", err)
 	}
@@ -741,7 +742,7 @@ func TestComicRepo(t *testing.T) {
 	}
 }
 
-// ---------- 时间列往返 ----------
+// 时间列往返
 
 func TestTimestampRoundTrip(t *testing.T) {
 	var raw string
@@ -765,7 +766,7 @@ func TestTimestampRoundTrip(t *testing.T) {
 	}
 }
 
-// ---------- 事务回滚 ----------
+// 事务回滚
 
 func TestWriteRollback(t *testing.T) {
 	mediaID := sampleMediaID(t)
@@ -792,7 +793,7 @@ func TestWriteRollback(t *testing.T) {
 	}
 }
 
-// ---------- 任务行唯一性 ----------
+// 任务行唯一性
 
 // TestAiJobUniqueness 同一 (能力, 媒体) 只能有一行任务：重复入队、单项和
 // 全量重生成都不得多生成记录（否则进度统计与"已入队"判定都会被放大）。
@@ -875,7 +876,7 @@ func TestAiJobUniqueness(t *testing.T) {
 
 	// 补处理：此时全部未删除媒体都已有任务行，不应再插入
 	// （放在全量重生成之后，否则补处理本来就会为尚未入队的媒体补行）
-	if _, err := ai_repo.EnqueueMissing(capability, 1000, 100, "sig-d"); err != nil {
+	if _, err := ai_repo.EnqueueMissing(capability, 1000, "sig-d", 100); err != nil {
 		t.Fatalf("补处理失败: %v", err)
 	}
 	if after := countFor(); after != before {
@@ -892,5 +893,50 @@ func TestAiJobUniqueness(t *testing.T) {
 	}
 	if duplicates != 0 {
 		t.Fatalf("存在 %d 组重复的 (能力, 媒体) 任务行", duplicates)
+	}
+}
+
+func TestGalleryLargeMediaSelection(t *testing.T) {
+	ctx := t.Context()
+	const count = dbutil.QueryChunk + 1
+	ids := make([]uuid.UUID, count)
+	keys := make([]string, count)
+	if err := db.Tx(ctx, func(tx *sql.Tx) error {
+		for i := range ids {
+			ids[i] = uuid.New()
+			keys[i] = ids[i].String()
+			if _, err := tx.ExecContext(ctx, `INSERT INTO media_assets (id, file_path, hash, size_bytes, captured_at)
+				VALUES (?, ?, ?, ?, '2024-06-01 12:00:00.000')`, ids[i], keys[i]+".jpg", ids[i][:], i); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	tag, err := gallery_repo.CreateTag(uuid.NewString(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := gallery_repo.AddRemoveMediaTags(ids, []uuid.UUID{tag.ID}, nil); err != nil || n != count {
+		t.Fatalf("添加标签关联：n=%d, err=%v", n, err)
+	}
+	assets, links, total, err := gallery_repo.FetchMediaAssetsByQuery(ctx, model.MediaQueryParams{
+		IDs: strings.Join(keys, ","), TagIDs: tag.ID.String(), SortBy: "size_bytes", Limit: 1,
+	})
+	if err != nil || total != count || len(assets) != 1 || assets[0].ID != ids[count-1] || len(links) != 1 {
+		t.Fatalf("媒体筛选、分页或标签关联错误：assets=%d, links=%d, total=%d, err=%v", len(assets), len(links), total, err)
+	}
+	if n, err := gallery_repo.AddRemoveMediaTags(ids, nil, []uuid.UUID{tag.ID}); err != nil || n != count {
+		t.Fatalf("移除标签关联：n=%d, err=%v", n, err)
+	}
+	patched, err := gallery_repo.PatchMediaAssets(gallery_repo.MediaPatch{MediaIDs: ids, MarkProcessed: true})
+	if err != nil || len(patched) != count {
+		t.Fatalf("批量标记：n=%d, err=%v", len(patched), err)
+	}
+	for _, asset := range patched {
+		if asset.SyncCount != 1 {
+			t.Fatalf("媒体 %s 的处理次数 = %d", asset.ID, asset.SyncCount)
+		}
 	}
 }

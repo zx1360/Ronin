@@ -9,9 +9,10 @@ import (
 	"os"
 	"strings"
 	"sync"
-	"unicode/utf8"
 
 	"github.com/google/uuid"
+
+	"monarch/internal/textutil"
 )
 
 // ReviewPreset 表示单条回顾角色预设；客户端整体提交列表，以服务端校验落盘结果为准。
@@ -38,12 +39,10 @@ type ReviewPresetStore struct {
 	presets []ReviewPreset
 }
 
-// NewReviewPresetStore 构造指向 path 的回顾预设存储。
 func NewReviewPresetStore(path string) *ReviewPresetStore {
 	return &ReviewPresetStore{path: path}
 }
 
-// Path 返回预设配置文件路径。
 func (s *ReviewPresetStore) Path() string { return s.path }
 
 // Load 读取预设；文件缺失时按内置默认值新建，损坏时明确报错而不静默重置。
@@ -136,26 +135,18 @@ func validateReviewPresets(presets []ReviewPreset) ([]ReviewPreset, error) {
 		if role == "" {
 			return nil, fmt.Errorf("预设「%s」缺少角色设定", name)
 		}
-		if err := CheckRunes("预设名称", name, maxReviewNameRunes); err != nil {
+		if err := textutil.CheckRunes("预设名称", name, maxReviewNameRunes); err != nil {
 			return nil, err
 		}
-		if err := CheckRunes("角色设定", role, ReviewMaxRoleRunes); err != nil {
+		if err := textutil.CheckRunes("角色设定", role, ReviewMaxRoleRunes); err != nil {
 			return nil, err
 		}
-		if err := CheckRunes("语气要求", tone, ReviewMaxToneRunes); err != nil {
+		if err := textutil.CheckRunes("语气要求", tone, ReviewMaxToneRunes); err != nil {
 			return nil, err
 		}
 		result = append(result, ReviewPreset{ID: id, Name: name, Role: role, Tone: tone})
 	}
 	return result, nil
-}
-
-// CheckRunes 校验文本 rune 数量不超过 limit，超限时返回带中文标签的错误。
-func CheckRunes(label, value string, limit int) error {
-	if utf8.RuneCountInString(value) > limit {
-		return fmt.Errorf("%s最多 %d 字", label, limit)
-	}
-	return nil
 }
 
 func defaultReviewPresets() []ReviewPreset {

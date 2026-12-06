@@ -23,6 +23,8 @@ const vectorStaleCheck = 30 * time.Second
 // Index 向量与感知哈希的内存索引（按需载入 embeddings，空闲时由 reapLoop 回收）。
 type Index struct {
 	model  string
+	// 从数据库载入向量期间，其他调用可通过 context 取消对加载锁的等待。
+	// 需要两把锁时，先获取 loadMu，再获取 mu。
 	loadMu *semaphore.Weighted
 
 	mu           sync.RWMutex

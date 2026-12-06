@@ -104,14 +104,14 @@ class _AlbumCleanupTabState extends ConsumerState<AlbumCleanupTab>
     try {
       switch (kind) {
         case _ReviewKind.duplicates:
-          final groups = await api.duplicates(token);
+          final groups = await api.duplicates(cancelToken: token);
           if (!mounted || token.isCancelled) return;
           setState(() {
             _groups = groups;
             _group = null;
           });
         case _ReviewKind.kept:
-          final kept = await api.keptMedia(token);
+          final kept = await api.keptMedia(cancelToken: token);
           if (!mounted || token.isCancelled) return;
           setState(() => _kept = kept);
         case _ReviewKind.candidates:
@@ -119,7 +119,7 @@ class _AlbumCleanupTabState extends ConsumerState<AlbumCleanupTab>
           final statusOnly =
               quiet && (_nextOffset > 30 || _selected.isNotEmpty);
           final scan = await api.cleanupResults(
-            token,
+            cancelToken: token,
             offset: append || statusOnly ? _nextOffset : 0,
             limit: statusOnly ? 1 : 30,
           );
@@ -223,6 +223,7 @@ class _AlbumCleanupTabState extends ConsumerState<AlbumCleanupTab>
     _groups = remaining;
   }
 
+  // 确认后只标记本次选中的媒体待删除，捆绑组的其他成员保留原状态。
   Future<void> _deleteSelected() async {
     final ids = _selected.toList();
     final confirmed = await confirmAlbumDeletion(
@@ -239,6 +240,7 @@ class _AlbumCleanupTabState extends ConsumerState<AlbumCleanupTab>
     }, reviewed: ids);
   }
 
+  // 近重复和低价值候选可批量排除；已保留清单中的同一操作恢复推荐资格。
   Future<void> _keepSelected() {
     final ids = _selected.toList();
     final keep = _kind != _ReviewKind.kept;
@@ -470,6 +472,7 @@ class _AlbumCleanupTabState extends ConsumerState<AlbumCleanupTab>
           if (_kind == _ReviewKind.duplicates && _groups != null)
             Text('${_groups!.length} 组'),
           if (_kind == _ReviewKind.candidates) ...[
+            // AI 已启用且页面空闲时才允许手动入队，进入候选页只读取结果。
             PopupMenuButton<int>(
               enabled: !disabled && scan?.enabled == true,
               onSelected: (limit) => _write(() async {

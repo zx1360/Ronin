@@ -15,6 +15,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"monarch/internal/dbutil"
 	"monarch/internal/model"
 	"monarch/internal/repository/data_repo"
 )
@@ -49,8 +50,9 @@ func (r Range) Contains(day time.Time) bool {
 
 // Date 解析 `YYYY-MM-DD` 为日历日标记（UTC 零点）。
 func Date(raw string) (time.Time, error) {
-	t, err := time.ParseInLocation("2006-01-02", strings.TrimSpace(raw), time.UTC)
-	if err != nil {
+	text := strings.TrimSpace(raw)
+	t := dbutil.Date(text)
+	if t.Format(time.DateOnly) != text {
 		return time.Time{}, fmt.Errorf("日期格式应为 YYYY-MM-DD: %q", raw)
 	}
 	return t, nil
@@ -531,7 +533,7 @@ func shuffle(n int, swap func(i, j int)) {
 	rand.Shuffle(n, swap)
 }
 
-// truncate 按 rune 上限截断并在超长时追加省略号（提示词素材专用，与无省略号的 dbutil.TruncateRunes 区分）。
+// truncate 按 rune 上限截断并在超长时追加省略号（提示词素材专用，与无省略号的 textutil.TruncateRunes 区分）。
 func truncate(text string, limit int) string {
 	runes := []rune(text)
 	if len(runes) <= limit {

@@ -45,7 +45,6 @@ type CapabilitySpec struct {
 // InputSignature 计算"输入档位 + 执行者"指纹。
 func InputSignature(tier, executor string) string { return tier + "|" + executor }
 
-// IsValidCapability 报告能力标识是否受支持。
 func IsValidCapability(capability string) bool {
 	for _, c := range AllCapabilities {
 		if c == capability {
@@ -84,13 +83,13 @@ type AiCapabilityStat struct {
 
 // AiPerson 人物分组条目。
 type AiPerson struct {
-	ID          uuid.UUID `json:"id"`
-	Name        *string   `json:"name"`
-	CoverFaceID *string   `json:"cover_face_id"`
-	CoverMedia  *string   `json:"cover_media_id"`
-	FaceCount   int       `json:"face_count"`
-	CreatedAt   FlexTime  `json:"created_at"`
-	UpdatedAt   FlexTime  `json:"updated_at"`
+	ID           uuid.UUID `json:"id"`
+	Name         *string   `json:"name"`
+	CoverFaceID  *string   `json:"cover_face_id"`
+	CoverMediaID *string   `json:"cover_media_id"`
+	FaceCount    int       `json:"face_count"`
+	CreatedAt    FlexTime  `json:"created_at"`
+	UpdatedAt    FlexTime  `json:"updated_at"`
 }
 
 // AiFace 单张人脸。

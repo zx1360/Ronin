@@ -49,6 +49,7 @@ func ApplyImageEdit(srcPath, dstPath, editParamsJSON string) error {
 		var header [21]byte
 		n, _ := file.ReadAt(header[:], 0)
 		file.Close()
+		// RIFF/WebP 的 VP8X 块从偏移 12 开始，偏移 20 的标志字节用 0x02 表示动画。
 		if n == len(header) && string(header[:4]) == "RIFF" && string(header[8:12]) == "WEBP" && string(header[12:16]) == "VP8X" && header[20]&2 != 0 {
 			return fmt.Errorf("暂不支持动态 WebP 编辑，原文件保持不变")
 		}

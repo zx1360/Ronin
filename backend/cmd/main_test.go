@@ -8,18 +8,15 @@ import (
 	"testing"
 
 	"monarch/internal/service/db"
+	"monarch/internal/testdb"
 )
 
 func TestStartupFailureClosesDatabase(t *testing.T) {
-	backend, err := filepath.Abs("..")
-	if err != nil {
-		t.Fatal(err)
-	}
 	root := t.TempDir()
 	t.Chdir(root)
 	for key, value := range map[string]string{
 		"STATIC_DIR": filepath.Join(root, "static"), "DATA_DIR": filepath.Join(root, "data"), "GALLERY_DIR": filepath.Join(root, "gallery"),
-		"DB_FILE": filepath.Join(root, "test.db"), "DB_SCHEMA_FILE": filepath.Join(backend, "references/db/sqlite.sql"),
+		"DB_FILE": filepath.Join(root, "test.db"), "DB_SCHEMA_FILE": testdb.SchemaFile(),
 		"LOCAL_PORT": "0", "LOCAL_HTTP_PORT": "0", "AI_ENABLED": "false",
 	} {
 		t.Setenv(key, value)

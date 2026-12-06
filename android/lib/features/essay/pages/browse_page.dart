@@ -1,4 +1,4 @@
-// 随笔主浏览页：聚合年份分页列表、全文搜索、随机重读、草稿箱、AI 标签建议与筛选设置入口。
+// 随笔浏览入口，共用当前筛选条件更新列表和随机重读范围。
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:torrid/core/modals/snack_bar.dart';
@@ -8,15 +8,15 @@ import 'package:torrid/features/essay/models/essay_reread.dart';
 import 'package:torrid/features/essay/pages/detail_page.dart';
 import 'package:torrid/features/essay/pages/search_page.dart';
 import 'package:torrid/features/essay/providers/essay_data_provider.dart';
-import 'package:torrid/features/essay/providers/status_provider.dart';
+import 'package:torrid/features/essay/providers/essay_derived_providers.dart';
 import 'package:torrid/features/essay/services/essay_draft_store.dart';
 import 'package:torrid/features/essay/pages/browse_body.dart';
 import 'package:torrid/features/essay/pages/write_page.dart';
-import 'package:torrid/features/essay/providers/setting_provider.dart';
+import 'package:torrid/features/essay/providers/essay_browse_settings_provider.dart';
 
-import 'package:torrid/features/essay/widgets/browse/setting_widget.dart';
+import 'package:torrid/features/essay/widgets/browse/essay_filter_sheet.dart';
 
-/// 随笔模块主页面，持有重读抽选器并响应当前筛选条与草稿角标。
+/// 持有页面内的重读抽选器，并显示有效筛选和本机草稿数量。
 class EssayBrowsePage extends ConsumerStatefulWidget {
   const EssayBrowsePage({super.key});
 
@@ -28,19 +28,20 @@ class _EssayBrowsePageState extends ConsumerState<EssayBrowsePage> {
   final _rereadPicker = EssayRereadPicker();
   bool _opening = false;
 
+  // 按当前筛选抽取，再按 ID 重读最新记录，避免打开已删除的条目。
   Future<void> _reread() async {
     if (_opening) return;
     setState(() => _opening = true);
     try {
       final essays = await ref.read(filteredEssaysProvider.future);
       if (!mounted) return;
-      final selected = _rereadPicker.pick(essays, ref.read(labelsProvider));
+      final selected = _rereadPicker.pick(essays, ref.read(essayLabelsProvider));
       final essay = selected == null
           ? null
           : await ref.read(essayStoreProvider).essay(selected.id);
       if (!mounted) return;
       if (essay == null) {
-        displaySnackBar(context, '当前筛选范围内还没有可重读的往日随笔');
+        showSnackBar(context, '当前筛选范围内还没有可重读的往日随笔');
         return;
       }
       await Navigator.push(
@@ -48,7 +49,7 @@ class _EssayBrowsePageState extends ConsumerState<EssayBrowsePage> {
         MaterialPageRoute(builder: (_) => EssayDetailPage(essayId: essay.id)),
       );
     } catch (e) {
-      if (mounted) displaySnackBar(context, '读取失败：$e');
+      if (mounted) showSnackBar(context, '读取失败：$e');
     } finally {
       if (mounted) setState(() => _opening = false);
     }
@@ -65,6 +66,7 @@ class _EssayBrowsePageState extends ConsumerState<EssayBrowsePage> {
             ?.map((label) => label.id)
             .toSet() ??
         {};
+    // 筛选摘要只统计标签目录中仍存在的 ID。
     final included = settings.selectedLabels.keys
         .where(labelIds.contains)
         .length;
@@ -162,6 +164,7 @@ class _EssayBrowsePageState extends ConsumerState<EssayBrowsePage> {
                 ],
               ),
             ),
+          // 分页容器首次打开最新年份，年份列表更新时按年份重新对齐页码。
           const Expanded(child: BrowseBody()),
         ],
       ),
@@ -191,7 +194,7 @@ class _EssayBrowsePageState extends ConsumerState<EssayBrowsePage> {
           bottom: MediaQuery.viewInsetsOf(context).bottom,
         ),
         duration: const Duration(milliseconds: 180),
-        child: const SettingWidget(),
+        child: const EssayFilterSheet(),
       ),
     );
   }

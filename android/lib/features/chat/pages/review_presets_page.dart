@@ -3,7 +3,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:torrid/app/theme/theme_book.dart';
-import 'package:torrid/core/modals/confirm_modal.dart';
+import 'package:torrid/core/modals/confirm_dialog.dart';
 import 'package:torrid/core/modals/snack_bar.dart';
 import 'package:torrid/features/chat/models/review_models.dart';
 import 'package:torrid/features/chat/providers/review_providers.dart';
@@ -59,7 +59,7 @@ class _ReviewPresetsPageState extends ConsumerState<ReviewPresetsPage> {
     for (final preset in presets) {
       final problem = preset.problem;
       if (problem != null) {
-        displaySnackBar(
+        showSnackBar(
           context,
           '「${preset.name.isEmpty ? '未命名' : preset.name}」$problem',
         );
@@ -71,11 +71,11 @@ class _ReviewPresetsPageState extends ConsumerState<ReviewPresetsPage> {
     if (!mounted) return;
     if (!ok) {
       final error = ref.read(reviewPresetsControllerProvider).error;
-      displaySnackBar(context, '保存失败：$error');
+      showSnackBar(context, '保存失败：$error');
       return;
     }
     setState(() => _draft = null);
-    displaySnackBar(context, '已保存到服务端');
+    showSnackBar(context, '已保存到服务端');
   }
 
   Future<void> _edit(int index, List<ReviewPreset> presets) async {
@@ -105,7 +105,7 @@ class _ReviewPresetsPageState extends ConsumerState<ReviewPresetsPage> {
 
   Future<void> _confirmDiscard() async {
     final discard = await showConfirmDialog(
-      context: context,
+      context,
       title: '放弃未保存的修改？',
       confirmText: '放弃',
       cancelText: '继续编辑',
@@ -352,7 +352,7 @@ class _PresetEditorState extends State<_PresetEditor> {
                     );
                     final problem = draft.problem;
                     if (problem != null) {
-                      displaySnackBar(context, problem);
+                      showSnackBar(context, problem);
                       return;
                     }
                     Navigator.of(context).pop(draft);

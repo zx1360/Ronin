@@ -50,7 +50,7 @@ func (e *Engine) CapabilityReady(ctx context.Context, capability string) (bool, 
 		if capability == model.CapCleanup {
 			models, _ := e.ollama.ListModelInfo(ctx)
 			for _, info := range models {
-				if matchModelName(info.Name, e.VLMModel()) && !info.Vision {
+				if matchModelName(info.Name, e.VLMModel(), true) && !info.Vision {
 					return false, "请在 Ops 中为低价值筛选选用支持图片的标注模型"
 				}
 			}
@@ -58,7 +58,7 @@ func (e *Engine) CapabilityReady(ctx context.Context, capability string) (bool, 
 		return true, ""
 	}
 
-	sidecar := e.sidecarFor(capability)
+	sidecar := e.Sidecar(capability)
 	if sidecar == nil {
 		return false, "该能力无对应侧车"
 	}
@@ -88,7 +88,8 @@ func (e *Engine) CapabilityReady(ctx context.Context, capability string) (bool, 
 	return true, ""
 }
 
-func (e *Engine) sidecarFor(capability string) *Sidecar {
+// Sidecar 返回指定能力对应的侧车。
+func (e *Engine) Sidecar(capability string) *Sidecar {
 	switch capability {
 	case model.CapEmbed:
 		return e.embed
@@ -123,7 +124,7 @@ type IndexState struct {
 	MemoryBytes int64  `json:"memory_estimate_bytes"`
 }
 
-// Status AI 处理层整体状态（供 /API/ai/status 与桌面端展示）。
+// Status AI 处理层整体状态（供 /API/ai/status 与运维端（Northstar）展示）。
 type Status struct {
 	Enabled          bool                     `json:"enabled"`
 	SchemaReady      bool                     `json:"schema_ready"`
@@ -222,7 +223,7 @@ func (e *Engine) Status(ctx context.Context) *Status {
 			item.Failed = stat.Failed
 			item.Done = stat.Done
 		}
-		if sidecar := e.sidecarFor(spec.Capability); sidecar != nil {
+		if sidecar := e.Sidecar(spec.Capability); sidecar != nil {
 			state := sidecar.State(ctx)
 			item.Sidecar = &state
 		}
@@ -253,14 +254,10 @@ func (e *Engine) Index() *Index { return e.index }
 // Cluster 暴露聚类器以便 handler 调用。
 func (e *Engine) Cluster() *Clusterer { return e.cluster }
 
-// ClusterLock 串行化人工聚类操作（重新聚类耗时较长，避免并发重复执行）。
+// ClusterLock 串行化后台人脸归并与人工人物编辑。
 func (e *Engine) ClusterLock() { e.clusterRun.Lock() }
 
-// ClusterUnlock 释放聚类串行锁。
 func (e *Engine) ClusterUnlock() { e.clusterRun.Unlock() }
-
-// Sidecar 暴露指定能力的侧车以便"启动/停止模型"。
-func (e *Engine) Sidecar(capability string) *Sidecar { return e.sidecarFor(capability) }
 
 // OllamaProvider 暴露 Ollama 以便状态与启停。
 func (e *Engine) OllamaProvider() *Ollama { return e.ollama }

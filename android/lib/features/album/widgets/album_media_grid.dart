@@ -4,6 +4,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:torrid/app/theme/theme_book.dart';
+import 'package:torrid/core/utils/formatters.dart';
 import 'package:torrid/features/gallery/models/media_asset.dart';
 import 'package:torrid/features/gallery/services/gallery_api_service.dart';
 import 'package:torrid/providers/api_client/api_client_provider.dart';
@@ -136,6 +137,7 @@ class _AlbumMediaGridState extends State<AlbumMediaGrid> {
     while (start < assets.length) {
       var end = assets.length;
       if (widget.timeline) {
+        // 输入已按拍摄时间排序，逐段合并相邻的同一当地日期，日末单独收行。
         final day = DateUtils.dateOnly(assets[start].capturedAt.toLocal());
         _rows.add((day: day, start: start, end: start));
         end = start + 1;
@@ -161,11 +163,13 @@ class _AlbumMediaGridState extends State<AlbumMediaGrid> {
   @override
   Widget build(BuildContext context) {
     final assets = widget.assets;
+    // 角标从 1 开始，沿用调用方提供的选中顺序，跨行和日标题连续编号。
     final order = {
       for (final (index, id) in widget.selectedIds.indexed) id: index + 1,
     };
     return LayoutBuilder(
       builder: (context, constraints) {
+        // 可用宽度每增加一档就铺更多列，窄屏和宽屏分别受 2 列和 6 列限制。
         final columns = (constraints.maxWidth / 120).ceil().clamp(2, 6);
         _layoutRows(columns);
         final rows = _rows;
@@ -202,7 +206,7 @@ class _AlbumMediaGridState extends State<AlbumMediaGrid> {
                     child: Semantics(
                       header: true,
                       child: Text(
-                        '${day.year}年${day.month}月${day.day}日',
+                        formatCnDateShort(day),
                         style: Theme.of(context).textTheme.titleSmall,
                       ),
                     ),

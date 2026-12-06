@@ -22,7 +22,7 @@ func parseFlexDate(raw any) (time.Time, bool) {
 		return time.Time{}, false
 	}
 	if len(text) == 10 {
-		if t, err := time.ParseInLocation("2006-01-02", text, time.UTC); err == nil {
+		if t := dbutil.Date(text); t.Format(time.DateOnly) == text {
 			return t, true
 		}
 	}
@@ -54,7 +54,7 @@ func validateRow(name string, row map[string]any) error {
 		if strings.TrimSpace(label.Name) == "" {
 			return invalidData("标签名称不能为空")
 		}
-		if label.ID.String() == model.HiddenEssayLabelID && (label.Name != "隐藏" || label.ParentID != nil) {
+		if label.ID.String() == model.HiddenEssayLabelID && (label.Name != model.HiddenEssayLabelName || label.ParentID != nil) {
 			return invalidData("隐藏标签必须保留在根级")
 		}
 	}

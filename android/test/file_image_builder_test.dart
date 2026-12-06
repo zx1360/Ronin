@@ -1,4 +1,4 @@
-// FileImageBuilder 组件测试：验证本机附件缺失占位与文件补齐后同路径重建自动显示图片。
+// 本机附件缺失时显示占位，同路径文件补齐后可重新解码。
 
 import 'dart:convert';
 import 'dart:io';
@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:torrid/core/widgets/file_img_builder/file_img_builder.dart';
 
 void main() {
+  // 保持附件路径不变，验证重建可从占位切换为图片。
   testWidgets('补齐同路径的附件后，重建可显示图片', (tester) async {
     final support = Directory.systemTemp.createTempSync('torrid-file-image-');
     const channel = MethodChannel('plugins.flutter.io/path_provider');

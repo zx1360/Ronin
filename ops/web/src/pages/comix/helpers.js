@@ -8,8 +8,6 @@ import {
   taskSummary,
 } from '../../tasks.js';
 
-export { taskSummary };
-
 export const TABS = [
   { value: 'url', label: '网址下载' },
   { value: 'library', label: '漫画库' },
@@ -26,8 +24,8 @@ export const FILTERS = [
   { value: 'legacy', label: 'legacy 资源' },
 ];
 
-export const comixStatusText = taskDisplayStatusText;
-export const comixStatusKind = taskDisplayStatusKind;
+const comixStatusText = taskDisplayStatusText;
+const comixStatusKind = taskDisplayStatusKind;
 
 /** 归一化批量提交返回条目，补齐缺省字段供视图渲染。 */
 export function normalizeSubmit(item) {

@@ -2,9 +2,9 @@
 
 import 'package:flutter/material.dart';
 import 'package:torrid/features/others/widgets/entry_button.dart';
-import 'package:torrid/features/others/widgets/pages_data.dart';
+import 'package:torrid/features/others/widgets/other_entries.dart';
 
-/// 扩展功能集合页面，子页面入口由 [OtherPagesData.pages] 提供。
+/// 扩展功能集合页面，子页面入口由 [otherPageEntries] 提供。
 class OthersPage extends StatelessWidget {
   const OthersPage({super.key});
 
@@ -24,7 +24,7 @@ class OthersPage extends StatelessWidget {
           mainAxisExtent: MediaQuery.textScalerOf(context).scale(14) > 20
               ? 220
               : 160,
-          children: OtherPagesData.pages
+          children: otherPageEntries
               .map((page) => PageEntryButton(pageItem: page))
               .toList(),
         ),

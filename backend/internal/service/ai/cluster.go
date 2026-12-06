@@ -116,6 +116,8 @@ func (c *Clusterer) Recluster(ctx context.Context, reset bool) (*AssignResult, e
 	return c.placeFaces(ctx, nil, &reset)
 }
 
+// 调用方持有 clusterRun。mu 持有到 SQLite 写事务结束，使质心缓存与写入结果一致。
+// 需要失效质心缓存时，先结束写事务，再获取 mu。
 func (c *Clusterer) placeFaces(ctx context.Context, faces []ai_repo.FaceEmbedding, resetGroups *bool) (_ *AssignResult, err error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

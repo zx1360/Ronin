@@ -3,21 +3,17 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:torrid/app/theme/theme_book.dart';
 import 'package:torrid/core/modals/snack_bar.dart';
 import 'package:torrid/core/services/debug/logging_service.dart';
 import 'package:torrid/core/services/io/io_service.dart';
-import 'package:torrid/core/widgets/file_img_builder/file_img_builder.dart';
 import 'package:torrid/features/chat/models/chat_models.dart';
-import 'package:torrid/features/gallery/services/gallery_api_service.dart';
-import 'package:torrid/providers/api_client/api_client_provider.dart';
+import 'package:torrid/features/chat/widgets/chat_attachment_thumb.dart';
 
-/// 输入栏：图片附件预览 + 多行输入 + 发送/停止。
-class ChatComposer extends ConsumerStatefulWidget {
+/// 管理发送前的图片草稿，并按生成状态切换发送与停止按钮。
+class ChatComposer extends StatefulWidget {
   const ChatComposer({
     super.key,
     required this.streaming,
@@ -36,10 +32,10 @@ class ChatComposer extends ConsumerStatefulWidget {
   final bool autoFocus;
 
   @override
-  ConsumerState<ChatComposer> createState() => _ChatComposerState();
+  State<ChatComposer> createState() => _ChatComposerState();
 }
 
-class _ChatComposerState extends ConsumerState<ChatComposer> {
+class _ChatComposerState extends State<ChatComposer> {
   final TextEditingController _controller = TextEditingController();
   final FocusNode _focusNode = FocusNode();
   final List<ChatAttachment> _attachments = [];
@@ -68,13 +64,14 @@ class _ChatComposerState extends ConsumerState<ChatComposer> {
     super.dispose();
   }
 
+  // 每次只选一张并串行导入，可重复添加。服务端限制单张内联图和请求体大小。
   Future<void> _pickImage() async {
     if (_picking) return;
     setState(() => _picking = true);
     try {
       final picked = await ImagePicker().pickImage(
         source: ImageSource.gallery,
-        // 手机原图动辄数 MB：压到长边 1280 再上传，视觉问答足够清晰
+        // 选图时限制宽度并压缩，减小后续内联上传体积。
         maxWidth: 1280,
         imageQuality: 85,
       );
@@ -95,7 +92,7 @@ class _ChatComposerState extends ConsumerState<ChatComposer> {
         );
       });
     } catch (e) {
-      if (mounted) displaySnackBar(context, '选择图片失败: $e');
+      if (mounted) showSnackBar(context, '选择图片失败: $e');
     } finally {
       if (mounted) setState(() => _picking = false);
     }
@@ -106,6 +103,7 @@ class _ChatComposerState extends ConsumerState<ChatComposer> {
     final text = _controller.text;
     if (text.trim().isEmpty && _attachments.isEmpty) return;
     widget.onSend(text, List.of(_attachments));
+    // 提交后由会话管理图片文件，输入栏只清理还未提交的图片。
     _unsentImages.clear();
     _controller.clear();
     setState(() => _attachments.clear());
@@ -175,6 +173,7 @@ class _ChatComposerState extends ConsumerState<ChatComposer> {
     );
   }
 
+  // 生成中按钮用于停止，空闲时有非空正文或附件才可发送。
   Widget _buildActionButton(bool canSend) {
     if (widget.streaming) {
       return IconButton.filled(
@@ -203,14 +202,7 @@ class _ChatComposerState extends ConsumerState<ChatComposer> {
           return Stack(
             clipBehavior: Clip.none,
             children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(8),
-                child: SizedBox(
-                  width: 64,
-                  height: 64,
-                  child: _buildThumb(item),
-                ),
-              ),
+              ChatAttachmentThumb(attachment: item, composerPreview: true),
               Positioned(
                 right: -6,
                 top: -6,
@@ -239,28 +231,6 @@ class _ChatComposerState extends ConsumerState<ChatComposer> {
             ],
           );
         },
-      ),
-    );
-  }
-
-  Widget _buildThumb(ChatAttachment item) {
-    if (item.isLocal) {
-      return FileImageBuilder(
-        relativeImagePath: item.imagePath!,
-        width: 56,
-        height: 56,
-        placeholder: const ColoredBox(color: AppTheme.surfaceContainerHighest),
-        errorWidget: const ColoredBox(color: AppTheme.surfaceContainerHighest),
-      );
-    }
-    final api = ref.read(apiClientManagerProvider);
-    return CachedNetworkImage(
-      imageUrl: galleryMediaUrlById(api.baseUrl, item.mediaId ?? ''),
-      httpHeaders: api.headers,
-      fit: BoxFit.cover,
-      errorWidget: (_, __, ___) => const ColoredBox(
-        color: AppTheme.surfaceContainerHighest,
-        child: Icon(Icons.image, color: AppTheme.onSurfaceVariant),
       ),
     );
   }

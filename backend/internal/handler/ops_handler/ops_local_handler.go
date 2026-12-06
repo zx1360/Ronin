@@ -173,7 +173,6 @@ func absPath(path string) string {
 	return path
 }
 
-// commandAvailable 报告外部命令是否可从 PATH 解析。
 func commandAvailable(name string) bool {
 	_, err := exec.LookPath(name)
 	return err == nil

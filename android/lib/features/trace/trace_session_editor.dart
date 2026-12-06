@@ -1,4 +1,4 @@
-// 时迹会话详情编辑器：统一承载预填开始计时、编辑进行中明细、修改历史起止时间/时长及删除记录。
+// 时迹会话编辑器，根据会话状态提交开始计时、详情修改或历史删除。
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -60,6 +60,7 @@ class _EditorState extends ConsumerState<_Editor> {
     _error = null;
   });
 
+  // 已归档事项仅在当前草稿仍引用时可见，便于保留原选择。
   Future<void> _pickItem(TraceData data, TraceStore store) async {
     final editableCatalog = data.sceneById[widget.sceneId]?.deletion == null;
     final choices = data
@@ -143,6 +144,7 @@ class _EditorState extends ConsumerState<_Editor> {
     });
   }
 
+  // 起点从 Unix 纪元起选，上限取当前时刻和已有结束时刻中较早的一个。
   Future<void> _pickStart() async {
     FocusScope.of(context).unfocus();
     final now = DateTime.now().millisecondsSinceEpoch;
@@ -156,11 +158,11 @@ class _EditorState extends ConsumerState<_Editor> {
     );
     if (!mounted || start == null) return;
     if (end != null && start > end) {
-      displaySnackBar(context, '开始时间不能晚于结束时间');
+      showSnackBar(context, '开始时间不能晚于结束时间');
       return;
     }
     if (start > DateTime.now().millisecondsSinceEpoch) {
-      displaySnackBar(context, '开始时间不能晚于当前时间');
+      showSnackBar(context, '开始时间不能晚于当前时间');
       return;
     }
     _changed(() => _editedStartMs = start);
@@ -192,6 +194,7 @@ class _EditorState extends ConsumerState<_Editor> {
       _error = null;
     });
     try {
+      // 提交草稿时由存储层复核时段和目录引用，失败则留在编辑页。
       final details = (itemId: _item, tagIds: _tags.toSet(), note: _note.text);
       final saved = switch (widget.session) {
         null => await store.start(
@@ -371,6 +374,7 @@ class _EditorState extends ConsumerState<_Editor> {
                           spacing: 6,
                           runSpacing: 2,
                           children: [
+                            // 已归档标签仅在草稿仍选中时保留，可主动移除。
                             for (final tag in data.tags.where(
                               (t) => !t.archived || _tags.contains(t.id),
                             ))

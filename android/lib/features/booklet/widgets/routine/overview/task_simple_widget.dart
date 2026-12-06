@@ -8,14 +8,14 @@ class TaskSimpleWidget extends StatelessWidget {
     super.key,
     required this.title,
     required this.description,
-    required this.imgUrl,
+    required this.imagePath,
     this.completionCount,
     this.isSelected = false,
   });
 
   final String title;
   final String description;
-  final String imgUrl;
+  final String imagePath;
   final int? completionCount;
   final bool isSelected;
 
@@ -47,7 +47,7 @@ class TaskSimpleWidget extends StatelessWidget {
         children: [
           ClipRRect(
             borderRadius: BorderRadius.circular(8),
-            child: FileImageBuilder(relativeImagePath: imgUrl, size: 60),
+            child: FileImageBuilder(relativeImagePath: imagePath, size: 60),
           ),
           const SizedBox(width: 12),
           Expanded(

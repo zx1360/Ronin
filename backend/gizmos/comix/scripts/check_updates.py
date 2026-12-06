@@ -1,13 +1,6 @@
-"""自动全量更新检查脚本：遍历全部已登记漫画，检查连载更新。
+"""供计划任务使用的全量连载更新检查，可选下载新章节。
 
-用法：
-    python scripts/check_updates.py                 # 只检查并报告
-    python scripts/check_updates.py --download      # 检查并自动增量下载新章节
-    python scripts/check_updates.py --latest 3      # 配合 --download 只取最新 3 章
-    python scripts/check_updates.py --json          # JSON 输出（供 Go 服务/计划任务）
-
-可直接加入系统计划任务定时执行，实现无人值守自动追更。
-退出码：0 成功；2 无已登记漫画。
+默认输出文本报告，--json 输出单行 JSON。检查完成返回 0，未登记漫画时返回 2。
 """
 
 from __future__ import annotations
@@ -22,6 +15,7 @@ from comix import cli, scheduler
 
 
 def main() -> int:
+    """检查已登记漫画，并按所选格式输出报告。"""
     cli.configure_utf8_stdio()
 
     parser = argparse.ArgumentParser(description="全量更新检查")

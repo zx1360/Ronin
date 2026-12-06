@@ -1,6 +1,6 @@
 // 随笔领域模型：承载正文、图片、标签、追加消息及正文/标签双版本时间戳。
 import 'package:json_annotation/json_annotation.dart';
-import 'package:torrid/core/models/message.dart';
+import 'package:torrid/features/essay/models/message.dart';
 import 'package:torrid/core/models/mood.dart';
 import 'package:torrid/core/utils/serialization.dart';
 

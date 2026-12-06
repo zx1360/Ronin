@@ -1,7 +1,7 @@
 // Booklet 历史留言回看列表派生 Provider。
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:torrid/features/booklet/models/history_entry.dart';
-import 'package:torrid/features/booklet/providers/data_source_provider.dart';
+import 'package:torrid/features/booklet/providers/booklet_stream_providers.dart';
 
 part 'history_provider.g.dart';
 

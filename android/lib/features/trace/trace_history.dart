@@ -1,10 +1,11 @@
-// 时迹「回顾」分析页：提供日期范围与多维筛选、聚合报表缓存、趋势柱图、分类下钻与按日历史列表。
+// 时迹回顾页，按日期范围和目录筛选聚合趋势，并按日浏览会话。
 
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:torrid/core/services/storage/app_database.dart';
+import 'package:torrid/core/utils/formatters.dart';
 import 'package:torrid/features/trace/trace_data.dart';
 import 'package:torrid/features/trace/trace_report.dart';
 import 'package:torrid/features/trace/trace_scene.dart';
@@ -16,9 +17,7 @@ enum _Period { today, week, month, all, custom }
 
 const _emptyFilters = (scene: null, item: null, tag: null);
 
-final _fmtDotDate = DateFormat('yyyy.MM.dd');
 final _fmtMonthDay = DateFormat('M月d日');
-final _fmtFullCnDate = DateFormat('yyyy年M月d日');
 final _fmtMonthDayTime = DateFormat('M.d HH:mm');
 
 /// 「回顾」标签页视图，配合 [AutomaticKeepAliveClientMixin] 跨 Tab 保持筛选条件与滚动位置。
@@ -150,6 +149,7 @@ class _TraceHistoryState extends State<TraceHistory>
     final today = traceDay(DateTime.now());
     final data = widget.data;
     final theme = Theme.of(context);
+    // 7 天和 30 天均从今天往回数。趋势按范围分桶，全天用 4 小时档，全量用自然月。
     final range = switch (_period) {
       _Period.today => DateTimeRange(start: today, end: today),
       _Period.week => DateTimeRange(start: traceDay(today, -6), end: today),
@@ -209,7 +209,7 @@ class _TraceHistoryState extends State<TraceHistory>
                 Padding(
                   padding: const EdgeInsets.only(bottom: 8),
                   child: Text(
-                    '${_fmtDotDate.format(range.start)} – ${_fmtDotDate.format(range.end)}',
+                    '${formatDotDate(range.start)} – ${formatDotDate(range.end)}',
                   ),
                 ),
               Row(
@@ -360,6 +360,7 @@ class _TraceHistoryState extends State<TraceHistory>
           sliver: SliverList.builder(
             itemCount: report.rows.length,
             itemBuilder: (context, index) {
+              // 跨午夜会话按与各趋势分桶的交集计时，列表仍按裁剪后的起始日展示一行。
               final row = report.rows[index];
               final firstOfDay =
                   index == 0 || row.day != report.rows[index - 1].day;
@@ -373,9 +374,8 @@ class _TraceHistoryState extends State<TraceHistory>
                         row.day == today
                             ? '今天'
                             : (row.day.year == today.year
-                                      ? _fmtMonthDay
-                                      : _fmtFullCnDate)
-                                  .format(row.day),
+                                  ? _fmtMonthDay.format(row.day)
+                                  : formatCnDateShort(row.day)),
                         style: theme.textTheme.bodySmall,
                       ),
                     ),
@@ -640,6 +640,7 @@ class _HistoryEntry extends StatelessWidget {
         ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
+          // 编辑器接收完整会话，保存或确认删除后由数据订阅刷新报表。
           onTap: () =>
               openTraceEditor(context, session.sceneId, session: session),
           child: Padding(

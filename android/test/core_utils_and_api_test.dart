@@ -1,4 +1,4 @@
-// 核心工具函数（文件大小、路径、分块、时长格式化）与 ApiClient 错误映射、重试上限单元测试。
+// 共享工具保持格式与边界行为，网络错误在映射前后保留取消和重试语义。
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -6,6 +6,7 @@ import 'package:torrid/core/services/network/api_client.dart';
 import 'package:torrid/core/utils/util.dart';
 
 void main() {
+  // 覆盖单位边界、跨平台路径、分块余项和时长格式。
   group('core/utils', () {
     test('formatFileSize covers B/KB/MB/GB', () {
       expect(formatFileSize(0), '0 B');
@@ -48,6 +49,7 @@ void main() {
     );
   });
 
+  // 取消与 4xx 立即结束业务重试，瞬态故障只在预算内重试。
   group('ApiClient error mapping', () {
     final req = RequestOptions(path: '/API/test');
 

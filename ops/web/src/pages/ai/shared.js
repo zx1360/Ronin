@@ -2,12 +2,9 @@
 
 import { computed, ref } from 'vue';
 import { api, assetUrl } from '../../api.js';
-import { useLatest } from '../../composables.js';
-import { useSelection } from '../../selection.js';
+import { useLatest, useSelection } from '../../composables.js';
 import { state, toast } from '../../store.js';
-import { progressPercent } from '../../utils.js';
-
-export { progressPercent };
+import { baseName } from '../../utils.js';
 
 export function capabilityLabel(capabilities, name) {
   const found = (capabilities || []).find((item) => item?.capability === name);
@@ -19,36 +16,9 @@ export function num(value) {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
-export function doneCount(done, total) {
-  const all = num(total);
-  const value = num(done);
-  return all > 0 ? Math.min(value, all) : value;
-}
-
-export function baseName(filePath) {
-  const parts = String(filePath || '').split(/[/\\]/).filter(Boolean);
-  return parts.length ? parts[parts.length - 1] : '';
-}
-
 /** 取媒体展示名：优先文件名，缺路径时退回媒体 ID 前 8 位。 */
 export function mediaDisplayName(item) {
   return baseName(item?.file_path) || String(item?.media_id || item?.id || '').slice(0, 8);
-}
-
-export const JOB_STATUS_TEXT = {
-  pending: '待处理',
-  running: '执行中',
-  done: '已完成',
-  failed: '失败',
-};
-
-export const jobStatusText = (status) => JOB_STATUS_TEXT[status] || status || '未知';
-
-export function jobStatusKind(status) {
-  if (status === 'running') return 'info';
-  if (status === 'done') return 'success';
-  if (status === 'failed') return 'error';
-  return '';
 }
 
 /** 请求本机打开媒体所在目录；页面组件应传入 useApi() 客户端，以便卸载时中止请求。 */

@@ -7,10 +7,11 @@
 from __future__ import annotations
 
 import shutil
-import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import asdict
 from pathlib import Path
+
+from util.common import log_stderr
 
 from . import config, db
 from .adapters import all_adapters, get_adapter
@@ -94,7 +95,6 @@ def search_all(name: str, per_site: int = 10) -> dict:
 def _resolve_candidate(
     candidates: list[dict], site_code: str | None, pick: int | None
 ) -> dict:
-    """从候选列表解析用户选择。"""
     if not candidates:
         raise NotFound("未找到匹配的漫画")
     pool = [c for c in candidates if c["site"] == site_code] if site_code else candidates
@@ -295,11 +295,7 @@ def download_comic(
     recovered_tasks = db.recover_running_tasks(comic_id)
     removed_dirs = _cleanup_downloading_dirs(comic["rel_dir"])
     if recovered_tasks or removed_dirs:
-        # 进度日志走 stderr（避免污染 stdout 的 JSON）
-        print(
-            f"已回收中断残留: 任务{recovered_tasks}个, 临时目录{removed_dirs}个",
-            file=sys.stderr, flush=True,
-        )
+        log_stderr(f"已回收中断残留: 任务{recovered_tasks}个, 临时目录{removed_dirs}个")
 
     # 先向站点核对一次章节列表：把站点已上线但本地未登记的章节补登记，
     # 避免"本地没有该章节 → download 什么都不做"却报告成功的假象。
@@ -456,17 +452,6 @@ def _repair_covers(
         "items": fixed + cleared,
     }
     return report, final_covers
-
-
-def repair_covers(comic_id: int | None = None) -> dict:
-    """保留有效封面，否则改用已下载章节的首图。"""
-    if comic_id is None:
-        comics = db.list_comics()
-    else:
-        comic = db.get_comic(comic_id)
-        comics = [comic] if comic else []
-    report, _ = _repair_covers(comics, comic_id)
-    return report
 
 
 def _cover_file_exists(rel_path: str) -> bool:

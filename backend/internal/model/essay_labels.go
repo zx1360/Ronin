@@ -44,7 +44,7 @@ func ValidateEssayLabels(labels []EssayLabel) error {
 		if _, exists := byID[label.ID]; exists || label.ID == uuid.Nil || strings.TrimSpace(label.Name) == "" {
 			return fmt.Errorf("标签 ID 重复或缺少 ID/名称")
 		}
-		if label.ID.String() == HiddenEssayLabelID && (label.Name != "隐藏" || label.ParentID != nil) {
+		if label.ID.String() == HiddenEssayLabelID && (label.Name != HiddenEssayLabelName || label.ParentID != nil) {
 			return fmt.Errorf("隐藏标签必须保留在根级")
 		}
 		byID[label.ID] = label

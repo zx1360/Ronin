@@ -108,7 +108,7 @@ extension GalleryOperationStore on GalleryDatabaseService {
     final expanded = {...ids};
     final leadId = body['group_id'] as String?;
     if (body.containsKey('is_deleted') || leadId != null) {
-      for (final chunk in _chunks(ids)) {
+      for (final chunk in chunks(ids.toList(), 400)) {
         final marks = List.filled(chunk.length, '?').join(',');
         final rows = await db.customSelect("""
           WITH RECURSIVE members(id) AS (
@@ -159,7 +159,7 @@ extension GalleryOperationStore on GalleryDatabaseService {
         (ids, annotations),
       ]) {
         if (change.toColumns(true).isEmpty) continue;
-        for (final chunk in _chunks(affected)) {
+        for (final chunk in chunks(affected.toList(), 400)) {
           batch.update(
             db.galleryAssets,
             change,
@@ -294,37 +294,8 @@ extension GalleryOperationStore on GalleryDatabaseService {
       throw StateError('尚未收到完整的处理确认，本机修改已保留');
     }
     await db.batch((batch) {
-      for (final op in completed) {
-        final touched = {
-          ...(op.body['media_ids'] as List? ?? []).cast<String>(),
-          if (op.kind == 'patch')
-            ...(op.body['affected_ids'] as List).cast<String>(),
-          if (op.kind == 'tags') op.body['media_id'] as String,
-        };
-        final remaining = touched.difference(ids);
-        if (op.kind == 'processed' || (op.synced && remaining.isEmpty)) {
-          batch.deleteWhere(
-            db.galleryOperations,
-            (row) => row.seq.equals(op.seq),
-          );
-        } else if (op.synced &&
-            remaining.length < touched.length &&
-            op.kind == 'patch') {
-          final body = {
-            ...op.body,
-            'media_ids': (op.body['media_ids'] as List)
-                .where((id) => !ids.contains(id))
-                .toList(),
-            'affected_ids': remaining.toList(),
-          };
-          batch.update(
-            db.galleryOperations,
-            GalleryOperationsCompanion(body: Value(jsonEncode(body))),
-            where: (row) => row.seq.equals(op.seq),
-          );
-        }
-      }
-      for (final chunk in _chunks(ids)) {
+      _pruneOperations(db, batch, completed, ids, processingConfirmed: true);
+      for (final chunk in chunks(ids.toList(), 400)) {
         batch.deleteWhere(db.galleryAssets, (row) => row.id.isIn(chunk));
       }
       batch.update(
@@ -333,4 +304,46 @@ extension GalleryOperationStore on GalleryDatabaseService {
       );
     });
   });
+}
+
+void _pruneOperations(
+  AppDatabase db,
+  Batch batch,
+  Iterable<GalleryOperation> operations,
+  Set<String> ids, {
+  bool processingConfirmed = false,
+}) {
+  for (final op in operations) {
+    if (!op.synced && !(processingConfirmed && op.kind == 'processed')) {
+      continue;
+    }
+    if (!processingConfirmed && op.kind == 'processed') continue;
+    final touched = {
+      ...(op.body['media_ids'] as List? ?? []).cast<String>(),
+      if (op.kind == 'patch')
+        ...(processingConfirmed
+                ? op.body['affected_ids'] as List
+                : op.body['affected_ids'] as List? ?? [])
+            .cast<String>(),
+      if (op.kind == 'tags') op.body['media_id'] as String,
+    };
+    if (!processingConfirmed && touched.isEmpty) continue;
+    final remaining = touched.difference(ids);
+    if (op.kind == 'processed' || remaining.isEmpty) {
+      batch.deleteWhere(db.galleryOperations, (row) => row.seq.equals(op.seq));
+    } else if (remaining.length < touched.length && op.kind == 'patch') {
+      final body = {
+        ...op.body,
+        'media_ids': (op.body['media_ids'] as List)
+            .where((id) => !ids.contains(id))
+            .toList(),
+        'affected_ids': remaining.toList(),
+      };
+      batch.update(
+        db.galleryOperations,
+        GalleryOperationsCompanion(body: Value(jsonEncode(body))),
+        where: (row) => row.seq.equals(op.seq),
+      );
+    }
+  }
 }

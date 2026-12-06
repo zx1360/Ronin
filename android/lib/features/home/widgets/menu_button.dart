@@ -4,29 +4,29 @@ import 'package:flutter/material.dart';
 import 'package:torrid/app/theme/theme_book.dart';
 
 /// 侧边菜单单项元信息，[route] 对应 GoRouter 命名路由名。
-class ButtonInfo {
+class HomeMenuItem {
   final String name;
   final IconData icon;
   final String route;
 
-  const ButtonInfo({
+  const HomeMenuItem({
     required this.name,
     required this.icon,
     required this.route,
   });
 }
 
-/// 侧边菜单中的单个导航按钮，点击后以 [ButtonInfo.route] 回调上层跳转。
+/// 侧边菜单中的单个导航按钮，点击后以 [HomeMenuItem.route] 回调上层跳转。
 class MenuButton extends StatelessWidget {
-  final ButtonInfo info;
-  final Function(String route) func;
+  final HomeMenuItem info;
+  final ValueChanged<String> onSelect;
   final Color? textColor;
   final Color? highlightColor;
 
   const MenuButton({
     super.key,
     required this.info,
-    required this.func,
+    required this.onSelect,
     this.textColor,
     this.highlightColor,
   });
@@ -41,7 +41,7 @@ class MenuButton extends StatelessWidget {
     return Material(
       color: Colors.transparent,
       child: InkWell(
-        onTap: () => func(info.route),
+        onTap: () => onSelect(info.route),
         splashColor: AppTheme.primary.withAlpha(51),
         highlightColor: defaultHighlightColor,
         borderRadius: BorderRadius.circular(10),

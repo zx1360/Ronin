@@ -24,9 +24,9 @@ func FetchAllComicInfos(c *gin.Context) {
 	c.JSON(http.StatusOK, comicInfos)
 }
 
-// FetchChaptersWithComicId 获取指定漫画的章节列表。
-func FetchChaptersWithComicId(c *gin.Context) {
-	chapters, err := comic_repo.GetChaptersWithComicId(c.Param("comic-id"))
+// FetchChaptersWithComicID 获取指定漫画的章节列表。
+func FetchChaptersWithComicID(c *gin.Context) {
+	chapters, err := comic_repo.GetChaptersWithComicID(c.Param("comic-id"))
 	if err != nil {
 		respondError(c, err)
 		return
@@ -34,9 +34,9 @@ func FetchChaptersWithComicId(c *gin.Context) {
 	c.JSON(http.StatusOK, chapters)
 }
 
-// FetchImagesWithChapterId 获取指定章节的图片清单（在线阅读用）。
-func FetchImagesWithChapterId(c *gin.Context) {
-	chapterInfo, err := comic_repo.GetImagesWithChapterId(c.Param("chapter-id"))
+// FetchImagesWithChapterID 获取指定章节的图片清单（在线阅读用）。
+func FetchImagesWithChapterID(c *gin.Context) {
+	chapterInfo, err := comic_repo.GetImagesWithComicID(c.Param("chapter-id"))
 	if err != nil {
 		respondError(c, err)
 		return

@@ -1,4 +1,4 @@
-"""侧车入口：`python -m ronin_ai`（常驻协议模式）或 `--probe`（依赖探测）。"""
+"""启动侧车协议循环，或通过 `--probe` 探测依赖。"""
 
 from __future__ import annotations
 

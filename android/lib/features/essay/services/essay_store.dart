@@ -3,13 +3,13 @@ import 'dart:convert';
 
 import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart';
-import 'package:torrid/core/models/message.dart';
 import 'package:torrid/core/models/mood.dart';
 import 'package:torrid/core/services/storage/app_database.dart';
 import 'package:torrid/core/services/storage/user_data_sync.dart';
 import 'package:torrid/features/essay/models/essay.dart';
 import 'package:torrid/features/essay/models/label.dart';
 import 'package:torrid/features/essay/models/label_tree.dart';
+import 'package:torrid/features/essay/models/message.dart';
 import 'package:torrid/features/essay/services/essay_contract.dart';
 
 /// 随笔业务数据库访问层；正文（[Essay.updatedAt]）与标签（[Essay.labelsUpdatedAt]）分持独立版本戳，

@@ -10,7 +10,7 @@ import 'package:torrid/core/services/io/io_service.dart';
 import 'package:torrid/core/services/personalization/personalization_service.dart';
 import 'package:torrid/core/services/storage/prefs_service.dart';
 import 'package:torrid/features/home/back_handler.dart';
-import 'package:torrid/features/home/widgets/default_background.dart';
+import 'package:torrid/features/home/widgets/home_background.dart';
 import 'package:torrid/features/home/widgets/menu_button.dart';
 import 'package:torrid/providers/personalization/personalization_providers.dart';
 
@@ -54,21 +54,25 @@ class _HomePageState extends ConsumerState<HomePage>
   int _personalizationLoad = 0;
 
   // 末项固定作为底部独立展示的「个人」入口，前面项渲染在可滚动列表中。
-  final List<ButtonInfo> _buttonInfos = [
-    const ButtonInfo(name: "积微", icon: Icons.book, route: "booklet"),
-    const ButtonInfo(name: "随笔", icon: Icons.description, route: "essay"),
-    const ButtonInfo(
+  final List<HomeMenuItem> _menuItems = [
+    const HomeMenuItem(name: "积微", icon: Icons.book, route: "booklet"),
+    const HomeMenuItem(name: "随笔", icon: Icons.description, route: "essay"),
+    const HomeMenuItem(
       name: "对话",
       icon: Icons.chat_bubble_outline,
       route: "chat",
     ),
-    const ButtonInfo(name: '时迹', icon: Icons.timelapse_rounded, route: 'trace'),
-    const ButtonInfo(
+    const HomeMenuItem(
+      name: '时迹',
+      icon: Icons.timelapse_rounded,
+      route: 'trace',
+    ),
+    const HomeMenuItem(
       name: "其他",
       icon: Icons.account_tree_rounded,
       route: "others",
     ),
-    const ButtonInfo(name: "个人", icon: Icons.person, route: "profile"),
+    const HomeMenuItem(name: "个人", icon: Icons.person, route: "profile"),
   ];
 
   @override
@@ -236,16 +240,16 @@ class _HomePageState extends ConsumerState<HomePage>
           Expanded(
             child: ListView.builder(
               padding: const EdgeInsets.symmetric(horizontal: 8),
-              itemCount: _buttonInfos.length - 1,
+              itemCount: _menuItems.length - 1,
               itemBuilder: (context, index) {
-                final button = _buttonInfos[index];
+                final button = _menuItems[index];
                 return Padding(
                   padding: const EdgeInsets.symmetric(
                     vertical: _buttonVerticalPadding,
                   ),
                   child: MenuButton(
                     info: button,
-                    func: _navigateTo,
+                    onSelect: _navigateTo,
                     textColor: AppTheme.onSurface,
                     highlightColor: AppTheme.primaryContainer.withAlpha(77),
                   ),
@@ -264,8 +268,8 @@ class _HomePageState extends ConsumerState<HomePage>
                 color: AppTheme.surfaceContainerHighest.withAlpha(77),
               ),
               child: MenuButton(
-                info: _buttonInfos.last,
-                func: _navigateTo,
+                info: _menuItems.last,
+                onSelect: _navigateTo,
                 textColor: AppTheme.primary,
                 highlightColor: AppTheme.primaryContainer.withAlpha(64),
               ),

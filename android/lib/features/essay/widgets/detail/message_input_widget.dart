@@ -37,7 +37,7 @@ class _MessageInputWidgetState extends ConsumerState<MessageInputWidget> {
       _messageController.clear();
       _focusNode.unfocus();
     } catch (e) {
-      if (mounted) displaySnackBar(context, '保存留言失败：$e');
+      if (mounted) showSnackBar(context, '保存留言失败：$e');
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -70,7 +70,6 @@ class _MessageInputWidgetState extends ConsumerState<MessageInputWidget> {
           ),
           onTapOutside: (event) => _focusNode.unfocus(),
         ),
-        const SizedBox(width: 8.0),
         Align(
           alignment: Alignment.centerRight,
           child: IconButton(

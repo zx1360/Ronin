@@ -9,16 +9,16 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
 	"github.com/google/uuid"
 
+	"monarch/internal/dbutil"
 	"monarch/internal/model"
 	"monarch/internal/service/db"
 )
-
-const linkInsertChunk = 200
 
 type setBuilder struct {
 	sets []string
@@ -36,10 +36,6 @@ func (b *setBuilder) isEmpty() bool   { return len(b.sets) == 0 }
 func (b *setBuilder) build(table, where string, whereArgs ...any) (string, []any) {
 	query := fmt.Sprintf("UPDATE %s SET %s WHERE %s", table, strings.Join(b.sets, ", "), where)
 	return query, append(b.args, whereArgs...)
-}
-
-type rowQuerier interface {
-	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }
 
 // ReplaceMediaTags 在单事务内校验存在性并全量替换指定媒体的标签关联，返回去重后的标签 ID 列表。
@@ -91,9 +87,9 @@ func AddRemoveMediaTags(mediaIDs, addTagIDs, removeTagIDs []uuid.UUID) (int64, e
 		if err := ensureTagsExist(ctx, tx, addTagIDs); err != nil {
 			return err
 		}
-		if len(removeTagIDs) > 0 {
+		for tags := range slices.Chunk(removeTagIDs, dbutil.QueryChunk) {
 			mediaClause, mediaArgs := inClause(mediaIDs)
-			tagClause, tagArgs := inClause(removeTagIDs)
+			tagClause, tagArgs := inClause(tags)
 			res, err := tx.ExecContext(ctx,
 				`DELETE FROM media_tag_links WHERE media_id `+mediaClause+` AND tag_id `+tagClause,
 				append(mediaArgs, tagArgs...)...)
@@ -126,8 +122,7 @@ func insertLinks(ctx context.Context, tx *sql.Tx, mediaIDs, tagIDs []uuid.UUID) 
 		}
 	}
 	var total int64
-	for start := 0; start < len(all); start += linkInsertChunk {
-		chunk := all[start:min(start+linkInsertChunk, len(all))]
+	for chunk := range slices.Chunk(all, dbutil.QueryChunk) {
 		pairs := make([]string, len(chunk))
 		args := make([]any, 0, len(chunk)*2)
 		for i, pair := range chunk {
@@ -146,26 +141,25 @@ func insertLinks(ctx context.Context, tx *sql.Tx, mediaIDs, tagIDs []uuid.UUID) 
 	return total, nil
 }
 
-func ensureMediaExist(ctx context.Context, q rowQuerier, ids []uuid.UUID) error {
+func ensureMediaExist(ctx context.Context, q querier, ids []uuid.UUID) error {
 	return ensureAllExist(ctx, q, "media_assets", ids, ErrMediaNotFound, "校验媒体失败")
 }
 
-func ensureTagsExist(ctx context.Context, q rowQuerier, ids []uuid.UUID) error {
+func ensureTagsExist(ctx context.Context, q querier, ids []uuid.UUID) error {
 	return ensureAllExist(ctx, q, "tags", ids, ErrTagNotFound, "校验标签失败")
 }
 
-func ensureAllExist(ctx context.Context, q rowQuerier, table string, ids []uuid.UUID, notFound error, errPrefix string) error {
-	if len(ids) == 0 {
-		return nil
-	}
-	clause, args := inClause(ids)
-	var count int
-	if err := q.QueryRowContext(ctx,
-		"SELECT COUNT(*) FROM "+table+" WHERE id "+clause, args...).Scan(&count); err != nil {
-		return fmt.Errorf("%s: %w", errPrefix, err)
-	}
-	if count != len(ids) {
-		return notFound
+func ensureAllExist(ctx context.Context, q querier, table string, ids []uuid.UUID, notFound error, errPrefix string) error {
+	for chunk := range slices.Chunk(ids, dbutil.QueryChunk) {
+		clause, args := inClause(chunk)
+		var count int
+		if err := q.QueryRowContext(ctx,
+			"SELECT COUNT(*) FROM "+table+" WHERE id "+clause, args...).Scan(&count); err != nil {
+			return fmt.Errorf("%s: %w", errPrefix, err)
+		}
+		if count != len(chunk) {
+			return notFound
+		}
 	}
 	return nil
 }
@@ -323,6 +317,7 @@ func PatchMediaAssets(patch MediaPatch) ([]model.MediaAsset, error) {
 				return err
 			}
 			if fresh {
+				// gallery_processed_requests 按批次去重。只读检查已有媒体行的 last_processed_request，避免同一请求重复计数。
 				clause, args := inClause(ids)
 				args = append(args, *patch.RequestID)
 				if _, err := tx.ExecContext(ctx, `UPDATE media_assets
@@ -346,9 +341,6 @@ func PatchMediaAssets(patch MediaPatch) ([]model.MediaAsset, error) {
 	})
 	return assets, err
 }
-
-// ErrProcessedRequestMismatch 同一 request_id 被复用到不同的媒体批次时返回。
-var ErrProcessedRequestMismatch = errors.New("标记已处理的请求编号已用于另一批媒体")
 
 // registerProcessed 按 (request_id, 排序后媒体 ID 哈希) 做幂等登记；首次登记返回 true，同批次重放返回 false。
 func registerProcessed(ctx context.Context, tx *sql.Tx, requestID uuid.UUID, ids []uuid.UUID) (bool, error) {

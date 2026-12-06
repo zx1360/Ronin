@@ -1,13 +1,13 @@
-// Booklet 日常打卡主页：展示最新样式下的任务勾选、心情记录与当日/补签留言编辑。
+// 积微按最新样式展示今日打卡，也可切换日期补签。
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:torrid/features/booklet/pages/booklet_overview.dart';
-import 'package:torrid/features/booklet/pages/history_page.dart';
+import 'package:torrid/features/booklet/pages/booklet_overview_page.dart';
+import 'package:torrid/features/booklet/pages/booklet_history_page.dart';
 
 import 'package:torrid/features/booklet/providers/providers.dart';
 import 'package:torrid/features/booklet/widgets/routine/topbar/topbar.dart';
-import 'package:torrid/features/booklet/widgets/routine/widget/task_detail_sheet.dart';
-import 'package:torrid/features/booklet/widgets/routine/widget/task_widget.dart';
+import 'package:torrid/features/booklet/widgets/routine/task_detail_sheet.dart';
+import 'package:torrid/features/booklet/widgets/routine/task_widget.dart';
 
 import 'package:torrid/features/booklet/models/style.dart';
 import 'package:torrid/features/booklet/models/record.dart';
@@ -16,7 +16,7 @@ import 'package:torrid/core/modals/snack_bar.dart';
 import 'package:torrid/core/widgets/mood_selector/mood_selector.dart';
 import 'package:torrid/core/utils/util.dart';
 
-/// 积微日常打卡主页面；点击顶部统计栏可进入 [BookletOverviewPage]，右上角支持历史回看与日期切换。
+/// 按记录保存任务、心情和留言，切换日期时同步留言编辑范围。
 class BookletPage extends ConsumerStatefulWidget {
   const BookletPage({super.key});
 
@@ -54,6 +54,7 @@ class _BookletPageState extends ConsumerState<BookletPage> {
     _savedMessage = message;
   }
 
+  // 任务、心情和留言共用整条记录的写入入口，上一笔完成前忽略重复提交。
   Future<void> _persist(Record record) async {
     if (_saving) return;
     setState(() => _saving = true);
@@ -62,7 +63,7 @@ class _BookletPageState extends ConsumerState<BookletPage> {
           .read(bookletStoreProvider)
           .putRecord(styleId: record.styleId, record: record);
     } catch (error) {
-      if (mounted) displaySnackBar(context, '保存失败：$error');
+      if (mounted) showSnackBar(context, '保存失败：$error');
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -97,6 +98,7 @@ class _BookletPageState extends ConsumerState<BookletPage> {
     final dateRange = ref.watch(styleDateRangeProvider(style: style));
     final today = getTodayDate();
     final selected = _selectedDay;
+    // 选中日期绑定样式，最新样式切换后回到今天。
     final targetDate =
         selected != null &&
             selected.$1 == style?.id &&
@@ -171,9 +173,9 @@ class _BookletPageState extends ConsumerState<BookletPage> {
                     child: TaskWidget(
                       title: taskData.title,
                       description: taskData.description,
-                      imgUrl: taskData.image,
+                      imagePath: taskData.image,
                       completed: record?.taskCompletion[taskData.id] ?? false,
-                      switchCB: (value) {
+                      onToggle: (value) {
                         if (record == null) return;
                         _persist(
                           record.copyWith(
@@ -234,7 +236,7 @@ class _BookletPageState extends ConsumerState<BookletPage> {
                     const SizedBox(height: 6),
                     Row(
                       children: [
-                        // 今日：可选择心情；往期：只读显示（如有）
+                        // 心情仅在今天可编辑。
                         Expanded(
                           child: isSameDay(targetDate, DateTime.now())
                               ? MoodSelector(

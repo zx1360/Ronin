@@ -13,16 +13,15 @@ import (
 
 	"github.com/google/uuid"
 
-	"monarch/internal/config"
 	"monarch/internal/dbutil"
 	"monarch/internal/service/db"
+	"monarch/internal/testdb"
 )
 
 // 统计口径必须落到真实 SQLite 上验证：essay.date 与 booklet.date 的存储形态不同，
 // 只在内存里造 time.Time 是测不出归日错误的。
-const testSchema = "../../../references/db/sqlite.sql"
-
 func TestMain(m *testing.M) {
+	testSchema := testdb.SchemaFile()
 	if _, err := os.Stat(testSchema); err != nil {
 		fmt.Fprintf(os.Stderr, "跳过回顾统计验收：未找到建表脚本 %s\n", testSchema)
 		os.Exit(0)
@@ -32,7 +31,7 @@ func TestMain(m *testing.M) {
 		fmt.Fprintf(os.Stderr, "创建临时目录失败: %v\n", err)
 		os.Exit(1)
 	}
-	if err := db.Init(config.DbConfig{File: filepath.Join(dir, "review_test.db"), SchemaFile: testSchema}); err != nil {
+	if err := db.Init(testdb.Config(filepath.Join(dir, "review_test.db"))); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.RemoveAll(dir)
 		os.Exit(1)

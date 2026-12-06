@@ -3,87 +3,9 @@ package model
 
 import (
 	"encoding/json"
-	"strings"
-	"time"
 
 	"github.com/google/uuid"
-
-	"monarch/internal/dbutil"
 )
-
-// FlexTime 包装 time.Time，JSON 侧兼容多种时间格式（客户端序列化格式不统一）。
-type FlexTime time.Time
-
-// UnmarshalJSON 解析多种客户端时间格式；空串与 null 保持零值。
-func (ft *FlexTime) UnmarshalJSON(data []byte) error {
-	s := strings.Trim(string(data), "\"")
-	if s == "null" || s == "" {
-		return nil
-	}
-
-	formats := []string{
-		time.RFC3339Nano,
-		time.RFC3339,
-		"2006-01-02T15:04:05.999999999",
-		"2006-01-02T15:04:05.999999",
-		"2006-01-02T15:04:05",
-		"2006-01-02 15:04:05",
-		"2006-01-02",
-	}
-
-	var err error
-	var t time.Time
-	for _, format := range formats {
-		t, err = time.Parse(format, s)
-		if err == nil {
-			*ft = FlexTime(t)
-			return nil
-		}
-	}
-	return err
-}
-
-func (ft FlexTime) MarshalJSON() ([]byte, error) {
-	t := time.Time(ft)
-	if t.IsZero() {
-		return []byte("null"), nil
-	}
-	return []byte("\"" + t.Format(time.RFC3339Nano) + "\""), nil
-}
-
-// Scan 从 SQLite 本地时间文本或 time.Time 读取时间。
-func (ft *FlexTime) Scan(value interface{}) error {
-	switch v := value.(type) {
-	case nil:
-		*ft = FlexTime(time.Time{})
-	case time.Time:
-		*ft = FlexTime(v)
-	case string:
-		t, err := dbutil.ParseTS(v)
-		if err != nil {
-			return err
-		}
-		*ft = FlexTime(t)
-	case []byte:
-		t, err := dbutil.ParseTS(string(v))
-		if err != nil {
-			return err
-		}
-		*ft = FlexTime(t)
-	}
-	return nil
-}
-
-func (ft FlexTime) Time() time.Time { return time.Time(ft) }
-
-// Value 将时间序列化为 SQLite 本地时间文本；零值写 NULL。
-func (ft FlexTime) Value() (interface{}, error) {
-	t := time.Time(ft)
-	if t.IsZero() {
-		return nil, nil
-	}
-	return dbutil.TS(t), nil
-}
 
 // MediaAsset 对应数据库的 media_assets 表
 type MediaAsset struct {
@@ -200,7 +122,7 @@ type MediaTagsBatchRequest struct {
 //   - GroupID 传 null 表示解绑，传 UUID 表示捆绑到该主文件
 //   - EditParams 传 null 表示清除，传 JSON 字符串/对象表示设置
 //   - MarkProcessed 为 true 时 sync_count + 1（批次处理游标）
-//   - RequestID 用于批次标记重试，同一媒体的最近请求不重复计数
+//   - RequestID 标识一次批次处理。同一请求与同一批媒体重放时不重复计数
 type MediaPatchRequest struct {
 	RequestID     *uuid.UUID      `json:"request_id"`
 	MediaIDs      []uuid.UUID     `json:"media_ids"`

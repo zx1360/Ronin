@@ -1,5 +1,5 @@
 <script setup>
-// AI 媒体检索页：支持多模式文本检索、本地传图以图搜图、相似查找与右侧 AI 元数据详情。
+// AI 媒体检索页：支持多模式文本检索、本地传图以图搜图、相似查找与下方 AI 元数据详情。
 // 筛选契约：tag_ids 为人工标签，vlm_tags 为只读 AI 标签，两者独立隔离。
 
 import { ref, computed } from 'vue';
@@ -66,6 +66,7 @@ const filterError = ref('');
 const filterLoading = ref(false);
 let filtersLoaded = false;
 
+// 展开筛选时才加载选项，部分失败时保留成功结果，下次展开重新请求。
 const loadFilters = async () => {
   if (filtersLoaded || filterLoading.value) return;
   filterLoading.value = true;
@@ -114,6 +115,7 @@ const buildQuery = (withText) => {
   return params;
 };
 
+// 追加时按 ID 合并，返回服务端原始页长供 nextOffset 推进。
 const applyResult = (data, append) => {
   const list = Array.isArray(data?.hits) ? data.hits : [];
   if (append) {
@@ -145,6 +147,7 @@ const failRequest = (err, append) => {
   }
 };
 
+// 保存成功请求的参数与图片快照，翻页独立于当前表单输入。
 let appliedRequest = null;
 
 const requestResults = async (action, source, offset = 0, append = false) => {
@@ -180,7 +183,6 @@ const requestResults = async (action, source, offset = 0, append = false) => {
   }
 };
 
-// auto 模式由首页响应确定实际模式，后续翻页显式改写为 fixedMode 保持分页排序一致。
 const pageQuery = (base, offset, fixedMode) => {
   const params = new URLSearchParams(base);
   params.set('offset', offset);

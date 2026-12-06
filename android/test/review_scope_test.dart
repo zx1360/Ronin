@@ -1,4 +1,4 @@
-// 回顾时间范围（ReviewScope）日期换算与请求载荷，以及回顾预设（ReviewPreset）校验与 JSON 往返测试。
+// 回顾按日历日计算闭区间，预设字段按 JSON 契约往返。
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:torrid/features/chat/models/review_models.dart';
@@ -6,6 +6,7 @@ import 'package:torrid/features/chat/models/review_models.dart';
 void main() {
   final today = DateTime(2026, 3, 30);
 
+  // 日期边界包含首尾，自定义范围完整后才可使用。
   group('ReviewScope 日期换算', () {
     test('按天数回溯，含首尾', () {
       const scope = ReviewScope(kind: ReviewRangeKind.days30);
@@ -61,6 +62,7 @@ void main() {
     });
   });
 
+  // 名称和角色必填，序列化保留全部四个字段。
   group('ReviewPreset 本地校验', () {
     test('名称与角色都必填', () {
       expect(ReviewPreset.draft().problem, '预设名称不能为空');

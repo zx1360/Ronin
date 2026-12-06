@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 
 const read = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'));
 const { applySyncDelta, stamp } = await import(new URL('../web/src/user-data/sync.js', import.meta.url));
-const { mergeProgress } = await import(new URL('../web/src/pages/ai/state.js', import.meta.url));
+const { mergeProgress } = await import(new URL('../web/src/pages/ai/progress.js', import.meta.url));
 const { validateRange, validateLatest } = await import(new URL('../web/src/pages/comix/helpers.js', import.meta.url));
 const fixture = read('../../backend/data/contracts/user_data.json');
 

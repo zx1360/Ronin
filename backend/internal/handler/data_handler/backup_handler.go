@@ -138,6 +138,7 @@ func backup(c *gin.Context, guarded bool) {
 			return
 		}
 	}
+	// 先安装附件，再提交数据库，确保提交后的引用可用。数据库写入或提交失败时，backupFiles.commit 还原文件。
 	if err := files.commit(writeData); err != nil {
 		response := gin.H{"error": "数据未写入: " + err.Error()}
 		status := http.StatusInternalServerError

@@ -1,11 +1,13 @@
 // 随笔页状态编排：管理在线同步、检索统计、随机回读、IndexedDB 本机草稿防抖落盘、发布冲突检测及标签/留言操作。
 
 import { ref, computed, watch, onMounted, onScopeDispose } from 'vue';
-import { confirmAction, toast, setLeaveGuard } from '../../store.js';
-import {
-  useUserData, clone, day, stamp, labelTree, hiddenLabels, descendants, isHiddenRoot,
-} from '../../user-data/store.js';
+import { useLeaveGuard, useListLimit } from '../../composables.js';
+import { confirmAction, toast } from '../../store.js';
+import { clone, useUserData } from '../../user-data/use-user-data.js';
+import { stamp } from '../../user-data/sync.js';
+import { formatLocalDate, pruneFilesByPaths } from '../../utils.js';
 import { draftStore } from './drafts.js';
+import { descendants, hiddenLabels, isHiddenRoot, labelTree } from './labels.js';
 
 // 仅序列化用户可在编辑器修改的正文/元信息字段，刻意排除 messages（独立追加，publish 时合并最新留言）、
 // word_count（保存时派生）与 updated_at（任意元信息变动都会更新），用于精准判别实质冲突与并发编辑。
@@ -20,7 +22,7 @@ export function useEssayBoard() {
   const labelFilter = ref('');
   const sort = ref('descending');
   const showHidden = ref(false);
-  const limit = ref(20);
+  const { limit, reset: resetLimit, showMore } = useListLimit(20);
   const detailId = ref('');
 
   const labels = computed(() => labelTree(data.value.labels));
@@ -41,7 +43,7 @@ export function useEssayBoard() {
   });
   const page = computed(() => filtered.value.slice(0, limit.value));
   const detail = computed(() => visible.value.find((e) => e.id === detailId.value));
-  watch([query, year, labelFilter, showHidden, sort], () => { limit.value = 20; });
+  watch([query, year, labelFilter, showHidden, sort], resetLimit);
 
   const pathsById = computed(() => new Map(labels.value.map((label) => [label.id, label.path])));
   const countsById = computed(() => {
@@ -92,12 +94,11 @@ export function useEssayBoard() {
     const savedRevision = revision;
     const empty = !original.value && !essay.title.trim() && !essay.content.trim()
       && !essay.imgs.length && !essay.labels.length && !essay.mood;
-    const refs = new Set(essay.imgs.map((path) => path.split('/').pop()));
     const snapshot = {
       id: essay.id,
       essay,
       original: clone(original.value),
-      files: [...files.value].filter(([name]) => refs.has(name)),
+      files: [...pruneFilesByPaths(files.value, essay.imgs)],
       saved_at: Date.now(),
     };
     const run = draftWrites.then(() => (empty ? draftStore('delete', essay.id) : draftStore('put', snapshot)));
@@ -127,6 +128,7 @@ export function useEssayBoard() {
 
   async function openEditor(row = null, draft = null) {
     if (!await persist()) return;
+    // 编辑在线随笔时优先恢复同 ID 的本机草稿，包括附件和冲突比对基线。
     if (row && !draft) {
       const existing = drafts.value.find((item) => item.id === row.id);
       if (existing) {
@@ -191,8 +193,7 @@ export function useEssayBoard() {
     const essay = clone(draft);
     const base = original.value;
     const submitted = editable(essay);
-    const refs = new Set(essay.imgs.map((path) => path.split('/').pop()));
-    const attachments = new Map([...files.value].filter(([name]) => refs.has(name)));
+    const attachments = pruneFilesByPaths(files.value, essay.imgs);
     publishing.value = true;
     try {
       if ((!essay.content.trim() && !essay.imgs.length) || !essay.labels.length || essay.labels.length > 4) {
@@ -254,6 +255,7 @@ export function useEssayBoard() {
 
   async function saveAsNew() {
     if (!await persist()) return;
+    // 原草稿落盘后生成新 UUID，使后续保存使用独立草稿键。
     editor.value.id = crypto.randomUUID();
     editor.value.date = new Date().toISOString();
     editor.value.messages = [];
@@ -271,6 +273,7 @@ export function useEssayBoard() {
     }
   }
 
+  // 留言输入按随笔 ID 暂存，切换详情时恢复对应的未发送内容。
   const messages = ref(new Map());
   const message = computed({
     get: () => messages.value.get(detailId.value) || '',
@@ -333,6 +336,7 @@ export function useEssayBoard() {
     await loadDrafts();
     const usedInDraft = drafts.value.some((d) => d.essay.labels.includes(label.id))
       || !!editor.value?.labels?.includes(label.id);
+    // 草稿读取失败时无法确认引用，禁止删除标签。
     if (
       draftError.value
       || isHiddenRoot(label)
@@ -358,7 +362,7 @@ export function useEssayBoard() {
     let words = 0;
     for (const e of rows) {
       words += e.word_count;
-      const d = day(new Date(e.date));
+      const d = formatLocalDate(new Date(e.date));
       uniqueDays.add(d);
       for (const id of e.labels) counts.set(id, (counts.get(id) || 0) + 1);
       if (e.mood) moods.set(e.mood, (moods.get(e.mood) || 0) + 1);
@@ -379,16 +383,18 @@ export function useEssayBoard() {
 
   const seen = new Set();
   function reread() {
-    const todayStr = day();
+    const todayStr = formatLocalDate();
     const todaySuffix = todayStr.slice(5);
-    const pool = data.value.essays.filter((e) => !e.labels.some((id) => hidden.value.has(id)) && day(new Date(e.date)) < todayStr);
+    const pool = data.value.essays.filter((e) => !e.labels.some((id) => hidden.value.has(id)) && formatLocalDate(new Date(e.date)) < todayStr);
     if (!pool.length) { toast('还没有今天以前可回读的随笔'); return; }
+    // 全部回读后开始新一轮，多篇可选时避免立即重读当前篇。
     if (pool.every((e) => seen.has(e.id))) {
       seen.clear();
       if (pool.length > 1) seen.add(detailId.value);
     }
     const available = pool.filter((e) => !seen.has(e.id));
-    const anniversary = available.filter((e) => day(new Date(e.date)).slice(5) === todaySuffix);
+    // 优先从本轮未读随笔中选本地日期 MM-DD 相同的往年篇目。
+    const anniversary = available.filter((e) => formatLocalDate(new Date(e.date)).slice(5) === todaySuffix);
     const candidates = anniversary.length ? anniversary : available;
     const picked = candidates[Math.floor(Math.random() * candidates.length)];
     seen.add(picked.id);
@@ -396,31 +402,22 @@ export function useEssayBoard() {
     tab.value = 'browse';
   }
 
-  // 手写离开守卫而非复用 useLeaveGuard：离开前除确认丢弃未保存的标签/留言外，
-  // 还须先异步把在编随笔草稿落盘到 IndexedDB，落盘失败时返回 false 阻止路由跳转。
-  const clearLeaveGuard = setLeaveGuard(async () => {
-    if ((labelForm.value || hasMessageDrafts()) && !await confirmAction('当前有未保存的标签或留言，离开将丢弃这些输入。继续吗？', { danger: true, force: true })) return false;
-    return persist();
+  const hasUnsavedInputs = () => labelForm.value || hasMessageDrafts();
+  useLeaveGuard(hasUnsavedInputs, {
+    prompt: '当前有未保存的标签或留言，离开将丢弃这些输入。继续吗？',
+    onLeave: persist,
+    isUnloadDirty: () => pending || hasUnsavedInputs(),
   });
-  const beforeUnload = (event) => {
-    if (pending || labelForm.value || hasMessageDrafts()) {
-      event.preventDefault();
-      event.returnValue = '';
-    }
-  };
-  window.addEventListener('beforeunload', beforeUnload);
   onMounted(loadDrafts);
   onScopeDispose(() => {
-    clearLeaveGuard();
     disposed = true;
     persist();
-    window.removeEventListener('beforeunload', beforeUnload);
   });
 
   return {
-    ...board,
+    loading: board.loading, error: board.error, refresh: board.refresh,
     busy: computed(() => busy.value || publishing.value),
-    tab, query, year, years, labelFilter, sort, showHidden, filtered, page, limit,
+    tab, query, year, years, labelFilter, sort, showHidden, filtered, page, limit, showMore,
     detailId, detail, labels, labelName, labelCount,
     drafts, draftError, loadDrafts, editor, original, draftStatus, preview, files,
     openEditor, closeEditor, discardDraft, publish, saveAsNew, removeEssay,

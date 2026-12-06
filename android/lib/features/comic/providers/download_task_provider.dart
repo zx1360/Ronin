@@ -1,7 +1,5 @@
 // 漫画离线下载任务调度器：维护持久化任务队列、并发限流、文件级断点续传、原子落盘与退避重试。
 
-library;
-
 import 'dart:async';
 import 'dart:math';
 
@@ -238,6 +236,7 @@ class ComicDownloadTaskNotifier extends Notifier<List<ComicDownloadTask>> {
           final next = _pickNextRunnableTask();
           if (next == null) break;
 
+          // 启动前先占用漫画任务槽位，暂停后立即恢复也要等旧 worker 释放槽位。
           _runningTaskIds.add(next.taskId);
           _updateTask(
             next.taskId,
@@ -411,6 +410,7 @@ class ComicDownloadTaskNotifier extends Notifier<List<ComicDownloadTask>> {
           continue;
         }
 
+        // 缺失或零字节的目标文件重新下载，成功后由原子写入替换。
         missingInChapter++;
         pendingJobs.add(
           _ImageDownloadJob(
@@ -578,6 +578,7 @@ class ComicDownloadTaskNotifier extends Notifier<List<ComicDownloadTask>> {
     }
   }
 
+  // 每轮由固定数量的 worker 共享待下载列表，单部漫画的图片并发由调用方限额。
   Future<void> _runWithConcurrency<T>({
     required List<T> items,
     required int concurrency,

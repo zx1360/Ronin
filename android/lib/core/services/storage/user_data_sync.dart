@@ -1,4 +1,4 @@
-// 随笔与积微跨端增量同步（v2）基础设施：批次强校验、单调版本号、游标/墓碑持久化与删除/附件判定。
+// 随笔与积微先上传本机变更，成功后再拉取服务端增量。合并时同事务提交业务数据、墓碑和主机游标。
 
 import 'package:drift/drift.dart';
 import 'package:torrid/core/services/storage/app_database.dart';
@@ -14,8 +14,7 @@ final _uuid = RegExp(
   caseSensitive: false,
 );
 
-/// 生成严格单调递增的 UTC 毫秒时间戳：若时钟回拨或同毫秒连写则取 `previous + 1ms`，
-/// 确保新写入或删除墓碑版本号严格晚于先前版本。
+/// 时钟回拨或同毫秒连写时，至少比上一版本晚 1ms。
 DateTime nextUserDataTime([DateTime? previous]) {
   final now = DateTime.now().millisecondsSinceEpoch;
   final floor = (previous?.millisecondsSinceEpoch ?? 0) + 1;
@@ -31,10 +30,10 @@ DateTime _readVersion(Object? value) {
   return time.toUtc();
 }
 
-/// 经结构与版本校验的单个 v2 增量同步批次，按集合索引变化行与删除墓碑。
+/// 落库前校验 v2 批次。各集合内记录 ID 唯一，重复墓碑保留较晚版本。
 ///
-/// 要求 `sync_version == 2`、非负整数 `cursor`、合法且批内唯一的 UUID，以及可解析的 `updated_at`
-/// （随笔额外校验可选的 `labels_updated_at`）；重复墓碑保留较晚时间戳。
+/// 游标须为非负整数，ID 须为 UUID，版本时间须可解析。
+/// 随笔提供 `labels_updated_at` 时也校验该字段。
 class UserDataBatch {
   UserDataBatch(this.module, Map<String, dynamic> data)
     : cursor = _readCursor(data) {
@@ -85,11 +84,9 @@ class UserDataBatch {
   final _rows = <String, Map<String, Map<String, dynamic>>>{};
   final _deletions = <String, Map<String, DateTime>>{};
 
-  /// 返回该集合在当前批次中按 ID 索引的全部行快照。
   Map<String, Map<String, dynamic>> rows(String collection) =>
       _rows[collection]!;
 
-  /// 返回当前批次在该集合内涉及更新或删除的所有记录 ID 并集。
   Set<String> affectedIds(String collection) => {
     ...rows(collection).keys,
     ...?_deletions[collection]?.keys,
@@ -107,8 +104,7 @@ class UserDataBatch {
   }
 }
 
-/// 封装 `sync_cursors` 与 `sync_deletions` 表操作；
-/// 增量合并期间须由调用方与业务表写入置于同一数据库事务内，确保数据、墓碑与主机游标原子提交。
+/// 游标按主机地址和模块隔离。合并失败时随业务数据与墓碑一起回滚。
 extension UserDataSyncState on AppDatabase {
   /// 读取指定远端主机与模块的已提交游标；首次同步返回 0（请求全量快照）。
   Future<int> syncCursor(String address, String module) async {
@@ -120,7 +116,7 @@ extension UserDataSyncState on AppDatabase {
     return row?.revision ?? 0;
   }
 
-  /// 持久化主机游标；仅应在对应批次业务数据与墓碑成功落库的同一事务末尾调用。
+  /// 调用方须在合并事务内推进游标，使失败批次仍可重拉。
   Future<void> saveSyncCursor(String address, String module, int revision) =>
       into(syncCursors).insertOnConflictUpdate(
         SyncCursor(address: address, module: module, revision: revision),
@@ -138,7 +134,6 @@ extension UserDataSyncState on AppDatabase {
       },
   ];
 
-  /// 查询单条记录在本机的最新删除墓碑时间。
   Future<DateTime?> deletedAt(
     String module,
     String collection,
@@ -155,7 +150,7 @@ extension UserDataSyncState on AppDatabase {
     return row?.updatedAt;
   }
 
-  /// 记录本机删除墓碑：以原记录时间与既有墓碑时间的较晚者为基线推进 1ms，确保删除覆盖旧版本。
+  /// 以原记录和既有墓碑的较晚版本为下限，确保删除覆盖两者。
   Future<void> deleteVersion(
     String module,
     String collection,
@@ -176,8 +171,8 @@ extension UserDataSyncState on AppDatabase {
     );
   }
 
-  /// 合并本机与远端批次对 [collection] 受影响 ID 的墓碑，每条 ID 取较晚删除时间；
-  /// `save: true` 时仅将比本机更新的远端墓碑批量落库（应处于合并事务内）。
+  /// 受影响 ID 各取较晚的删除版本。
+  /// `save: true` 仅持久化更新的远端墓碑，须在合并事务内调用。
   Future<Map<String, DateTime>> deletionVersions(
     UserDataBatch sync,
     String collection, {
@@ -221,12 +216,11 @@ extension UserDataSyncState on AppDatabase {
   }
 }
 
-/// 依据跨端契约判断行版本是否已被删除：删除时间大于等于记录时间时删除优先。
+/// 记录与墓碑同版本时删除优先。
 bool isDeleted(DateTime version, DateTime? deletion) =>
     deletion != null && !version.isAfter(deletion);
 
-/// 按与行合并一致的口径（较新获胜、同时间远端优先、删除同时间优先）计算最终存活记录引用的附件路径，
-/// 供同步落地前预取缺失图片。
+/// 合并前预取胜出记录的附件。同版本时删除优先，其次取远端记录。
 Set<String> syncAttachmentPaths(
   Map<String, ({DateTime updatedAt, Iterable<String> paths})> local,
   Map<String, Map<String, dynamic>> remote,

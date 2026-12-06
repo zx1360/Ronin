@@ -1,7 +1,4 @@
-/// 智能检索（AI）相关模型。
-///
-/// 只包含 Android 端消费所需的最小字段：命中媒体的展示信息、相关度与命中来源。
-library;
+// 智能检索结果模型，包含命中媒体、相关度和命中来源。
 
 import 'package:torrid/features/gallery/models/media_asset.dart';
 

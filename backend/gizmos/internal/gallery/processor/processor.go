@@ -7,6 +7,7 @@ package processor
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
@@ -26,6 +27,7 @@ import (
 	_ "golang.org/x/image/webp" // WebP 解码支持
 
 	"monarch/gizmos/internal/gallery/model"
+	"monarch/internal/fsutil"
 )
 
 const (
@@ -38,7 +40,7 @@ const (
 
 // ErrNoOp 表示编辑参数实际为无操作（无需处理），
 // 调用方应跳过文件搬移并仅清除数据库中的 edit_params。
-var ErrNoOp = fmt.Errorf("编辑参数为无操作")
+var ErrNoOp = errors.New("编辑参数为无操作")
 
 // GenerateRequest 描述一次派生图生成请求。
 type GenerateRequest struct {
@@ -216,36 +218,14 @@ func processAnimatedGif(srcPath, thumbPath, previewPath string, req GenerateRequ
 }
 
 // writeAtomic 先写入同目录临时文件再原子改名，避免中断留下半成品派生图。
-func writeAtomic(path string, encode func(io.Writer) error) error {
-	file, err := os.CreateTemp(filepath.Dir(path), ".ronin-derived-*.tmp")
-	if err != nil {
-		return err
-	}
-	tmp := file.Name()
-	if err := encode(file); err != nil {
-		file.Close()
-		_ = os.Remove(tmp)
-		return err
-	}
-	if err := file.Close(); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	return nil
-}
-
 func writeJPEG(path string, img image.Image) error {
-	return writeAtomic(path, func(w io.Writer) error {
+	return fsutil.WriteAtomic(path, 0600, func(w io.Writer) error {
 		return imaging.Encode(w, img, imaging.JPEG, imaging.JPEGQuality(JpegQuality))
 	})
 }
 
 func writeGif(path string, g *gif.GIF) error {
-	return writeAtomic(path, func(w io.Writer) error {
+	return fsutil.WriteAtomic(path, 0600, func(w io.Writer) error {
 		return gif.EncodeAll(w, g)
 	})
 }
@@ -287,10 +267,10 @@ palettes:
 		canvasW, canvasH = b.Max.X, b.Max.Y
 	}
 	canvas := image.NewNRGBA(image.Rect(0, 0, canvasW, canvasH))
-	clear := func(rect image.Rectangle) {
+	fillBackground := func(rect image.Rectangle) {
 		draw.Draw(canvas, rect, &image.Uniform{C: background}, image.Point{}, draw.Src)
 	}
-	clear(canvas.Bounds())
+	fillBackground(canvas.Bounds())
 	out := &gif.GIF{Image: make([]*image.Paletted, len(g.Image)), Delay: append([]int(nil), g.Delay...), LoopCount: g.LoopCount, Disposal: make([]byte, len(g.Image))}
 	for i, frame := range g.Image {
 		disposal := byte(0)
@@ -316,7 +296,7 @@ palettes:
 		case gif.DisposalPrevious:
 			canvas = previous
 		case gif.DisposalBackground:
-			clear(frame.Bounds())
+			fillBackground(frame.Bounds())
 		}
 	}
 	bounds := out.Image[0].Bounds()

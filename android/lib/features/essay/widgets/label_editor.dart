@@ -4,7 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:torrid/features/essay/models/label.dart';
 import 'package:torrid/features/essay/models/label_tree.dart';
 import 'package:torrid/features/essay/providers/essay_data_provider.dart';
-import 'package:torrid/features/essay/providers/status_provider.dart';
+import 'package:torrid/features/essay/providers/essay_derived_providers.dart';
 
 /// 打开标签编辑对话框；[label] 为 `null` 时新增（可指定默认 [parentId]），否则编辑已有标签并过滤掉自身及其后代作为可选上级。
 Future<void> showLabelEditor(
@@ -13,7 +13,7 @@ Future<void> showLabelEditor(
   Label? label,
   String? parentId,
 }) async {
-  final labels = ref.read(labelsProvider);
+  final labels = ref.read(essayLabelsProvider);
   final excluded = label == null
       ? <String>{}
       : labelSubtree(labels, [label.id]);
@@ -21,7 +21,7 @@ Future<void> showLabelEditor(
     for (final node in flattenLabels(labels))
       if (!excluded.contains(node.label.id)) node.label,
   ];
-  final paths = ref.read(idMapProvider);
+  final paths = ref.read(essayLabelPathsProvider);
   var name = label?.name ?? '';
   String? parent = label?.parentId ?? parentId;
   String? error;

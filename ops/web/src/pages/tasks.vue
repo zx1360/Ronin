@@ -3,13 +3,14 @@
 
 import { ref, onMounted, onUnmounted } from 'vue';
 import { navigate, routeQuery } from '../store.js';
-import TaskHistory from './logs.vue';
+import TaskHistory from './task-history.vue';
 import GalleryTasks from './gallery-tasks.vue';
 
 const currentTab = () => routeQuery().get('tab') === 'gallery' ? 'gallery' : 'history';
 const tab = ref(currentTab());
 // 表单状态提升至父组件，切换回「任务与日志」后仍保留已填参数。
 const form = ref({ mode: 'ingest', concurrency: 10, batch: 160, resizePreview: 0, resizeThumb: 0 });
+const updateFormField = (field, value) => { form.value[field] = value; };
 const syncTab = () => { tab.value = currentTab(); };
 const selectTab = (value) => {
   const query = routeQuery();
@@ -27,6 +28,6 @@ onUnmounted(() => window.removeEventListener('hashchange', syncTab));
       <button :class="{ active: tab === 'gallery' }" @click="selectTab('gallery')">媒体库维护</button>
     </div>
     <TaskHistory v-if="tab === 'history'" />
-    <GalleryTasks v-else :form="form" />
+    <GalleryTasks v-else :form="form" @update-field="updateFormField" />
   </div>
 </template>

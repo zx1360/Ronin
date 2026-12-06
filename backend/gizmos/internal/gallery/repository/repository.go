@@ -248,21 +248,7 @@ func (r *Repository) UpdateAssetAfterEdit(ctx context.Context, asset, original *
 		if err := checkAssetUpdate(result, err); err != nil {
 			return err
 		}
-		for _, stmt := range []string{
-			`DELETE FROM media_ai_tags WHERE media_id = ?`,
-			`DELETE FROM media_ai WHERE media_id = ?`,
-			`DELETE FROM embeddings WHERE media_id = ?`,
-			`DELETE FROM jobs WHERE media_id = ?`,
-			`DELETE FROM deletion_candidates WHERE media_id = ?`,
-			`DELETE FROM faces WHERE media_id = ? AND person_id IS NULL`,
-		} {
-			if _, err := tx.ExecContext(ctx, stmt, asset.ID); err != nil {
-				return err
-			}
-		}
-		// 保留已归组人脸的特征与归属，旧坐标等待重检替换。
-		_, err = tx.ExecContext(ctx, `UPDATE faces SET bbox = '[]' WHERE media_id = ?`, asset.ID)
-		return err
+		return ai_repo.ClearMediaAIForEdit(ctx, tx, asset.ID)
 	})
 }
 

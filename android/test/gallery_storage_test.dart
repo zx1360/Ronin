@@ -1,4 +1,4 @@
-// 画廊本机 Drift 存储集成测试：验证图库绑定、回传队列同库持久化、确认前禁止清理/换库及确认后清理闭环。
+// 画廊工作副本绑定图库 ID，待回传编辑与队列同库保存，确认前受保护。
 
 import 'dart:io';
 
@@ -13,6 +13,7 @@ import 'package:torrid/features/gallery/services/gallery_api_service.dart';
 import 'package:torrid/features/gallery/services/gallery_database_service.dart';
 
 void main() {
+  // 有待确认操作时禁止清缓存或换库，确认后解除限制。
   test('Gallery 回传队列和工作副本同库保存，确认前不可清理或换库', () async {
     final dir = await Directory.systemTemp.createTemp('torrid-gallery-');
     final file = File('${dir.path}/test.sqlite');
@@ -108,6 +109,7 @@ void main() {
     expect(await gallery.watchCurrentIndex().first, 0);
   });
 
+  // 刷新须兼容本地未知标签，同哈希换 ID 时清理旧操作引用。
   test('已确认操作不阻塞缓存刷新，备注自动 trim，未知标签不触发外键异常，换 ID 裁剪历史操作', () async {
     final dir = await Directory.systemTemp.createTemp('torrid-gallery-fix-');
     final file = File('${dir.path}/test.sqlite');
@@ -147,7 +149,7 @@ void main() {
       BatchData(medias: [asset('m-old', 'same-hash')], tags: [tagA], links: []),
     );
 
-    // 1. 离线备注自动 trim，与服务端口径一致；未确认时 preserveOperations 阻止覆盖，确认后放行。
+    // 待确认的备注优先于远端快照，确认后允许远端覆盖。
     final op = await gallery.recordOperation('patch', {
       'media_ids': ['m-old'],
       'message': '  海边日落  ',
@@ -164,7 +166,7 @@ void main() {
       {'tag-a', 'tag-b'},
     );
 
-    // 2. 在线镜像回写包含本地尚无的标签 ID 时自动忽略，不触发 SQLite 外键失败。
+    // 镜像忽略本地尚无的标签 ID，避免外键失败。
     await gallery.updateMediaAssetsLocal(
       [asset('m-old', 'same-hash', message: '服务端备注')],
       preserveOperations: true,
@@ -175,7 +177,7 @@ void main() {
     expect((await gallery.getMediaAssetById('m-old'))!.message, '服务端备注');
     expect(await gallery.getTagIdsForMedia('m-old'), ['tag-a']);
 
-    // 3. 同哈希换 ID 时裁剪仅涉及旧 ID 的已确认操作，避免悬空引用。
+    // 同哈希换 ID 时，仅裁剪涉及旧 ID 的已确认操作。
     final replaced = await gallery.storeBatch(
       BatchData(
         medias: [asset('m-new', 'same-hash')],

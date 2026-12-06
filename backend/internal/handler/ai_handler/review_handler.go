@@ -16,6 +16,7 @@ import (
 	"monarch/internal/config"
 	"monarch/internal/service/ai"
 	"monarch/internal/service/review"
+	"monarch/internal/textutil"
 )
 
 const (
@@ -88,8 +89,7 @@ func UpdateReviewPresets(c *gin.Context) {
 	var req struct {
 		Presets []config.ReviewPreset `json:"presets"`
 	}
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "请求体解析失败: " + err.Error()})
+	if !bindRequestJSON(c, &req) {
 		return
 	}
 	if err := store.Replace(req.Presets); err != nil {
@@ -125,8 +125,7 @@ func Review(c *gin.Context) {
 
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, chatMaxBodyBytes)
 	var req reviewRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "请求体解析失败: " + err.Error()})
+	if !bindRequestJSON(c, &req) {
 		return
 	}
 
@@ -146,7 +145,7 @@ func Review(c *gin.Context) {
 		{"语气要求", tone, config.ReviewMaxToneRunes},
 		{"关注点", focus, reviewMaxFocusRunes},
 	} {
-		if err := config.CheckRunes(item.label, item.value, item.limit); err != nil {
+		if err := textutil.CheckRunes(item.label, item.value, item.limit); err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
 		}

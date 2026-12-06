@@ -7,7 +7,7 @@ import 'package:path/path.dart' as p;
 import 'package:torrid/core/services/io/io_service.dart';
 import 'package:torrid/features/comic/models/chapter_info.dart';
 import 'package:torrid/features/comic/models/comic_info.dart';
-import 'package:torrid/features/comic/services/io_image_service.dart';
+import 'package:torrid/features/comic/services/comic_scanner.dart';
 
 /// 离线下载漫画的相对目录（按漫画 ID 隔离，避免标题含非法字符或同名冲突）。
 String comicDownloadPath(String id) => 'comics/.downloads/$id';

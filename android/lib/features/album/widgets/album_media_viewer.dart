@@ -88,6 +88,6 @@ Future<void> _markForDeletion(
     await ref.read(albumActionsProvider.notifier).setDeleted([asset.id], true);
     if (route?.isCurrent == true) navigator.pop();
   } catch (error) {
-    if (context.mounted) displaySnackBar(context, '操作失败: $error');
+    if (context.mounted) showSnackBar(context, '操作失败: $error');
   }
 }

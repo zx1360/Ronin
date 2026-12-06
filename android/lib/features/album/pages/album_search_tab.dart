@@ -15,6 +15,7 @@ import 'package:torrid/features/album/providers/album_search_provider.dart';
 import 'package:torrid/features/album/widgets/album_search_filters.dart';
 
 /// 相册检索标签页；保活输入与滚动状态，并维护独立于「照片」页的局部多选集合。
+/// 文本提交、查看器的以图搜图、人物页跳转和纯条件筛选共用检索控制器。
 class AlbumSearchTab extends ConsumerStatefulWidget {
   const AlbumSearchTab({super.key});
 
@@ -92,6 +93,7 @@ class _AlbumSearchTabState extends ConsumerState<AlbumSearchTab>
     ) {
       if (subject.isNotEmpty) _text.clear();
     });
+    // 查询重启时退出局部多选，翻页追加结果时保留已有勾选。
     ref.listen(
       albumSearchControllerProvider.select((value) => value.revision),
       (_, __) => _clearSelection(),
@@ -327,6 +329,7 @@ class _AlbumSearchTabState extends ConsumerState<AlbumSearchTab>
                         context,
                         assets: assets,
                         mediaId: asset.id,
+                        // 相关度按媒体 ID 传给查看器，正分项才显示角标。
                         scores: {
                           for (final hit in result.hits) hit.id: hit.score,
                         },

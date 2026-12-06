@@ -143,8 +143,7 @@ func Chat(c *gin.Context) {
 
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, chatMaxBodyBytes)
 	var req chatRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "请求体解析失败: " + err.Error()})
+	if !bindRequestJSON(c, &req) {
 		return
 	}
 	if len(req.Messages) == 0 {

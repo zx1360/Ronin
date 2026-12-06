@@ -219,6 +219,7 @@ class _MediaVideoPlayerState extends State<MediaVideoPlayer>
     }
   }
 
+  // 拖动时仅预览目标位置，松手后定位完成才按原播放意图重新判定。
   Future<void> _finishScrub(
     VideoPlayerController controller,
     Duration target,
@@ -240,6 +241,7 @@ class _MediaVideoPlayerState extends State<MediaVideoPlayer>
       ),
     );
     setState(() => _fullscreenRoute = route);
+    // 全屏只接管渲染面，控制器仍由内嵌组件持有，返回时交还渲染面。
     final retry = await Navigator.of(context).push(route);
     if (!mounted || _fullscreenRoute != route) return;
     setState(() {
@@ -421,6 +423,7 @@ class _VideoControlsState extends State<_VideoControls> {
     super.dispose();
   }
 
+  // 使用单次计时，开始拖动时暂停计时，松手后重新给予三秒操作窗口。
   void _restartTimer() {
     _hideTimer?.cancel();
     _hideTimer = Timer(const Duration(seconds: 3), () {

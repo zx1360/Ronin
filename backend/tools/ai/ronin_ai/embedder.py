@@ -1,8 +1,4 @@
-"""SigLIP 图像/文本向量编码（ONNX Runtime）。
-
-产出与 Go 侧约定一致：L2 归一化后按 per-vector 最大绝对值量化为 int8，
-返回 {"dim", "scale", "vec"(base64)}。Go 侧存入 embeddings.vec。
-"""
+"""使用 SigLIP 编码图像和文本，返回量化向量。"""
 
 from __future__ import annotations
 
@@ -41,8 +37,6 @@ class SiglipEmbedder:
         self._std = 0.5
         self._max_length = DEFAULT_MAX_LENGTH
 
-    # ---------- 加载 ----------
-
     def ensure_loaded(self, params: dict[str, Any] | None = None, *, text: bool = False) -> None:
         self._device = str((params or {}).get("device", "auto"))
         if text:
@@ -67,7 +61,6 @@ class SiglipEmbedder:
         if not path.is_file():
             raise FileNotFoundError(f"缺少模型文件 {path}（运行 tools/ai/install.ps1）")
         self._read_preprocessor(directory)
-        # 向量编码固定 CPU EP，保持向量空间一致（详见 providers.py）
         self._vision = create_onnx_session(path, "embed", self._device)
 
     def _load_text(self) -> None:
@@ -90,7 +83,7 @@ class SiglipEmbedder:
         log("分词器已就绪")
 
     def _read_preprocessor(self, directory: Path) -> None:
-        """读取官方预处理参数（尺寸/均值/方差），缺失时退回 SigLIP 默认值。"""
+        """读取模型预处理配置，缺失或无法解析时保留默认值。"""
         path = directory / SIGLIP_PREPROCESSOR_FILE
         if not path.is_file():
             return
@@ -107,8 +100,6 @@ class SiglipEmbedder:
             self._std = float(config["image_std"][0])
         if config.get("model_max_length"):
             self._max_length = int(config["model_max_length"])
-
-    # ---------- 推理 ----------
 
     def embed_image(self, path: str) -> dict[str, Any]:
         session = self._vision
@@ -167,7 +158,7 @@ def _pick_embedding(session: Any, outputs: list[Any]) -> np.ndarray:
             if array.ndim >= 2:
                 return array.reshape(-1, array.shape[-1])[0]
 
-    # 退化路径：取秩为 2 的输出；否则对最后一维做平均池化
+    # 查找二维向量，否则对最后一个输出的序列维做平均池化。
     for array in outputs:
         array = np.asarray(array)
         if array.ndim == 2:
@@ -179,7 +170,7 @@ def _pick_embedding(session: Any, outputs: list[Any]) -> np.ndarray:
 
 
 def _quantize(vector: np.ndarray) -> dict[str, Any]:
-    """L2 归一化 → per-vector 最大绝对值量化 → base64 int8。"""
+    """L2 归一化后按向量最大绝对值量化为 int8，再做 Base64 编码。"""
     vector = np.asarray(vector, dtype=np.float32).reshape(-1)
     norm = float(np.linalg.norm(vector))
     if norm > 0:

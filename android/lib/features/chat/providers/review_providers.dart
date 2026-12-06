@@ -9,7 +9,7 @@ import 'package:torrid/core/services/network/api_client.dart';
 import 'package:torrid/features/chat/services/chat_store.dart';
 import 'package:torrid/features/chat/models/review_models.dart';
 import 'package:torrid/features/chat/providers/chat_providers.dart';
-import 'package:torrid/features/chat/services/chat_api_service.dart';
+import 'package:torrid/features/chat/services/ai_ndjson_stream.dart';
 import 'package:torrid/features/chat/services/review_api_service.dart';
 import 'package:torrid/features/essay/providers/essay_data_provider.dart';
 
@@ -113,7 +113,7 @@ class ReviewPresetsController extends _$ReviewPresetsController {
     }
   }
 
-  /// 整体保存；返回是否成功（失败时本地与服务端都保持原样）。
+  /// 整体提交预设，以服务端返回的列表更新镜像，返回同步是否完成。
   Future<bool> save(List<ReviewPreset> presets) async {
     if (state.syncing) return false;
     state = state.copyWith(syncing: true, clearError: true);
@@ -217,6 +217,7 @@ class ReviewDraftController extends _$ReviewDraftController {
     try {
       final hiddenEssays = await ref.read(essayStoreProvider).hiddenEssayIds();
       if (cancelToken.isCancelled) throw cancelToken.cancelError!;
+      // API 先校验服务端随笔 v3 schema，再用同一取消令牌开启 NDJSON 流。
       final stream = ref
           .read(reviewApiProvider)
           .generate(
@@ -245,7 +246,7 @@ class ReviewDraftController extends _$ReviewDraftController {
           case 'notice':
             state = state.copyWith(notice: event.content);
           case 'aborted':
-            // 被另一个模型抢占：不是错误，可直接重新生成
+            // 模型抢占后保留当前预览并提示，直接退出生成流程。
             state = state.copyWith(streaming: false, notice: event.error);
             return;
           case 'error':
@@ -262,6 +263,7 @@ class ReviewDraftController extends _$ReviewDraftController {
         state = state.copyWith(streaming: false, error: '模型没有返回内容');
         return;
       }
+      // 流正常结束且正文非空时才保存，统计与生成时的预设名随正文入库。
       state = state.copyWith(content: content, streaming: false);
       await ref
           .read(chatStoreProvider)
@@ -285,13 +287,14 @@ class ReviewDraftController extends _$ReviewDraftController {
     }
   }
 
-  /// 中断当前生成。
+  /// 停止接收增量并保留当前预览，跳过写入回顾历史。
   void stop() {
     _cancelToken?.cancel();
     _cancelToken = null;
     state = state.copyWith(streaming: false);
   }
 
+  /// 清除已由页面展示的一次性通知。
   void clearNotice() => state = state.copyWith(clearNotice: true);
 
   /// 把一条历史回顾载入当前视图。

@@ -19,7 +19,7 @@ const api = useApi();
 const { busy, run } = useAction(api);
 const {
   items, total, loaded, loading, error, hasMore, load,
-  selected, toggle, isSelected, selectAll, clear: clearSelection,
+  selected, toggle, isSelected, selectAll, clear: clearSelection, remove,
 } = useMediaPages(api, async (offset, signal) => {
   const data = await api.get(
     `/API/gallery/media?only_deleted=true&sort_by=captured_at&sort_order=desc&limit=${PAGE_SIZE}&offset=${offset}`,
@@ -49,7 +49,7 @@ const restore = (ids) => {
     const data = await api.patch('/API/gallery/media', { media_ids: ids, is_deleted: false });
     const count = Array.isArray(data?.media_assets) ? data.media_assets.length : ids.length;
     toast(`已取消 ${count} 个文件的软删除标记`, 'success');
-    selected.value = selected.value.filter((id) => !ids.includes(id));
+    remove(ids);
     await load(false);
   }, '恢复失败');
 };

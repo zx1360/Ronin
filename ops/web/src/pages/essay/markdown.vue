@@ -1,8 +1,8 @@
 <script>
-// 随笔安全 Markdown 渲染器：使用渲染函数 h() 直接构造 VNode（替代 <script setup> + v-html），从根源避免 XSS。
+// 随笔 Markdown 渲染器，直接用 h() 构造 VNode 以避免 v-html XSS。
 
 import { h } from 'vue';
-import { imageUrl } from '../../user-data/store.js';
+import { imageUrl } from '../../user-data/use-user-data.js';
 
 // 仅放行 http/https 链接，拦截 javascript:/data: 等危险伪协议。
 function safeLink(raw) {

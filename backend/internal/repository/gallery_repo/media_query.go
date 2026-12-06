@@ -1,7 +1,6 @@
-// Package gallery_repo 提供画廊媒体资产、标签树、标注变更及主库标识的数据访问。
 package gallery_repo
 
-// 本文件负责媒体资产的多维查询、/batch 筛选排序条件构造、存储统计与画廊总览聚合。
+// 媒体与批次筛选、排序，以及画廊用量聚合。
 
 import (
 	"context"
@@ -15,6 +14,7 @@ import (
 	"monarch/internal/dbutil"
 	"monarch/internal/model"
 	"monarch/internal/service/db"
+	"monarch/internal/textutil"
 )
 
 // mediaAssetColumnList 与 scanMediaAssets 字段顺序一一对应。
@@ -68,10 +68,6 @@ func scanMediaAssets(rows *sql.Rows) ([]model.MediaAsset, error) {
 		return nil, fmt.Errorf("遍历媒体资产结果集失败: %w", err)
 	}
 	return assets, nil
-}
-
-func inClause(ids []uuid.UUID) (string, []any) {
-	return "IN (" + dbutil.Placeholders(len(ids)) + ")", dbutil.Args(ids)
 }
 
 func mimeCondition(column, mimeType string) (string, any) {
@@ -382,7 +378,7 @@ func FetchMediaAssetsByQuery(ctx context.Context, params model.MediaQueryParams)
 }
 
 func parseUUIDList(raw string) []uuid.UUID {
-	parts := dbutil.SplitCSV(raw)
+	parts := textutil.SplitCSV(raw)
 	if len(parts) == 0 {
 		return nil
 	}
@@ -396,7 +392,7 @@ func parseUUIDList(raw string) []uuid.UUID {
 }
 
 func parseTextList(raw string) []string {
-	parts := dbutil.SplitCSV(raw)
+	parts := textutil.SplitCSV(raw)
 	result := make([]string, 0, len(parts))
 	seen := make(map[string]bool, len(parts))
 	for _, part := range parts {

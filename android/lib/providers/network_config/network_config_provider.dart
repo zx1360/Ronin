@@ -1,4 +1,4 @@
-// 服务器连接配置与连通性探测 Provider：持久化多主机列表与 API Key，提供 mDNS 局域网发现与按地址缓存的健康探测。
+// Monarch 多主机共享一个 API Key，激活项决定 API 客户端的连接地址。
 
 import 'dart:convert';
 
@@ -11,7 +11,7 @@ import 'package:torrid/core/utils/util.dart';
 
 part 'network_config_provider.g.dart';
 
-/// 单条 Monarch 服务器配置，以稳定 UUID 标识列表项，便于增删配置时保留对应探测状态。
+/// 编辑地址时保留 UUID，供列表识别同一配置。
 class HostConfig {
   final String id;
   final String host;
@@ -46,13 +46,11 @@ class HostConfig {
   bool get isValid => host.isNotEmpty && port.isNotEmpty;
 }
 
-/// 网络配置聚合状态，承载多主机列表、当前激活索引、API Key 与 mDNS 发现进度。
 class NetworkConfigState {
   final String apiKey;
   final List<HostConfig> configs;
   final int activeIndex;
 
-  /// 是否正在执行 mDNS 服务发现，用于防止并发扫描并驱动局部加载提示。
   final bool isDiscovering;
 
   final String? message;
@@ -89,7 +87,6 @@ class NetworkConfigState {
     return null;
   }
 
-  /// 当前激活主机的展示用地址，未配置时返回 `'未配置'`。
   String get serverAddress {
     final config = activeConfig;
     if (config == null || !config.isValid) return '未配置';
@@ -97,7 +94,6 @@ class NetworkConfigState {
   }
 }
 
-/// 持久化并管理服务器列表、激活主机及 API Key；[ApiClientManager] 监听此状态派生 HTTP 客户端。
 @Riverpod(keepAlive: true)
 class NetworkConfigManager extends _$NetworkConfigManager {
   static const String _hostsKey = 'PC_HOST_LIST';
@@ -105,7 +101,7 @@ class NetworkConfigManager extends _$NetworkConfigManager {
 
   @override
   NetworkConfigState build() {
-    // 同步加载持久化配置，保证首个消费者（如 ApiClientManager）在首帧即可拿到有效地址。
+    // 同步读取首个客户端所需的主机和密钥。
     return _loadState();
   }
 
@@ -124,7 +120,7 @@ class NetworkConfigManager extends _$NetworkConfigManager {
         }
       }
 
-      // 始终保留至少一条占位配置，确保编辑表单与激活索引约束成立。
+      // 空列表补占位项，失效的索引回到首项。
       if (configs.isEmpty) configs.add(HostConfig.create());
 
       if (activeIndex < 0 || activeIndex >= configs.length) {
@@ -185,7 +181,7 @@ class NetworkConfigManager extends _$NetworkConfigManager {
     await _persist();
   }
 
-  /// 删除指定配置；列表仅剩 1 条时拒绝删除，删除当前激活项时回退激活首项。
+  /// 至少保留一项。删除激活项时选首项，删除前序项时保持当前主机。
   Future<void> removeConfig(int index) async {
     if (index < 0 || index >= state.configs.length) return;
     if (state.configs.length <= 1) return;
@@ -213,7 +209,7 @@ class NetworkConfigManager extends _$NetworkConfigManager {
     state = state.copyWith(clearMessage: true);
   }
 
-  /// 扫描局域网内的 Monarch mDNS 服务，按 `host:port` 去重追加到列表但不自动切换激活项。
+  /// mDNS 按 `host:port` 去重追加，保留当前激活项。
   Future<List<DiscoveredService>> discoverServices() async {
     if (state.isDiscovering) return [];
 
@@ -270,9 +266,9 @@ class NetworkConfigManager extends _$NetworkConfigManager {
   }
 }
 
-/// 按 `"host:port"` 缓存 `/API/test` 健康探测结果，避免配置列表重建时重复请求。
+/// 按地址缓存探测结果，避免列表重建时重复请求。
 ///
-/// 使用短超时且关闭重试的独立客户端，并在 provider 销毁或探测结束时取消请求与关闭连接。
+/// 探测使用独立的短超时客户端并关闭连接重试。provider 销毁时取消请求，探测结束时关闭客户端。
 @Riverpod(keepAlive: true)
 Future<bool> serverReachable(Ref ref, String address) async {
   final token = CancelToken();

@@ -2,9 +2,8 @@
 // 近重复媒体排查页：按 pHash 汉明距离分组展示变体图片，支持原图预览、目录定位、保留排除与单选软删除。
 
 import { ref, computed } from 'vue';
-import { useSelection } from '../../selection.js';
 import { useApi } from '../../api.js';
-import { useAction, useLatest } from '../../composables.js';
+import { useAction, useLatest, useListLimit, useSelection } from '../../composables.js';
 import { toast, confirmAction } from '../../store.js';
 import Card from '../../components/Card.vue';
 import Placeholder from '../../components/Placeholder.vue';
@@ -28,12 +27,12 @@ const groups = ref([]);
 const expandedKeys = ref(new Set());
 const ignoredTotal = ref(0);
 const maxDistance = ref(4);
-const { selected, toggle, isSelected, retain } = useSelection();
+const { selected, toggle, isSelected, retain, remove } = useSelection();
 const showIgnored = ref(false);
 const ignoredItems = ref([]);
 const ignoredError = ref('');
 const ignoredLoading = ref(false);
-const shownGroups = ref(GROUP_BATCH);
+const { limit: shownGroups, reset: resetShownGroups, showMore: showMoreGroups } = useListLimit(GROUP_BATCH);
 
 const selectedInGroup = (group) => (group.allItems || group.items || [])
   .filter((item) => isSelected(item.id))
@@ -75,7 +74,7 @@ const load = async () => {
     });
     expandedKeys.value = new Set();
     ignoredTotal.value = num(data?.ignored_total);
-    shownGroups.value = GROUP_BATCH;
+    resetShownGroups();
     retain(groups.value.flatMap((group) => group.items.map((item) => item.id)));
   } catch (err) {
     if (api.signal.aborted || controller.signal.aborted) return;
@@ -101,7 +100,7 @@ const markDeleted = async (ids) => {
     const data = await api.patch('/API/gallery/media/selected', { media_ids: ids, is_deleted: true });
     const count = Array.isArray(data?.media_assets) ? data.media_assets.length : 0;
     toast(`已标记软删除 ${count} 张（可在「已删除」页取消）`, 'success');
-    selected.value = selected.value.filter((id) => !ids.includes(id));
+    remove(ids);
     await load();
   }, '标记失败');
 };
@@ -111,7 +110,7 @@ const markIgnored = (ids) => {
   return run(async () => {
     const data = await api.post('/API/ai/duplicates/ignore', { media_ids: ids });
     toast(`已保留 ${ids.length} 张（共 ${num(data?.total)} 张）`, 'success');
-    selected.value = selected.value.filter((id) => !ids.includes(id));
+    remove(ids);
     await load();
     if (showIgnored.value) await loadIgnored();
   }, '标记失败');
@@ -249,7 +248,7 @@ const ignoredIds = computed(() => ignoredItems.value.map((item) => item.id));
         </div>
 
         <div class="pager" v-if="hiddenGroupCount">
-          <button class="ghost sm" :disabled="loading" @click="shownGroups += GROUP_BATCH">
+          <button class="ghost sm" :disabled="loading" @click="showMoreGroups">
             显示更多分组（还有 {{ hiddenGroupCount }} 组）
           </button>
           <span class="small muted">已显示 {{ visibleGroupCards.length }} / {{ groupCards.length }} 组</span>

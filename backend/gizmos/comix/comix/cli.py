@@ -1,24 +1,8 @@
-"""无状态命令行入口：python -m comix.cli [--json] <command> [options]
+"""漫画管理命令行入口，命令结果以单行 JSON 输出，进度写入 stderr。
 
-设计要点：
-- 每次调用独立进程、独立数据库连接，无会话状态；
-- 进度与告警日志一律走 stderr，stdout 始终输出单行 UTF-8 JSON；
-  `--json` 用于非交互调用（如 Go 服务）：关闭多候选交互选择，并将意外异常转为 JSON 而非打印堆栈；
-- 退出码：0 成功，2 业务错误（未找到/需选择候选，stdout 返回 JSON error 与 candidates），1 意外异常。
-
-可用命令：
-    init                    建表并注册站点
-    sites                   列出可用站点
-    search <名称>            全站搜索候选
-    add <名称> [--site 站点] [--pick N] [--no-download] [--range 1-5,8] [--latest N]
-    add-url <站点> <URL> [--no-download] [--range 1-5,8] [--latest N]
-    list                    列出已登记漫画
-    chapters <comic_id>     查看漫画章节状态
-    download <comic_id> [--range 1-5,8] [--latest N] [--no-retry-failed]
-    update-check [--comic-id ID | --all] [--download] [--latest N]
-    delete <comic_id> [--keep-files]
-    clean                   回收中断残留（running 任务与 .downloading 临时目录）
-    sync [--comic-id ID | --all] [--no-covers] [--force-covers] [--no-register]
+--json 关闭交互选书。命令处理出现意外异常时，stderr 记录错误摘要，
+--json 模式另在 stdout 输出 JSON 错误，默认模式则在 stderr 显示堆栈。
+命令退出码为 0（成功）、2（未找到或需要选择候选）或 1（意外异常）。
 """
 
 from __future__ import annotations
@@ -26,6 +10,8 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+
+from util.common import log_stderr
 
 from . import db, scheduler
 from .scheduler import CandidateChoiceRequired, NotFound
@@ -43,38 +29,38 @@ def emit_error(message: str, extra: dict | None = None) -> None:
 
 
 def configure_utf8_stdio() -> None:
-    """强制 UTF-8 输出，保证 JSON 与日志编码一致（Windows 控制台默认 GBK）。"""
-    for stream in (sys.stdout, sys.stderr):
-        try:
-            stream.reconfigure(encoding="utf-8")
-        except Exception:
-            pass
-
-
-def log(msg: str) -> None:
-    """进度日志 → stderr（不污染 JSON stdout）。"""
-    print(msg, file=sys.stderr, flush=True)
+    """将支持重配置的标准流设为 UTF-8。"""
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if callable(reconfigure):
+            try:
+                reconfigure(encoding="utf-8")
+            except Exception:
+                pass
 
 
 def cmd_init(args: argparse.Namespace) -> None:
+    """初始化漫画表并注册站点。"""
     db.init_db()
     scheduler.ensure_sites()
     emit_ok({"message": "数据库表已创建，站点已注册", "sites": db.list_sites()})
 
 
 def cmd_sites(args: argparse.Namespace) -> None:
+    """列出已注册的站点。"""
     emit_ok({"sites": db.list_sites()})
 
 
 def cmd_search(args: argparse.Namespace) -> None:
+    """从各站点搜索漫画候选。"""
     result = scheduler.search_all(args.name)
     emit_ok({"keyword": args.name, **result})
 
 
 def _pick_interactively(candidates: list[dict]) -> int:
-    log("存在多个候选，请选择：")
+    log_stderr("存在多个候选，请选择：")
     for i, c in enumerate(candidates):
-        log(f"  [{i}] [{c['site_name']}] {c['title']}  {c['detail_url']}")
+        log_stderr(f"  [{i}] [{c['site_name']}] {c['title']}  {c['detail_url']}")
     while True:
         try:
             choice = input("输入序号回车: ").strip()
@@ -83,10 +69,11 @@ def _pick_interactively(candidates: list[dict]) -> int:
                 return idx
         except (ValueError, EOFError):
             pass
-        log("输入无效，请重新输入")
+        log_stderr("输入无效，请重新输入")
 
 
 def cmd_add(args: argparse.Namespace) -> None:
+    """按名称选定并登记漫画，可选下载章节。"""
     pick = args.pick
     try:
         result = scheduler.add_comic(
@@ -109,6 +96,7 @@ def cmd_add(args: argparse.Namespace) -> None:
 
 
 def cmd_add_url(args: argparse.Namespace) -> None:
+    """按站点详情页登记漫画，可选下载章节。"""
     emit_ok(scheduler.add_by_url(
         site_code=args.site,
         detail_url=args.url,
@@ -119,14 +107,17 @@ def cmd_add_url(args: argparse.Namespace) -> None:
 
 
 def cmd_list(args: argparse.Namespace) -> None:
+    """列出已登记漫画及章节统计。"""
     emit_ok({"comics": scheduler.list_comics()})
 
 
 def cmd_chapters(args: argparse.Namespace) -> None:
+    """列出指定漫画的章节状态。"""
     emit_ok(scheduler.list_chapters(args.comic_id))
 
 
 def cmd_download(args: argparse.Namespace) -> None:
+    """按范围增量下载未完成的章节。"""
     emit_ok(scheduler.download_comic(
         args.comic_id,
         range_spec=args.range,
@@ -136,6 +127,7 @@ def cmd_download(args: argparse.Namespace) -> None:
 
 
 def cmd_update_check(args: argparse.Namespace) -> None:
+    """检查连载更新，可选下载新章节。"""
     emit_ok(scheduler.check_updates(
         comic_id=args.comic_id,
         all_comics=args.all,
@@ -145,6 +137,7 @@ def cmd_update_check(args: argparse.Namespace) -> None:
 
 
 def cmd_delete(args: argparse.Namespace) -> None:
+    """删除漫画登记，可选保留本地文件。"""
     emit_ok(scheduler.delete_comic(args.comic_id, keep_files=args.keep_files))
 
 
@@ -155,10 +148,7 @@ def cmd_clean(args: argparse.Namespace) -> None:
 
 
 def cmd_sync(args: argparse.Namespace) -> None:
-    """按站点章节列表补齐/重排本地章节，并可选校验修复封面。
-
-    站点章节排序变化或本地漏登记时，用于校正 chapter_no 与登记记录，已下载文件不受影响。
-    """
+    """按站点顺序校正章节登记，可选补登章节或修复封面。"""
     result = scheduler.sync_comics(
         comic_id=args.comic_id,
         all_comics=args.all,
@@ -266,8 +256,8 @@ def main(argv: list[str] | None = None) -> int:
     except NotFound as exc:
         emit_error(str(exc))
         return 2
-    except Exception as exc:  # 意外异常：输出错误信息与堆栈（stderr）
-        log(f"意外错误: {type(exc).__name__}: {exc}")
+    except Exception as exc:
+        log_stderr(f"意外错误: {type(exc).__name__}: {exc}")
         if args.json:
             emit_error(f"{type(exc).__name__}: {exc}")
         else:

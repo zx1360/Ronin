@@ -42,6 +42,7 @@ class _AlbumPageState extends ConsumerState<AlbumPage>
   @override
   void initState() {
     super.initState();
+    // 同步滑动与程序跳页后的活动索引，收起输入焦点并通知清理页启停读取。
     _tabs.addListener(() {
       if (_tab == _tabs.index) return;
       FocusManager.instance.primaryFocus?.unfocus();
@@ -71,7 +72,9 @@ class _AlbumPageState extends ConsumerState<AlbumPage>
     final busy = ref.watch(albumActionsProvider);
     final tags = ref.watch(tagTreeProvider).value ?? const <Tag>[];
     final tagById = {for (final tag in tags) tag.id: tag};
+    // 照片端操作发布 albumEditsProvider 事件，检索控制器订阅后按变更刷新结果。
     final search = ref.watch(albumSearchControllerProvider.notifier);
+    // 筛选栏与抽屉共用照片筛选状态，条件变化后清空旧结果的多选。
     ref.listen(albumFilterProvider, (previous, next) {
       if (previous?.jumpMonth != next.jumpMonth) _photoJump++;
       _clearSelection();
@@ -121,6 +124,7 @@ class _AlbumPageState extends ConsumerState<AlbumPage>
                 ),
               ],
       ),
+      // 照片页负责抽屉入口和 Scaffold 底部批量栏，检索页在自己的内容区处理多选。
       drawer: const AlbumTagTreePanel(),
       drawerEnableOpenDragGesture: _tab == 0 && !busy,
       body: SafeArea(
@@ -616,6 +620,6 @@ class _AlbumPageState extends ConsumerState<AlbumPage>
 
   void _snack(String message) {
     if (!mounted) return;
-    displaySnackBar(context, message);
+    showSnackBar(context, message);
   }
 }

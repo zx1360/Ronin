@@ -27,6 +27,7 @@ function open() {
   return database;
 }
 
+/** 通过 getAll 读取全部草稿，put 写入带 ID 的草稿，delete 按 ID 删除。 */
 export async function draftStore(action, value) {
   const db = await open();
   return new Promise((resolve, reject) => {

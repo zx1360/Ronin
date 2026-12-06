@@ -9,11 +9,6 @@ import (
 	"math/bits"
 	"os"
 	"sort"
-
-	// 纯 Go 进程内计算，读取画廊 Preview/Thumb 派生图（缺失时回退原图），GIF 取首帧，标准库解码器即可覆盖。
-	_ "image/gif"
-	_ "image/jpeg"
-	_ "image/png"
 )
 
 // PHashUnavailable 表示图像无法解码：同样落库，避免每次 reconcile 重复尝试。
@@ -60,7 +55,6 @@ func HammingDistance(a, b int64) int {
 	return bits.OnesCount64(uint64(a) ^ uint64(b))
 }
 
-// decodeImage 打开并解码图片文件。
 func decodeImage(path string) (image.Image, error) {
 	f, err := os.Open(path)
 	if err != nil {

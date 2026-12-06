@@ -6,21 +6,16 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:torrid/core/modals/confirm_modal.dart';
+import 'package:torrid/core/modals/confirm_dialog.dart';
 import 'package:torrid/core/modals/snack_bar.dart';
 import 'package:torrid/features/gallery/models/image_edit.dart';
 import 'package:torrid/features/gallery/models/media_asset.dart';
 import 'package:torrid/features/gallery/providers/gallery_providers.dart';
+import 'package:torrid/features/gallery/widgets/crop_overlay_painter.dart';
 import 'package:torrid/features/gallery/widgets/main_widgets/image_dimension_loader.dart';
 import 'package:torrid/providers/api_client/api_client_provider.dart';
 
-/// 图片裁切与旋转页。
-///
-/// 坐标与交互不变量：
-/// - `_edit.crop` 始终使用**未旋转原图像素坐标**，手势层与原图同置于 `RotatedBox` 内并经 `_canvasKey`
-///   做 `globalToLocal` 映射，因此任意旋转角度下的边缘/角点拖动方向都与屏幕视觉一致；
-/// - 缩放查看模式（`_panMode`）下移除裁切热区以避免与 `InteractiveViewer` 手势冲突；
-/// - 触控热区尺寸除以当前缩放倍数 `zoom`，保证放大后的角点与边框维持恒定屏幕可点面积。
+/// 用未旋转的原图像素坐标保存裁切框，旋转单独记录。
 class ImageEditorPage extends ConsumerStatefulWidget {
   final MediaAsset asset;
   const ImageEditorPage({super.key, required this.asset});
@@ -101,11 +96,11 @@ class _ImageEditorPageState extends ConsumerState<ImageEditorPage> {
             restore ? null : _edit.encode(_imageSize!),
           );
       if (mounted) {
-        displaySnackBar(context, '编辑已保存，原文件将在后端执行编辑时更新');
+        showSnackBar(context, '编辑已保存，原文件将在后端执行编辑时更新');
         Navigator.pop(context);
       }
     } catch (e) {
-      if (mounted) displaySnackBar(context, '保存失败: $e');
+      if (mounted) showSnackBar(context, '保存失败: $e');
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -113,7 +108,7 @@ class _ImageEditorPageState extends ConsumerState<ImageEditorPage> {
 
   Future<void> _restore() async {
     final ok = await showConfirmDialog(
-      context: context,
+      context,
       title: '清除待执行的编辑',
       content: '清除旋转和裁切参数；已由后端执行的编辑不会撤销。',
       confirmText: '清除',
@@ -187,6 +182,7 @@ class _ImageEditorPageState extends ConsumerState<ImageEditorPage> {
           ? const Center(child: CircularProgressIndicator())
           : Padding(
               padding: const EdgeInsets.all(24),
+              // 查看模式开启平移和缩放并移除裁切热区，返回裁切时沿用当前视图变换。
               child: InteractiveViewer(
                 transformationController: _transform,
                 panEnabled: _panMode,
@@ -278,6 +274,7 @@ class _ImageEditorPageState extends ConsumerState<ImageEditorPage> {
     final crop = _edit.cropFor(_imageSize!);
     final scale = painted.width / _imageSize!.width;
     final zoom = _transform.value.getMaxScaleOnAxis();
+    // 热区尺寸除以 zoom，保持角点和边框的屏幕命中范围。
     final handleSize = 44 / zoom;
     final edgeSize = 32 / zoom;
     final rect = Rect.fromLTWH(
@@ -288,7 +285,7 @@ class _ImageEditorPageState extends ConsumerState<ImageEditorPage> {
     );
     return [
       Positioned.fill(
-        child: IgnorePointer(child: CustomPaint(painter: _CropPainter(rect))),
+        child: IgnorePointer(child: CustomPaint(painter: CropOverlayPainter(rect))),
       ),
       if (!_panMode && !_saving) ...[
         _zone(
@@ -367,6 +364,7 @@ class _ImageEditorPageState extends ConsumerState<ImageEditorPage> {
       key: ValueKey('crop-${target.name}'),
       dragStartBehavior: DragStartBehavior.down,
       behavior: HitTestBehavior.opaque,
+      // 将触点逆投影到旋转画布，再用绘制比例把相对起点的位移换算为原图像素。
       onPanStart: (d) {
         _dragStart = _local(d.globalPosition);
         _dragCrop = _edit.cropFor(_imageSize!);
@@ -389,6 +387,7 @@ class _ImageEditorPageState extends ConsumerState<ImageEditorPage> {
     ),
   );
 
+  // 每次用拖动起始矩形计算新边界，整体移动保持尺寸，调整边缘时限制最小宽高和图像边界。
   void _drag(_DragTarget target, Offset delta) {
     final original = _dragCrop!;
     final size = _imageSize!;
@@ -442,37 +441,4 @@ class _ImageEditorPageState extends ConsumerState<ImageEditorPage> {
       ),
     );
   }
-}
-
-class _CropPainter extends CustomPainter {
-  final Rect rect;
-  _CropPainter(this.rect);
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final mask = Path()
-      ..fillType = PathFillType.evenOdd
-      ..addRect(Offset.zero & size)
-      ..addRect(rect);
-    canvas.drawPath(mask, Paint()..color = Colors.black54);
-    canvas.drawRect(
-      rect,
-      Paint()
-        ..color = Colors.white
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2,
-    );
-    final grid = Paint()
-      ..color = Colors.white38
-      ..strokeWidth = 0.5;
-    for (var i = 1; i < 3; i++) {
-      final x = rect.left + rect.width * i / 3,
-          y = rect.top + rect.height * i / 3;
-      canvas.drawLine(Offset(x, rect.top), Offset(x, rect.bottom), grid);
-      canvas.drawLine(Offset(rect.left, y), Offset(rect.right, y), grid);
-    }
-  }
-
-  @override
-  bool shouldRepaint(_CropPainter old) => old.rect != rect;
 }

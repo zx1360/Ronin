@@ -1,4 +1,4 @@
-// 验证时迹远端修订备份同步在 PUT 收到 Dio HTTP 409 冲突时会重新拉取并自动重试一次。
+// 时迹备份遇到修订冲突时重新拉取，再提交一次。
 
 import 'dart:io';
 
@@ -63,6 +63,7 @@ class _ConflictOnceClient extends ApiClient {
 }
 
 void main() {
+  // 首次 PUT 返回 409，断言只增加一次拉取与一次提交。
   test('syncTraceBackup 在 PUT 返回 Dio 409 时自动重拉并重试一次', () async {
     final dir = await Directory.systemTemp.createTemp('torrid-trace-');
     final db = AppDatabase(NativeDatabase.createInBackground(File('${dir.path}/t.sqlite')));

@@ -1,9 +1,10 @@
 // Booklet 打卡概览月历视图：按月网格展示每日完成度色块、留言圆点、心情及单日详情弹窗。
 import 'package:flutter/material.dart';
 import 'package:torrid/app/theme/theme_book.dart';
+import 'package:torrid/core/utils/formatters.dart';
 import 'package:torrid/features/booklet/models/record.dart';
 import 'package:torrid/features/booklet/models/style.dart';
-import 'package:torrid/features/booklet/widgets/routine/overview/constants/global_constants.dart';
+import 'package:torrid/features/booklet/widgets/routine/overview/booklet_theme_constants.dart';
 import 'package:torrid/core/utils/util.dart';
 
 /// 按月倒序展示打卡记录日历；传入 [selectedTaskId] 时仅以该任务的完成状态着色。
@@ -166,7 +167,7 @@ class CheckinCalendar extends StatelessWidget {
       !date.isAfter(end);
       date = DateTime(date.year, date.month, date.day + 1)
     ) {
-      monthGroups.putIfAbsent(monthFormatter.format(date), () => []).add(date);
+      monthGroups.putIfAbsent(formatCnMonth(date), () => []).add(date);
     }
 
     return Column(

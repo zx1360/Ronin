@@ -5,14 +5,14 @@ import Card from '../../components/Card.vue';
 import Placeholder from '../../components/Placeholder.vue';
 import MoodSelect from '../../components/MoodSelect.vue';
 import ImagePicker from '../../components/ImagePicker.vue';
-import { imageUrl, moodText } from '../../user-data/store.js';
+import { imageUrl, moodText } from '../../user-data/use-user-data.js';
 import { formatTime } from '../../utils.js';
 import MarkdownText from './markdown.vue';
 import { useEssayBoard } from './board.js';
 
 const {
   loading, busy, error, refresh,
-  tab, query, year, years, labelFilter, sort, showHidden, filtered, page, limit,
+  tab, query, year, years, labelFilter, sort, showHidden, filtered, page, limit, showMore,
   detailId, detail, labels, labelName, labelCount,
   drafts, draftError, loadDrafts, editor, original, draftStatus, preview, files,
   openEditor, closeEditor, discardDraft, publish, saveAsNew, removeEssay,
@@ -46,7 +46,7 @@ const detailMeta = (row) => [
         </label>
         <div class="row">
           <span class="small muted">{{ formatTime(editor.date) }} · {{ editor.content.trim().length }} 字</span>
-          <span class="spacer"></span>
+          <span class="grow"></span>
           <button type="button" class="sm" @click="preview = !preview">{{ preview ? '继续编辑' : 'Markdown 预览' }}</button>
         </div>
         <MarkdownText v-if="preview" :text="editor.content" />
@@ -66,7 +66,7 @@ const detailMeta = (row) => [
         <div class="row">
           <MoodSelect v-model="editor.mood" />
           <span class="small muted" role="status">{{ draftStatus }}</span>
-          <span class="spacer"></span>
+          <span class="grow"></span>
           <button v-if="original" type="button" :disabled="busy" @click="saveAsNew">另存为新随笔</button>
           <button type="button" :disabled="busy" @click="closeEditor">收起并保留草稿</button>
           <button class="primary" :disabled="busy || loading">{{ busy ? '保存中…' : '保存随笔' }}</button>
@@ -120,7 +120,7 @@ const detailMeta = (row) => [
               <span v-if="e.messages.length" class="muted">{{ e.messages.length }} 条留言</span>
             </div>
           </article>
-          <button v-if="limit < filtered.length" @click="limit += 20">加载更多（{{ filtered.length - limit }}）</button>
+          <button v-if="limit < filtered.length" @click="showMore">加载更多（{{ filtered.length - limit }}）</button>
         </Card>
         <Card v-if="detail" :title="detail.title || '随笔详情'" class="essay-detail">
           <template #actions>
@@ -248,7 +248,7 @@ const detailMeta = (row) => [
         <p class="essay-excerpt">{{ d.essay.content.slice(0, 160) }}</p>
         <div class="row">
           <span class="muted small">{{ d.original ? '编辑正式随笔' : '新随笔' }} · {{ d.essay.imgs.length }} 图</span>
-          <span class="spacer"></span>
+          <span class="grow"></span>
           <button :disabled="busy" @click="openEditor(null, d)">继续写作</button>
           <button class="danger" :disabled="busy" @click="discardDraft(d)">丢弃草稿</button>
         </div>

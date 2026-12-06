@@ -35,7 +35,6 @@ Android 通过局域网 HTTPS 和 API 密钥连接 Monarch。Northstar 只接受
    npm.cmd ci --prefix ops/web
    npm.cmd run build --prefix ops/web
    Set-Location backend
-   New-Item -ItemType Directory -Force cert | Out-Null
    go build ./cmd
    .\cmd.exe
    ```

@@ -35,6 +35,7 @@ class _AlbumTagTreePanelState extends ConsumerState<AlbumTagTreePanel> {
   Widget build(BuildContext context) {
     final tagsAsync = ref.watch(tagTreeProvider);
     final filter = ref.watch(albumFilterProvider);
+    // 快捷区随星标集合更新，选中态与树节点共用相册筛选条件。
     final favorites = ref.watch(favoriteTagsProvider);
 
     return Drawer(
@@ -316,6 +317,7 @@ class _AlbumTagTreePanelState extends ConsumerState<AlbumTagTreePanel> {
     );
   }
 
+  // 首次加载展开有子项的根节点和当前筛选标签的祖先，之后保留手动折叠。
   void _initExpanded(List<Tag> tags, List<String> selectedIds) {
     if (_expandInitialized) return;
     _expandInitialized = true;
@@ -331,6 +333,7 @@ class _AlbumTagTreePanelState extends ConsumerState<AlbumTagTreePanel> {
     }
   }
 
+  // 在线抽屉的标签增删改和移动直写服务端，统一使用 localFirst: false。
   Future<void> _handleMenu(String action, Tag tag) async {
     switch (action) {
       case 'add_child':

@@ -12,7 +12,7 @@ import PersonsTab from './persons.vue';
 import SearchTab from './search.vue';
 import DuplicatesTab from './duplicates.vue';
 import DeletedTab from './deleted.vue';
-import { mergeProgress } from './state.js';
+import { mergeProgress } from './progress.js';
 
 const TABS = [
   { key: 'overview', label: '概览' },
@@ -37,6 +37,7 @@ const disabled = computed(() => !!status.value && status.value.enabled === false
 const schemaMissing = computed(() => !!status.value && status.value.schema_ready === false);
 const capabilities = computed(() => status.value?.capabilities || []);
 
+// 暂停仅阻止待处理队列续轮询，运行中的侧车、批次或自管 Ollama 优先保持轮询。
 const active = computed(() => {
   const source = status.value;
   if (!source) return false;
@@ -48,6 +49,7 @@ const active = computed(() => {
   return Number(source.pending_total) > 0;
 });
 
+// 合并到同一轮的刷新请求共享两个标记，模型刷新请求保留到 load 取走。
 let diagnostics = true;
 let refreshModels = false;
 const load = async (signal) => {
@@ -71,6 +73,7 @@ const load = async (signal) => {
   } else {
     const reason = statusResult.reason;
     const message = reason?.message || '状态接口不可用';
+    // 静默轮询收到 HTTP 503 时升级为 statusError，显示状态接口不可用。
     if (reason?.status === 503 || !silent) statusError.value = message;
     else pollError.value = message;
   }

@@ -1,18 +1,15 @@
 // 随笔概览页的标签频次水平柱状图组件，按出现次数倒序展示前 10 个标签。
 import 'package:flutter/material.dart';
 import 'package:torrid/features/essay/models/essay.dart';
-import 'package:torrid/features/essay/models/label.dart';
 
 /// 统计 [essays] 中各标签的出现频次，并以最大值归一化宽度展示排名前 10 的标签分布。
 class LabelDistributionChart extends StatelessWidget {
   final List<Essay> essays;
-  final List<Label> labels;
   final Map<String, String> idMap;
 
   const LabelDistributionChart({
     super.key,
     required this.essays,
-    required this.labels,
     required this.idMap,
   });
 

@@ -1,4 +1,4 @@
-// 时迹「计时」工作台：展示进行中计时卡片、今日/本周投入概览、上次复用快捷条与场景栅格。
+// 时迹计时工作台，管理会话启停并按页面可见性刷新进行中的读数。
 
 import 'dart:async';
 import 'dart:math' as math;
@@ -84,14 +84,14 @@ class _TraceDeskState extends State<TraceDesk> {
         ? await widget.store.stop(session)
         : await widget.store.finish(session, duration);
     if (!mounted) return;
-    displaySnackBar(
+    showSnackBar(
       context,
       '已保存 ${traceDuration(saved.endedMs! - saved.startedMs)}',
       action: SnackBarAction(
         label: '编辑',
         onPressed: () async {
           await traceAction(context, () async {
-            // 结束后的 SnackBar 停留期间记录可能再次变更，打开编辑器前重读最新版本。
+            // 点击结束提示中的「编辑」时重读会话，避免用旧版本编辑，已删除则跳过。
             final latest = await widget.store.sessionById(saved.id);
             if (mounted && latest != null) {
               await openTraceEditor(context, latest.sceneId, session: latest);
@@ -102,6 +102,7 @@ class _TraceDeskState extends State<TraceDesk> {
     );
   });
 
+  // 详情只保存编辑，修正时长后结束计时，丢弃则在确认后软删会话。
   Future<void> _options(TraceSession session, _TimerAction action) async {
     switch (action) {
       case _TimerAction.details:
@@ -397,6 +398,7 @@ class _DeskArt extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    // 用固定坐标绘制概览插画，缩放到画布尺寸后将风景裁进拱窗。
     canvas.scale(size.width / 116, size.height / 94);
     final paint = Paint()..isAntiAlias = true;
     final window = RRect.fromRectAndCorners(
@@ -537,6 +539,7 @@ class _RunningTimersState extends State<_RunningTimers>
         _routeActive &&
         (_tabs?.index ?? 0) == 0 &&
         (lifecycle == null || lifecycle == AppLifecycleState.resumed);
+    // 每次恢复可见时重新采样，离开时使尚未返回的采样失效。
     if (visible && _timer == null) {
       unawaited(_sampleClock(++_generation));
       _timer = Timer.periodic(

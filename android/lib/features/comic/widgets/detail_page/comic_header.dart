@@ -6,7 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:torrid/features/comic/models/comic_info.dart';
 import 'package:torrid/features/comic/providers/download_task_provider.dart';
 import 'package:torrid/features/comic/widgets/comic_cover_image.dart';
-import 'package:torrid/core/modals/confirm_modal.dart';
+import 'package:torrid/core/modals/confirm_dialog.dart';
 import 'package:torrid/core/modals/snack_bar.dart';
 
 /// 漫画详情页顶部概览卡片；[isLocal] 决定右下角操作为彻底删除本地漫画或入队离线下载。
@@ -58,7 +58,7 @@ class ComicHeader extends ConsumerWidget {
                         ? TextButton.icon(
                             onPressed: () async {
                               final confirm = await showConfirmDialog(
-                                context: context,
+                                context,
                                 title: '删除漫画',
                                 content: '将从本地目录彻底删除本漫画。',
                                 danger: true,
@@ -77,7 +77,7 @@ class ComicHeader extends ConsumerWidget {
                         : TextButton.icon(
                             onPressed: () async {
                               final confirm = await showConfirmDialog(
-                                context: context,
+                                context,
                                 title: '下载漫画',
                                 content: '将本漫画加入下载任务，支持后台与中断续传。',
                               );
@@ -88,7 +88,7 @@ class ComicHeader extends ConsumerWidget {
 
                               if (!context.mounted) return;
                               if (task == null) {
-                                displaySnackBar(context, '该漫画已有进行中的下载任务');
+                                showSnackBar(context, '该漫画已有进行中的下载任务');
                                 return;
                               }
                             },

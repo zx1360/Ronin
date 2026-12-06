@@ -1,4 +1,4 @@
-// 随笔新建与编辑页：防抖自动落盘本机草稿、监听生命周期与返回拦截，并在保存时原子迁入草稿图片。
+// 随笔编辑器在本机暂存草稿与新增图片，保存随笔时才将附件迁入正式目录。
 import 'dart:async';
 import 'dart:io';
 
@@ -6,7 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:torrid/app/theme/theme_book.dart';
-import 'package:torrid/core/modals/confirm_modal.dart';
+import 'package:torrid/core/modals/confirm_dialog.dart';
 import 'package:torrid/core/modals/snack_bar.dart';
 import 'package:torrid/core/models/mood.dart';
 import 'package:torrid/core/utils/util.dart';
@@ -14,13 +14,13 @@ import 'package:torrid/core/widgets/mood_selector/mood_selector.dart';
 import 'package:torrid/features/essay/models/essay.dart';
 import 'package:torrid/features/essay/models/essay_draft.dart';
 import 'package:torrid/features/essay/providers/essay_data_provider.dart';
-import 'package:torrid/features/essay/providers/status_provider.dart';
+import 'package:torrid/features/essay/providers/essay_derived_providers.dart';
 import 'package:torrid/features/essay/services/essay_draft_store.dart';
 import 'package:torrid/features/essay/widgets/label_selector.dart';
 import 'package:torrid/features/essay/widgets/label_editor.dart';
 import 'package:torrid/features/essay/widgets/write/image_preview.dart';
 
-/// 随笔编辑器；传入 [draft] 续写草稿，传入 [original] 编辑已有随笔，均为空则新建。
+/// 有 [draft] 时续写草稿，否则按 [original] 编辑已有随笔或新建。
 class EssayWritePage extends ConsumerStatefulWidget {
   final EssayDraft? draft;
   final Essay? original;
@@ -91,6 +91,7 @@ class _EssayWritePageState extends ConsumerState<EssayWritePage>
     updatedAt: DateTime.now(),
   );
 
+  // 连续编辑合并为一次防抖保存，退后台或尝试返回时立即保存当前快照。
   void _changed() {
     _autosave?.cancel();
     setState(() => _status = '正在编辑…');
@@ -132,6 +133,7 @@ class _EssayWritePageState extends ConsumerState<EssayWritePage>
     if (mounted) Navigator.pop(context);
   }
 
+  // 返回前须保存成功，写盘失败时保留编辑页供重试。
   Future<void> _leave() async {
     if (_busy) return;
     FocusManager.instance.primaryFocus?.unfocus();
@@ -146,13 +148,13 @@ class _EssayWritePageState extends ConsumerState<EssayWritePage>
   }
 
   void _error(Object error) {
-    if (mounted) displaySnackBar(context, '$error');
+    if (mounted) showSnackBar(context, '$error');
   }
 
   Future<void> _discard() async {
     if (_busy) return;
     final confirmed = await showConfirmDialog(
-      context: context,
+      context,
       title: '丢弃草稿',
       content: _draft.original == null
           ? '确认丢弃这份草稿及其图片？'
@@ -176,6 +178,7 @@ class _EssayWritePageState extends ConsumerState<EssayWritePage>
     }
   }
 
+  // 每导入一张就写入草稿快照，附件引用指向当前草稿的独立目录。
   Future<void> _pickImage() async {
     setState(() => _busy = true);
     try {
@@ -208,6 +211,7 @@ class _EssayWritePageState extends ConsumerState<EssayWritePage>
     setState(() => _busy = true);
     try {
       if (!await _persist()) return;
+      // 编辑沿用原随笔日期和比对基准，新建使用保存时间。发布失败时保留草稿供重试。
       final base = _draft.original;
       final essay = await _store.publish(
         _draft.essay.copyWith(
@@ -223,6 +227,7 @@ class _EssayWritePageState extends ConsumerState<EssayWritePage>
       );
       await _close();
       try {
+        // 发布成功后清理暂存目录，发布失败时存储层尝试回收本次迁入的正式附件。
         await _store.cleanImages(essay.id);
       } catch (_) {}
     } catch (e) {
@@ -234,7 +239,7 @@ class _EssayWritePageState extends ConsumerState<EssayWritePage>
 
   @override
   Widget build(BuildContext context) {
-    final labels = ref.watch(labelsProvider);
+    final labels = ref.watch(essayLabelsProvider);
     return PopScope(
       canPop: _allowPop,
       onPopInvokedWithResult: (didPop, result) {

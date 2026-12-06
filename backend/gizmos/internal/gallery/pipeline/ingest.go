@@ -142,7 +142,7 @@ func (p *ingestion) stage(ctx context.Context, path string) (result stagedMedia,
 		if err := unchangedSource(path, info); err != nil {
 			return result, err
 		}
-		err := p.moveToDeleted(path)
+		err := p.moveDuplicateToDeleted(path)
 		if err == nil {
 			removeRecord(record)
 		}
@@ -230,6 +230,8 @@ func (p *ingestion) publish(staged, dir, name, record string) (string, error) {
 		}
 		p.names[dir] = names
 	}
+	temp := record + ".tmp"
+	defer os.Remove(temp)
 	for suffix := 0; ; suffix++ {
 		candidate := name
 		if suffix > 0 {
@@ -240,8 +242,6 @@ func (p *ingestion) publish(staged, dir, name, record string) (string, error) {
 			continue
 		}
 		rel := filepath.Join(filepath.Base(dir), candidate)
-		temp := record + ".tmp"
-		defer os.Remove(temp)
 		if err := os.WriteFile(temp, []byte(rel), 0o600); err != nil {
 			return "", err
 		}

@@ -16,7 +16,6 @@ from . import config
 
 # 本地时间文本表达式，与 Go 侧 dbutil 的存储格式一致
 NOW_SQL = "strftime('%Y-%m-%d %H:%M:%f', 'now', 'localtime')"
-_NOW = NOW_SQL
 
 BUSY_TIMEOUT_SEC = 10
 
@@ -84,8 +83,6 @@ def normalize_title(title: str) -> str:
     text = re.sub(r"[\s\-—_|/\\:：()（）\[\]【】.。·、，,！!？?~～*＊]", "", text)
     return text
 
-# 站点
-
 
 def register_site(code: str, name: str, base_url: str) -> int:
     """注册或更新站点适配器，返回 comic_sites.id。"""
@@ -109,17 +106,17 @@ def _site_row(row: dict) -> dict:
 
 
 def list_sites() -> list[dict]:
+    """按 ID 列出已注册的站点。"""
     with connect() as conn:
         rows = conn.execute("SELECT * FROM comic_sites ORDER BY id").fetchall()
     return [_site_row(r) for r in rows]
 
 
 def get_site_by_code(code: str) -> dict | None:
+    """按站点代码查询注册记录。"""
     with connect() as conn:
         row = conn.execute("SELECT * FROM comic_sites WHERE code = ?", (code,)).fetchone()
     return _site_row(row) if row is not None else None
-
-# 漫画
 
 
 def insert_comic(
@@ -151,6 +148,7 @@ def insert_comic(
 
 
 def find_comic_by_site(site_id: int, site_comic_id: str) -> dict | None:
+    """按站点与站内漫画标识查询登记记录。"""
     with connect() as conn:
         return conn.execute(
             "SELECT * FROM comics WHERE site_id = ? AND site_comic_id = ?",
@@ -174,6 +172,7 @@ def find_comics_by_title(title: str) -> list[dict]:
 
 
 def get_comic(comic_id: int) -> dict | None:
+    """按漫画 ID 查询记录，并附带站点名称和代码。"""
     with connect() as conn:
         return conn.execute(
             """
@@ -187,6 +186,7 @@ def get_comic(comic_id: int) -> dict | None:
 
 
 def list_comics() -> list[dict]:
+    """按漫画 ID 列出登记记录及其站点信息。"""
     with connect() as conn:
         return conn.execute(
             """
@@ -244,7 +244,7 @@ def update_comic_meta(
         )
 
 
-def set_cover_url(comic_id: int, cover_url: str, force: bool = False) -> None:
+def set_cover_url(comic_id: int, cover_url: str, *, force: bool = False) -> None:
     """写入站点封面地址；空值忽略，默认仅在原值为空时回填，force=True 时覆盖。"""
     if not cover_url:
         return
@@ -263,8 +263,6 @@ def delete_comic(comic_id: int) -> bool:
     """删除漫画及其章节、图片索引与下载任务（级联），返回是否删除成功。"""
     with connect() as conn:
         return conn.execute("DELETE FROM comics WHERE id = ?", (comic_id,)).rowcount > 0
-
-# 章节
 
 
 def insert_chapters(
@@ -378,6 +376,7 @@ def insert_chapters(
 
 
 def list_chapters(comic_id: int) -> list[dict]:
+    """按章节序号列出指定漫画的章节。"""
     with connect() as conn:
         return conn.execute(
             "SELECT * FROM comic_chapters WHERE comic_id = ? ORDER BY chapter_no",
@@ -398,8 +397,6 @@ def chapters_to_download(comic_id: int) -> list[dict]:
             """,
             (comic_id,),
         ).fetchall()
-
-# 下载任务
 
 
 def start_task(comic_id: int, chapter_id: int) -> None:
@@ -464,8 +461,6 @@ def recover_running_tasks(comic_id: int | None = None) -> int:
         args = (comic_id,)
     with connect() as conn:
         return conn.execute(sql, args).rowcount
-
-# 图片记录（供 Go/Flutter 系统读取图片路径与宽高）
 
 
 def set_cover_image(comic_id: int, cover_path: str, *, force: bool = False) -> None:

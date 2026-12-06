@@ -2,6 +2,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:torrid/core/modals/snack_bar.dart';
 
 /// 拦截系统返回事件，支持先关闭页内浮层再双击退出的交互约束。
 class BackHandler extends StatefulWidget {
@@ -41,13 +42,13 @@ class _BackHandlerState extends State<BackHandler> {
         }
 
         _lastPressedTime = now;
-        // displaySnackBar 未暴露 floating 样式，此处需悬浮显示以免贴底遮挡全屏背景。
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('再按一次返回键退出应用'),
-            duration: BackHandler._exitTimeout,
-            behavior: SnackBarBehavior.floating,
-          ),
+        // 悬浮提示避免遮挡全屏背景底部。
+        showSnackBar(
+          context,
+          '再按一次返回键退出应用',
+          behavior: SnackBarBehavior.floating,
+          duration: BackHandler._exitTimeout,
+          replaceCurrent: false,
         );
       },
       child: widget.child,

@@ -5,7 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:torrid/features/gallery/models/image_edit.dart';
 import 'package:torrid/features/gallery/models/media_asset.dart';
 import 'package:torrid/features/gallery/providers/gallery_providers.dart';
-import 'package:torrid/features/gallery/widgets/main_widgets/network_image_widget.dart';
+import 'package:torrid/features/gallery/widgets/main_widgets/gallery_image_view.dart';
 import 'package:torrid/features/gallery/widgets/main_widgets/gallery_video.dart';
 import 'package:torrid/providers/api_client/api_client_provider.dart';
 
@@ -39,7 +39,7 @@ class MediaItemView extends ConsumerWidget {
     if (asset.isImage) {
       final apiClient = ref.watch(apiClientManagerProvider);
       final imageUrl = galleryMediaUrl(apiClient.baseUrl, asset);
-      return NetworkImageWidget(
+      return GalleryImageView(
         key: ValueKey((asset.id, filesRevision)),
         imageUrl: imageUrl,
         asset: asset,

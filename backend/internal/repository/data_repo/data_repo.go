@@ -1,9 +1,5 @@
 // Package data_repo 提供随笔（essay）、打卡（booklet）与时迹（trace）备份的数据访问。
-//
-// 随笔与打卡写入按 updated_at 逐行合并，删除使用持久化 tombstone；数组与对象列统一存 JSON 文本。
 package data_repo
-
-// 本文件负责随笔与打卡的全量读取，以及附件图片引用集合的收集。
 
 import (
 	"encoding/json"

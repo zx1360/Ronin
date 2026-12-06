@@ -1,14 +1,4 @@
-"""侧车目录解析与模型文件名真源。
-
-所有产物统一放在 tools/ai/ 下，便于整体删除与迁移；本模块的路径函数均为纯只读，
-不自动创建目录，保证 `--probe` 无写盘副作用。
-
-目录布局：
-    tools/ai/.python/              可选本地基础 Python（未传 -Python 时供 install.ps1 优先选用）
-    tools/ai/.venv/                独立虚拟环境（可整个删除回滚）
-    tools/ai/models/siglip/        SigLIP 2 双塔 ONNX + 分词器
-    tools/ai/models/buffalo_l/     SCRFD / ArcFace 人脸检测与识别模型
-"""
+"""统一解析侧车模型路径，供只读探测和模型加载使用。"""
 
 from __future__ import annotations
 

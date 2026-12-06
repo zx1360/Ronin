@@ -54,7 +54,7 @@ Future<void> shareMediaBatch(
     final files = <Map<String, String?>>[];
     for (var i = 0; i < unique.length; i++) {
       final asset = unique[i];
-      final name = path.basename(asset.filePath.replaceAll('\\', '/'));
+      final name = fileNameOf(asset.filePath);
       final safeName = name.isEmpty || name == '.' || name == '..'
           ? 'media'
           : name;

@@ -2,6 +2,7 @@ package model
 
 // 漫画、章节、图片清单及元数据更新请求模型。
 
+
 // ComicInfo 漫画概览；chapter_count / image_count 由 SQL 实时聚合。
 type ComicInfo struct {
 	ID           string `json:"id"`
@@ -23,7 +24,6 @@ type ChapterInfo struct {
 	Images       []ImageInfo `json:"images,omitempty"`
 }
 
-// ImageInfo 章节内的单张图片。
 type ImageInfo struct {
 	Path   string `json:"path"`
 	Width  int32  `json:"width"`

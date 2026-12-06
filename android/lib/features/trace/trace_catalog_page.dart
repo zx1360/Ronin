@@ -1,4 +1,4 @@
-// 时迹目录管理页：维护场景、场景下属事项及跨场景标签的创建、编辑、归档恢复与双策略软删除。
+// 时迹目录按场景管理事项，跨场景标签单独维护。
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -115,7 +115,7 @@ class TraceCatalogPage extends ConsumerWidget {
   }
 }
 
-// 单场景详情管理页：支持编辑场景信息、归档/恢复、双策略软删及维护下属事项（归档态禁止新建事项）。
+// 场景详情集中维护所属事项。归档保留记录，归档场景在此页暂停新增事项。
 class _SceneCatalog extends ConsumerWidget {
   const _SceneCatalog({required this.sceneId});
 
@@ -218,6 +218,7 @@ class _SceneCatalog extends ConsumerWidget {
     );
   }
 
+  // 存储层在事务内阻止归档或删除仍在计时的场景，也阻止删除计时引用的事项。
   Future<void> _toggleScene(
     BuildContext context,
     TraceStore store,
@@ -298,7 +299,8 @@ class _SceneCatalog extends ConsumerWidget {
   }
 }
 
-// 无历史记录时仅做一次性确认（以 keep 模式落软删墓碑）；存在历史记录时提供「保留并归并 / 连同记录删除」双选项。
+// keep 保留会话，删场景时归入「其他」，删事项时归回所属场景。
+// erase 连同关联会话软删。没有历史记录时，确认后直接用 keep。
 Future<TraceDeletion?> _confirmDeletion(
   BuildContext context, {
   required String name,

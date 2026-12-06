@@ -1,8 +1,4 @@
-"""依赖探测：报告 python 包与模型文件是否就位。
-
-刻意只使用 importlib.util.find_spec / importlib.metadata，
-不真正导入 onnxruntime、opencv 等重模块，因此探测本身是亚秒级的。
-"""
+"""探测 Python 依赖和模型文件，无需加载模型。"""
 
 from __future__ import annotations
 
@@ -34,6 +30,7 @@ PACKAGE_KEYS = [
 # 按此顺序取第一个已安装的版本号，避免探针结果只回退显示为 "installed"。
 ORT_DISTRIBUTIONS = ["onnxruntime-directml", "onnxruntime-gpu", "onnxruntime"]
 
+# preprocessor_config.json 可选，embedder.py 内置预处理默认值。
 SIGLIP_MODELS = {
     "siglip_vision": SIGLIP_VISION_FILE,
     "siglip_text": SIGLIP_TEXT_FILE,

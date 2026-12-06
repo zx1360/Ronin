@@ -1,14 +1,12 @@
 // 本机随笔草稿列表页：展示按编辑时间倒序排列的未发布草稿并进入续写。
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
+import 'package:torrid/core/utils/formatters.dart';
 import 'package:torrid/features/essay/pages/write_page.dart';
 import 'package:torrid/features/essay/services/essay_draft_store.dart';
 
 /// 随笔本机草稿箱，草稿不参与跨端同步与 AI 回顾。
 class EssayDraftsPage extends ConsumerWidget {
-  static final _updatedFmt = DateFormat('MM-dd HH:mm');
-
   const EssayDraftsPage({super.key});
 
   @override
@@ -44,7 +42,7 @@ class EssayDraftsPage extends ConsumerWidget {
                           overflow: TextOverflow.ellipsis,
                         ),
                         subtitle: Text(
-                          '${draft.original == null ? "新随笔" : "编辑原文"} · ${_updatedFmt.format(draft.updatedAt)}',
+                          '${draft.original == null ? "新随笔" : "编辑原文"} · ${formatShortDateTime(draft.updatedAt)}',
                         ),
                         onTap: () => Navigator.push(
                           context,

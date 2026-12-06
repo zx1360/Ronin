@@ -15,8 +15,18 @@ const MODES = [
   { value: 'refresh', label: '修复预览与缩略图', action: '开始修复', hint: '补齐或重建派生图片；原件缺失时报告问题并保留记录。' },
 ];
 
-// 由父级 tasks.vue 持有可变 form 对象，在「任务与日志 / 媒体库维护」Tab 切换间保活表单输入。
 const props = defineProps({ form: { type: Object, required: true } });
+const emit = defineEmits(['update-field']);
+
+const formField = (field) => computed({
+  get: () => props.form[field],
+  set: (value) => emit('update-field', field, value),
+});
+const mode = formField('mode');
+const concurrency = formField('concurrency');
+const batch = formField('batch');
+const resizePreview = formField('resizePreview');
+const resizeThumb = formField('resizeThumb');
 
 const api = useApi();
 const { busy: starting, run } = useAction(api);
@@ -85,7 +95,7 @@ const start = async () => {
 
         <label class="field" style="max-width: 480px">
           运行模式
-          <select v-model="form.mode">
+          <select v-model="mode">
             <option v-for="item in MODES" :key="item.value" :value="item.value">{{ item.label }}</option>
           </select>
         </label>
@@ -97,22 +107,22 @@ const start = async () => {
           <div class="grid cols-2">
             <label class="field">
               并发数 (1-64)
-              <input type="number" min="1" max="64" required v-model.number="form.concurrency" />
+              <input type="number" min="1" max="64" required v-model.number="concurrency" />
             </label>
             <label class="field">
               批量大小 (1-5000)
-              <input type="number" min="1" max="5000" required v-model.number="form.batch" />
+              <input type="number" min="1" max="5000" required v-model.number="batch" />
             </label>
           </div>
 
           <div class="grid cols-2 mt-md" v-if="form.mode === 'refresh'">
             <label class="field">
               预览图最大边（0 = 不重建）
-              <input type="number" min="0" max="16384" required v-model.number="form.resizePreview" />
+              <input type="number" min="0" max="16384" required v-model.number="resizePreview" />
             </label>
             <label class="field">
               缩略图边长（0 = 不重建）
-              <input type="number" min="0" max="16384" required v-model.number="form.resizeThumb" />
+              <input type="number" min="0" max="16384" required v-model.number="resizeThumb" />
             </label>
           </div>
         </details>

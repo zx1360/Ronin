@@ -1,4 +1,4 @@
-// 画廊标签树算法单元测试：父子分组、孤儿兜底、排序、展开/搜索展平与成环安全祖先判定。
+// 标签树将孤儿归入根级，保留搜索命中的祖先，并在成环时终止遍历。
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:torrid/features/gallery/models/tag.dart';
@@ -28,6 +28,7 @@ void main() {
     tag('orphan', '孤儿', parentId: 'ghost', fullPath: '孤儿'),
   ];
 
+  // 根级接收孤儿，兄弟节点按媒体数或路径稳定排序。
   group('groupTagsByParent', () {
     test('根级 key 为空串，父级不存在的标签归到根级', () {
       final map = groupTagsByParent(tags);
@@ -37,7 +38,7 @@ void main() {
       expect(rootTags(map).length, 3, reason: '孤儿不能从界面上消失');
     });
 
-    test('同级按名称排序，可换成按路径排序', () {
+    test('同级按媒体数排序（同数按名称），可换成按路径排序', () {
       final items = [
         tag('x', 'B'),
         tag('y', 'A'),
@@ -63,6 +64,7 @@ void main() {
     });
   });
 
+  // 普通浏览遵循展开状态，搜索时沿可见路径强制展开。
   group('flattenTagTree', () {
     test('默认只展开已展开的节点', () {
       final nodes = flattenTagTree(groupTagsByParent(tags));
@@ -92,6 +94,7 @@ void main() {
     });
   });
 
+  // 名称或完整路径命中时，保留从根到命中节点的路径。
   group('matchedTagIds', () {
     test('命中项连同全部祖先一起保留', () {
       expect(matchedTagIds(tags, '论文'), {'leaf1', 'child1', 'root1'});
@@ -110,6 +113,7 @@ void main() {
     });
   });
 
+  // 祖先从近到远返回，成环时停止，自身也视为祖先。
   group('祖先判断', () {
     test('ancestorIds 由近及远', () {
       expect(ancestorIds(tagIndex(tags), 'leaf1'), {'child1', 'root1'});

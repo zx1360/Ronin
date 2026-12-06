@@ -1,11 +1,11 @@
-// 随笔树形标签选择器：支持按名称/路径搜索、层级展开收起、已选芯片栏与自定义行尾操作。
+// 按标签路径搜索并展示树形选择列表，展开状态与选中状态分别维护。
 import 'package:flutter/material.dart';
 import 'package:torrid/features/essay/models/label.dart';
 import 'package:torrid/features/essay/models/label_tree.dart';
 import 'package:torrid/features/essay/widgets/label_style.dart';
 
-/// 通用层级标签选择组件，初始化时自动展开已选标签的祖先链；
-/// 传入 [trailingBuilder] 可替换默认的复选框以复用为标签管理列表。
+/// 行点击交由调用方决定单选或多选，默认行尾复选框。
+/// [trailingBuilder] 可替换行尾控件，用于标签管理等场景。
 class LabelSelector extends StatefulWidget {
   final List<Label> labels;
   final List<String> selectedLabels;
@@ -48,6 +48,7 @@ class _LabelSelectorState extends State<LabelSelector> {
     if (oldWidget.labels.isEmpty && widget.labels.isNotEmpty) _revealSelected();
   }
 
+  // 沿祖先链展开已选标签，遇循环时停止回溯。
   void _revealSelected() {
     final byId = {for (final label in widget.labels) label.id: label};
     for (final id in widget.selectedLabels) {
@@ -69,12 +70,14 @@ class _LabelSelectorState extends State<LabelSelector> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    // 搜索保留命中路径及其祖先，清空查询后恢复手动展开状态。
     final paths = labelPaths(widget.labels);
     final nodes = flattenLabels(
       widget.labels,
       expanded: _expanded,
       query: _search.text,
     );
+    // 隐藏根及其后代仍可选，是否从业务视图排除整棵子树由调用方决定。
     final parents = <String, int>{};
     for (final label in widget.labels) {
       if (label.parentId case final parent?) {

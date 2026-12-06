@@ -5,7 +5,7 @@ import 'package:torrid/core/widgets/file_img_builder/file_img_builder.dart';
 /// 在随笔写作页以 3 列宫格展示已附图片，点击关闭角标回调 [onRemove] 传入对应索引。
 class ImagePreview extends StatelessWidget {
   final List<String> images;
-  final Function(int) onRemove;
+  final ValueChanged<int> onRemove;
 
   const ImagePreview({super.key, required this.images, required this.onRemove});
 

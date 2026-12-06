@@ -4,7 +4,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import 'package:torrid/features/booklet/models/record.dart';
 import 'package:torrid/features/booklet/models/style.dart';
-import 'package:torrid/features/booklet/providers/data_source_provider.dart';
+import 'package:torrid/features/booklet/providers/booklet_stream_providers.dart';
 import 'package:torrid/features/booklet/providers/style_provider.dart';
 import 'package:torrid/core/utils/util.dart';
 

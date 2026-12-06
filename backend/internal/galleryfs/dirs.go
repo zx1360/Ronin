@@ -87,11 +87,16 @@ func IsSafeFileName(name string) bool {
 		name != "." && !strings.ContainsAny(name, "/\\")
 }
 
-// ResolveUnderRoot 将相对路径解析到 root 下，并在路径存在时经符号链接校验防止越出根目录。
+var (
+	ErrInvalidRelativePath = errors.New("相对路径非法或越出根目录")
+	ErrPathOutsideRoot     = errors.New("路径越出根目录")
+)
+
+// ResolveUnderRoot 将相对路径解析为 root 下的绝对路径；已存在的目标还须通过符号链接校验。
 func ResolveUnderRoot(root, relPath string) (string, error) {
-	relative, ok := RelativePath(relPath)
-	if !ok {
-		return "", fmt.Errorf("相对路径非法或越出根目录: %s", relPath)
+	relative := filepath.Clean(filepath.FromSlash(relPath))
+	if relative == "." || !filepath.IsLocal(relative) {
+		return "", fmt.Errorf("%w: %s", ErrInvalidRelativePath, relPath)
 	}
 	absRoot, err := filepath.Abs(root)
 	if err != nil {
@@ -111,7 +116,7 @@ func ResolveUnderRoot(root, relPath string) (string, error) {
 	}
 	within, err := filepath.Rel(resolvedRoot, resolvedTarget)
 	if err != nil || within == "." || !filepath.IsLocal(within) {
-		return "", fmt.Errorf("路径越出根目录: %s", relPath)
+		return "", fmt.Errorf("%w: %s", ErrPathOutsideRoot, relPath)
 	}
 	return target, nil
 }

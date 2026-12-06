@@ -1,7 +1,5 @@
 // Gallery 离线整理主页面：单张媒体全屏浏览、手势旋转、快速拖拽打标、分组进入与软删除。
 
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,14 +9,15 @@ import 'package:torrid/features/gallery/models/image_edit.dart';
 import 'package:torrid/features/gallery/models/media_asset.dart';
 import 'package:torrid/features/gallery/models/media_orientation.dart';
 import 'package:torrid/features/gallery/models/tag.dart';
+import 'package:torrid/features/gallery/models/video_edit.dart';
+import 'package:torrid/features/gallery/pages/gallery_settings_page.dart';
 import 'package:torrid/features/gallery/pages/image_editor_page.dart';
-import 'package:torrid/features/gallery/pages/label_list_page.dart';
 import 'package:torrid/features/gallery/pages/media_detail_page.dart';
-import 'package:torrid/features/gallery/pages/medias_browser_page.dart';
-import 'package:torrid/features/gallery/pages/setting_page.dart';
+import 'package:torrid/features/gallery/pages/media_grid_page.dart';
+import 'package:torrid/features/gallery/pages/tag_list_page.dart';
 import 'package:torrid/features/gallery/pages/video_trimmer_page.dart';
 import 'package:torrid/features/gallery/providers/gallery_providers.dart';
-import 'package:torrid/features/gallery/widgets/main_widgets/content_widget.dart';
+import 'package:torrid/features/gallery/widgets/main_widgets/gallery_media_stage.dart';
 import 'package:torrid/features/gallery/widgets/preview_window_widget.dart';
 import 'package:torrid/features/gallery/widgets/tag_drag_overlay.dart';
 
@@ -32,27 +31,23 @@ String? _editSummary(MediaAsset media) {
       if (imageEdit.crop != null) '已裁切',
     ].join(' · ');
   }
+  final edit = VideoEdit.tryParse(params);
+  if (edit == null) return null;
+  final start = edit.startSeconds;
+  final end = edit.endSeconds;
   try {
-    final json = jsonDecode(params) as Map<String, dynamic>;
-    if (json['type'] == 'video') {
-      final start = (json['trim_start_sec'] as num?)?.toDouble();
-      final end = (json['trim_end_sec'] as num?)?.toDouble();
-      final parts = [
-        if (start != null && start > 0)
-          formatDuration(Duration(seconds: start.floor())),
-        if (end != null && end > 0)
-          formatDuration(Duration(seconds: end.floor())),
-      ];
-      return parts.isEmpty ? null : '剪辑 ${parts.join(' → ')}';
-    }
+    final parts = [
+      if (start != null && start > 0)
+        formatDuration(Duration(seconds: start.floor())),
+      if (end != null && end > 0)
+        formatDuration(Duration(seconds: end.floor())),
+    ];
+    return parts.isEmpty ? null : '剪辑 ${parts.join(' → ')}';
   } catch (_) {}
   return null;
 }
 
-/// Gallery 离线整理主页面。
-///
-/// 主队列按 `gallery_assets` 表的 `(group_id IS NULL, captured_at, id)` 升序排列；
-/// 处于组内浏览时由 [PopScope] 优先拦截返回键退回主队列。
+/// 在主队列或组内队列浏览媒体，提供方向切换、快捷打标和整理操作。
 class GalleryPage extends ConsumerStatefulWidget {
   const GalleryPage({super.key});
 
@@ -92,6 +87,7 @@ class _GalleryPageState extends ConsumerState<GalleryPage> {
     setState(() => _quarterTurns = _quarterTurns == 0 ? 1 : 0);
   }
 
+  // 只接收当前媒体的比例回调。同一媒体手动旋转后，以手动方向为准。
   void _onAspectRatio(String id, double ratio) {
     if (!mounted || ref.read(currentMediaAssetProvider)?.id != id) return;
     _ratioMediaId = id;
@@ -112,7 +108,7 @@ class _GalleryPageState extends ConsumerState<GalleryPage> {
             !ref.read(galleryBrowseSettingsProvider).autoOrientation,
           );
     } catch (error) {
-      if (mounted) displaySnackBar(context, '方向设置保存失败：$error');
+      if (mounted) showSnackBar(context, '方向设置保存失败：$error');
       return;
     }
     if (!mounted) return;
@@ -135,7 +131,7 @@ class _GalleryPageState extends ConsumerState<GalleryPage> {
 
     ref.listen(galleryWriteStatusProvider, (prev, next) {
       if (next == null || next == prev) return;
-      displaySnackBar(context, next);
+      showSnackBar(context, next);
       ref.read(galleryWriteStatusProvider.notifier).clear();
     });
 
@@ -148,6 +144,7 @@ class _GalleryPageState extends ConsumerState<GalleryPage> {
             ? _bottomBarHeight + (currentMedia == null ? 0 : _tagBarHeight)
             : 0);
 
+    // 组内返回先关闭组内队列，由主队列接管浏览。主队列允许退出页面。
     return PopScope(
       canPop: !inGroup,
       onPopInvokedWithResult: (didPop, _) {
@@ -165,7 +162,7 @@ class _GalleryPageState extends ConsumerState<GalleryPage> {
           body: Stack(
             children: [
               Positioned.fill(
-                child: ContentWidget(
+                child: GalleryMediaStage(
                   rotationQuarterTurns: _quarterTurns,
                   onAspectRatio: _onAspectRatio,
                   onToggleBars: _toggleBarsVisibility,
@@ -275,6 +272,7 @@ class _GalleryPageState extends ConsumerState<GalleryPage> {
         ref.watch(mediaGroupSizesProvider).value?[currentMedia?.groupId ??
             currentMedia?.id] ??
         0;
+    // 标签按钮把拖动生命周期和全局触点交给浮层，长按固定浮层，单击进入标签页。
     final buttons = [
       GestureDetector(
         behavior: HitTestBehavior.opaque,
@@ -428,7 +426,7 @@ class _GalleryPageState extends ConsumerState<GalleryPage> {
       _moreMenuItem(Icons.settings_outlined, '媒体管理设置', () {
         Navigator.of(
           context,
-        ).push(MaterialPageRoute(builder: (_) => const GallerySettingPage()));
+        ).push(MaterialPageRoute(builder: (_) => const GallerySettingsPage()));
       }),
     ];
   }
@@ -451,14 +449,14 @@ class _GalleryPageState extends ConsumerState<GalleryPage> {
   void _openLabelPage(BuildContext context, String mediaId) {
     Navigator.push(
       context,
-      MaterialPageRoute(builder: (_) => LabelListPage(mediaId: mediaId)),
+      MaterialPageRoute(builder: (_) => TagListPage(mediaId: mediaId)),
     );
   }
 
   void _openGridView(BuildContext context) {
     Navigator.push(
       context,
-      MaterialPageRoute(builder: (_) => const MediasBrowserPage()),
+      MaterialPageRoute(builder: (_) => const MediaGridPage()),
     );
   }
 
@@ -471,17 +469,18 @@ class _GalleryPageState extends ConsumerState<GalleryPage> {
           .read(mediaAssetListProvider.notifier)
           .markDeleted(media.id, deleted: !media.isDeleted);
     } catch (error) {
-      if (mounted) displaySnackBar(context, '操作失败：$error');
+      if (mounted) showSnackBar(context, '操作失败：$error');
     }
   }
 
+  // 菜单展示的是打开时的媒体。执行前重读当前项，校验 ID、图库和编辑资格。
   Future<void> _openMediaAction(MediaAsset shown, {bool edit = false}) async {
     final media = ref.read(currentMediaAssetProvider);
     if (media == null ||
         media.id != shown.id ||
         media.localLibraryId != shown.localLibraryId ||
         (edit && (media.isDeleted || (!media.isImage && !media.isVideo)))) {
-      displaySnackBar(context, '当前媒体已变化，请重新打开「更多」');
+      showSnackBar(context, '当前媒体已变化，请重新打开「更多」');
       return;
     }
     final target = await Navigator.push<MediaAsset>(
@@ -502,7 +501,7 @@ class _GalleryPageState extends ConsumerState<GalleryPage> {
     try {
       await ref.read(currentMediaAssetProvider.notifier).browseGroup(asset);
     } catch (error) {
-      if (mounted) displaySnackBar(context, '分组加载失败：$error');
+      if (mounted) showSnackBar(context, '分组加载失败：$error');
     }
   }
 

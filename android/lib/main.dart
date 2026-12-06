@@ -13,5 +13,5 @@ void main() async {
   await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
 
   // 关闭 Riverpod 默认失败重试，避免局域网离线或服务端拒绝时后台反复重发请求。
-  runApp(ProviderScope(retry: (_, _) => null, child: const MyApp()));
+  runApp(ProviderScope(retry: (_, _) => null, child: const TorridApp()));
 }

@@ -24,32 +24,25 @@ class ComicImage extends StatelessWidget {
             File(path),
             width: double.infinity,
             fit: BoxFit.fitWidth,
-            errorBuilder: (context, error, stackTrace) {
-              return Container(
-                width: double.infinity,
-                height: 64,
-                color: Colors.black12,
-                child: const Center(
-                  child: Icon(Icons.error, color: Colors.grey, size: 40),
-                ),
-              );
-            },
+            errorBuilder: _buildError,
           )
         : Image.network(
             path,
             headers: httpHeaders,
             width: double.infinity,
             fit: BoxFit.fitWidth,
-            errorBuilder: (context, error, stackTrace) {
-              return Container(
-                width: double.infinity,
-                height: 64,
-                color: Colors.black12,
-                child: const Center(
-                  child: Icon(Icons.error, color: Colors.grey, size: 40),
-                ),
-              );
-            },
+            errorBuilder: _buildError,
           );
+  }
+
+  Widget _buildError(BuildContext context, Object error, StackTrace? stackTrace) {
+    return Container(
+      width: double.infinity,
+      height: 64,
+      color: Colors.black12,
+      child: const Center(
+        child: Icon(Icons.error, color: Colors.grey, size: 40),
+      ),
+    );
   }
 }

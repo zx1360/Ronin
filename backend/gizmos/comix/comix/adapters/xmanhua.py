@@ -12,7 +12,7 @@ from __future__ import annotations
 import re
 from functools import cache
 from typing import TYPE_CHECKING
-from urllib.parse import quote, urljoin, urlparse
+from urllib.parse import quote, urljoin
 
 from fake_useragent import UserAgent
 from lxml import etree
@@ -24,6 +24,7 @@ from .base import BaseAdapter
 
 if TYPE_CHECKING:
     import requests
+    from lxml.etree import _Element
 
 # 详情页链接形如 /335xm/
 _DETAIL_RE = re.compile(r"/(\d+xm)/?$")
@@ -49,33 +50,24 @@ class XmanhuaAdapter(BaseAdapter):
         return h
 
     def search(self, name: str) -> list[ComicInfo]:
+        """用桌面版搜索页收集漫画候选。"""
         url = f"{self.base_url}search?title={quote(name)}"
         root = etree.HTML(self.get(url).text)
 
-        results: list[ComicInfo] = []
-        seen: set[str] = set()
-        for a in root.xpath("//a[@href]"):
-            m = _DETAIL_RE.search(a.get("href", ""))
-            if not m:
-                continue
-            cid = m.group(1)
-            if cid in seen:
-                continue
-            txt = "".join(a.xpath(".//text()")).strip()
-            title = txt or (a.get("title") or "").strip()
-            if not title:
-                continue
-            seen.add(cid)
-            results.append(
-                ComicInfo(
-                    title=title,
-                    detail_url=urljoin(self.base_url, f"/{cid}/"),
-                    site_comic_id=cid,
-                )
-            )
+        def read_title(link: _Element) -> str:
+            text = "".join(link.xpath(".//text()")).strip()
+            return text or (link.get("title") or "").strip()
+
+        results = self.collect_search_candidates(
+            root.xpath("//a[@href]"),
+            _DETAIL_RE,
+            "/{}/",
+            read_title,
+        )
         return self.normalize_match(results, name)
 
     def get_chapters(self, detail_url: str) -> ComicDetail:
+        """将详情页倒序章节还原为阅读顺序。"""
         root = etree.HTML(self.get(detail_url).text)
 
         comic_name_raw = root.xpath('//p[contains(@class, "detail-info-title")]/text()')
@@ -100,13 +92,10 @@ class XmanhuaAdapter(BaseAdapter):
         if not chapters:
             raise RuntimeError("未解析到章节列表，请检查页面结构是否变更")
 
-        m = _DETAIL_RE.search(urlparse(detail_url).path)
-        if not m:
-            raise RuntimeError("详情页链接格式不正确，无法提取漫画标识")
         comic = ComicInfo(
             title=comic_name,
             detail_url=detail_url,
-            site_comic_id=m.group(1),
+            site_comic_id=self.extract_detail_id(detail_url, _DETAIL_RE),
             cover_url=self.extract_cover_url(root, detail_url),
         )
         return ComicDetail(comic=comic, chapters=chapters)
@@ -154,7 +143,7 @@ class XmanhuaAdapter(BaseAdapter):
         decoded = self._decode_packer(text)
         if not decoded:
             direct = re.findall(
-                r"https?://[^\"'\s\\]+?\.(?:jpg|jpeg|png|webp)",
+                r"https?://[^\"'\s\\]+?" + self.IMAGE_EXTENSION_PATTERN,
                 text,
                 flags=re.IGNORECASE,
             )
@@ -202,6 +191,7 @@ class XmanhuaAdapter(BaseAdapter):
         return self._parse_ashx_response(resp.text)
 
     def _fetch_chapter_image_urls(self, chapter_url: str) -> tuple[list[str], int]:
+        """通过章节图片接口收集完整页序。"""
         def _attempt() -> tuple[list[str], int]:
             urls_map: dict[int, str] = {}
             with self.session() as session:

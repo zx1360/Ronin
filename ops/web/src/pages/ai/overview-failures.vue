@@ -1,5 +1,5 @@
 <script setup>
-// 概览页能力卡片展开的失败媒体抽屉：分页列出失败记录，支持目录定位与批量软删除。
+// 概览页能力卡片内展开列表，分页展示失败媒体，支持目录定位与批量软删除。
 
 import { onMounted } from 'vue';
 import { useApi } from '../../api.js';

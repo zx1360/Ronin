@@ -13,16 +13,15 @@ import (
 	"github.com/google/uuid"
 
 	"monarch/gizmos/internal/gallery/model"
-	"monarch/internal/config"
 	"monarch/internal/repository/ai_repo"
 	"monarch/internal/service/db"
+	"monarch/internal/testdb"
 )
 
 func initTempGalleryDB(t *testing.T) {
 	t.Helper()
 	dbFile := filepath.Join(t.TempDir(), "gallery_test.db")
-	schema := filepath.Join("..", "..", "..", "..", "references", "db", "sqlite.sql")
-	if err := db.InitGallery(config.DbConfig{File: dbFile, SchemaFile: schema}); err != nil {
+	if err := db.InitGallery(testdb.Config(dbFile)); err != nil {
 		t.Fatalf("InitGallery: %v", err)
 	}
 	t.Cleanup(func() { db.Close() })

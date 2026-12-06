@@ -50,6 +50,15 @@ func bindJSON[T any](c *gin.Context, target *T) bool {
 	return true
 }
 
+// bindRequestJSON 保留对话与回顾接口的 JSON 解析错误详情。
+func bindRequestJSON(c *gin.Context, target any) bool {
+	if err := c.ShouldBindJSON(target); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请求体解析失败: " + err.Error()})
+		return false
+	}
+	return true
+}
+
 // 非法 ID 必须整批拒绝，不能过滤成空列表后扩大为全库操作。
 func bodyUUIDs(c *gin.Context, field string, values []string) ([]uuid.UUID, bool) {
 	ids := make([]uuid.UUID, 0, len(values))
@@ -72,7 +81,7 @@ func bodyUUIDs(c *gin.Context, field string, values []string) ([]uuid.UUID, bool
 func pathUUID(c *gin.Context, param, label string) (uuid.UUID, bool) {
 	id, err := uuid.Parse(c.Param(param))
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": label + "非法"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": label + " 非法"})
 		return uuid.Nil, false
 	}
 	return id, true

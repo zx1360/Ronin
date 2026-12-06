@@ -3,7 +3,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:torrid/app/theme/theme_book.dart';
-import 'package:torrid/core/modals/confirm_modal.dart';
+import 'package:torrid/core/modals/confirm_dialog.dart';
 import 'package:torrid/core/utils/util.dart';
 import 'package:torrid/features/chat/models/chat_models.dart';
 import 'package:torrid/features/chat/providers/chat_providers.dart';
@@ -78,7 +78,7 @@ class ChatConversationDrawer extends ConsumerWidget {
     ChatConversation conversation,
   ) async {
     final confirmed = await showConfirmDialog(
-      context: context,
+      context,
       title: '删除对话',
       content: '删除「${conversation.title}」及其全部消息？该操作不可撤销。',
     );
@@ -90,7 +90,7 @@ class ChatConversationDrawer extends ConsumerWidget {
 
   Future<void> _confirmClear(BuildContext context, WidgetRef ref) async {
     final confirmed = await showConfirmDialog(
-      context: context,
+      context,
       title: '清空全部对话',
       content: '将删除本机上的全部对话记录与图片，该操作不可撤销。',
     );

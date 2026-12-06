@@ -40,13 +40,9 @@ func containsPattern(text string) string {
 	return "%" + likeEscaper.Replace(text) + "%"
 }
 
-// BuildSearchWhere 生成媒体检索的 WHERE 片段与绑定参数（供内部候选集查询、计数及外部复用）。
-//
-// 一律写成 `m.id IN (子查询)` 而非 `EXISTS(...)`：让 SQLite 从索引侧的表
-// （media_ai / media_tag_links / faces）驱动，避免对 7 万行媒体逐行回表探测。
-// 调用方传入前须已将 f.TagIDs 展开为含子孙标签的集合（见 [SearchMediaIDs] / [SearchText]）：
-// SQLite 无法高效地把相关子查询里的递归 CTE 提前求值，展开统一在 Go 侧完成。
-func BuildSearchWhere(f SearchFilters) (string, []any) {
+// buildSearchWhere 使用 IN 子查询，让 SQLite 从 AI 产物及标签、人脸索引侧筛出媒体 ID。
+// searchWhere 按需预先展开子孙标签，避免在相关子查询中递归遍历标签树。
+func buildSearchWhere(f SearchFilters) (string, []any) {
 	conditions := []string{}
 	args := []any{}
 
@@ -125,7 +121,7 @@ func searchWhere(f SearchFilters) (string, []any, error) {
 			f.TagIDs = expanded
 		}
 	}
-	where, args := BuildSearchWhere(f)
+	where, args := buildSearchWhere(f)
 	return where, args, nil
 }
 
@@ -213,6 +209,7 @@ func SearchText(ctx context.Context, f SearchFilters) (TextSearchPage, error) {
 	} else {
 		pattern := containsPattern(keyword)
 		args = append([]any{pattern, pattern, pattern}, args...)
+		// SQLite 的 CROSS JOIN 固定 sources 为外层，按命中的媒体 ID 查 media_assets。
 		matches = fmt.Sprintf(`
 			WITH sources AS (
 				SELECT media_id, ocr_text LIKE ? ESCAPE '!' AS ocr_hit,
@@ -226,6 +223,7 @@ func SearchText(ctx context.Context, f SearchFilters) (TextSearchPage, error) {
 			FROM sources s CROSS JOIN media_assets m ON m.id = s.media_id
 			WHERE %s GROUP BY m.id`, field, where)
 	}
+	// MATERIALIZED 让同一条 SQL 的总数与分页共用 matches，避免重复计算命中集合。
 	query := fmt.Sprintf(`
 		WITH matches AS MATERIALIZED (%s)
 		SELECT t.total, p.id, coalesce(p.ocr, 0), coalesce(p.caption, 0), coalesce(p.tag, 0)

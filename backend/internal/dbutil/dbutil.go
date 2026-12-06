@@ -13,7 +13,6 @@ import (
 // TimeLayout 时间列的存储格式（定宽毫秒）。
 const TimeLayout = "2006-01-02 15:04:05.000"
 
-// 兼容解析：SQLite 默认时间函数（strftime/date）产生的格式与历史数据。
 var parseLayouts = []string{
 	TimeLayout,
 	"2006-01-02 15:04:05.000000",
@@ -30,7 +29,8 @@ func TS(t time.Time) string {
 	return t.Local().Format(TimeLayout)
 }
 
-// ParseTS 解析存储文本为本地时间；空串返回零值。
+// ParseTS 接受空格分隔的本地时间（秒或小数秒）和带时区的 RFC3339 时间。
+// 空白输入返回零值。
 func ParseTS(raw string) (time.Time, error) {
 	s := strings.TrimSpace(raw)
 	if s == "" {
@@ -55,8 +55,7 @@ func Time(raw string) time.Time {
 
 // Date 解析日期列（存储为 'YYYY-MM-DD'），返回 UTC 零点。
 //
-// 固定 UTC 零点是个不变量：上游据此用 .UTC().Format("2006-01-02") 还原日历日期，
-// 改成本地零点会让所有按日聚合的结果整体错一天。
+// 调用方按 UTC 格式化日期，固定 UTC 零点可避免时区换算改变日历日。
 func Date(raw string) time.Time {
 	s := strings.TrimSpace(raw)
 	if s == "" {
@@ -68,7 +67,10 @@ func Date(raw string) time.Time {
 	return Time(s)
 }
 
-// Placeholders 生成 n 个逗号分隔的 `?` 占位符（n<=0 时返回 NULL，使 IN 子句恒为空集）。
+// QueryChunk 是批量 SQL 操作每批处理的 ID 或元组数。
+const QueryChunk = 200
+
+// Placeholders 为 IN 子句生成占位符，n <= 0 时返回 NULL，使 WHERE 筛选无匹配行。
 func Placeholders(n int) string {
 	if n <= 0 {
 		return "NULL"
@@ -76,33 +78,12 @@ func Placeholders(n int) string {
 	return strings.TrimSuffix(strings.Repeat("?,", n), ",")
 }
 
-// Args 把切片元素转为 SQL 参数切片。
 func Args[T any](values []T) []any {
 	args := make([]any, len(values))
 	for i, v := range values {
 		args[i] = v
 	}
 	return args
-}
-
-// SplitCSV 按逗号切分并去除空白项。
-func SplitCSV(raw string) []string {
-	var out []string
-	for _, part := range strings.Split(raw, ",") {
-		if part = strings.TrimSpace(part); part != "" {
-			out = append(out, part)
-		}
-	}
-	return out
-}
-
-// TruncateRunes 按 rune 上限安全截断文本，避免拆断多字节 UTF-8 字符。
-func TruncateRunes(s string, max int) string {
-	runes := []rune(s)
-	if len(runes) <= max {
-		return s
-	}
-	return string(runes[:max])
 }
 
 // IsBusy 报告错误是否为 SQLite 写锁竞争（单写者模型下需退避重试）。

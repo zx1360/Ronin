@@ -77,7 +77,7 @@ ChatOptions loadChatOptions() {
   final prefs = PrefsService().prefs;
   final savedCtx = prefs.getInt(ChatPrefsKeys.numCtx) ?? 0;
   return ChatOptions(
-    // 8K 档位不在可选列表内，读取时自动提升至最小有效档 16K
+    // 显式选择的最小有效档为 16K，读取时将 8192 映射为 16384。
     numCtx: savedCtx == 8192 ? 16384 : savedCtx,
     think: prefs.getBool(ChatPrefsKeys.think) ?? false,
     // 以 0.1 为步长存整数，避免浮点持久化的精度烦恼

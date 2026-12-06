@@ -35,6 +35,7 @@ if ($Scope -in @('ops', 'all')) {
         Invoke-Check 'backend' 'python' @('tools/smoke_ops_web.py', '--base', $OpsBase)
     }
 }
+# -Scope all 已由三端完整测试覆盖所有契约样例，仅在单独指定 contracts 时执行精简入口。
 if ($Scope -eq 'contracts') {
     & (Join-Path $root 'backend/tools/check_contracts.ps1')
 }

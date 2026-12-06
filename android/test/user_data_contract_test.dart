@@ -1,4 +1,4 @@
-// 跨端契约校验测试：覆盖 user_data.json v2 增量合并、游标回滚、随笔正文/标签双版本分离、草稿冲突与 ai.json 对话信息。
+// 随笔与积微验证共享增量契约，另覆盖草稿冲突、日期语义和对话载荷。
 
 import 'dart:convert';
 import 'dart:io';
@@ -25,6 +25,7 @@ void main() {
   setUp(() => db = AppDatabase(NativeDatabase.memory()));
   tearDown(() => db.close());
 
+  // 用共享样例验证合并结果和重复应用批次的幂等性。
   for (final item in fixture['merge_cases'] as List) {
     test(item['name'] as String, () async {
       final store = EssayStore(db);
@@ -60,6 +61,7 @@ void main() {
     });
   }
 
+  // 批次无效时保留已提交游标，使修正后的批次可重试。
   test('无效数据不推进游标，失败后允许重试', () async {
     final store = BookletStore(db);
     await db.saveSyncCursor('test', 'booklet', 8);
@@ -101,6 +103,7 @@ void main() {
     expect(await db.syncCursor('other', 'booklet'), 0);
   });
 
+  // 正文与标签独立比较版本，外键失败时整批回滚。
   test('随笔分离正文和标签版本，外键失败回滚本批次和游标', () async {
     final store = EssayStore(db);
     final id = fixture['id'] as String;
@@ -184,6 +187,7 @@ void main() {
     expect((await store.essay(id))!.labels, [other]);
   });
 
+  // 保存冲突时保留草稿，留言和标签独立更新时间。
   test('草稿保存冲突保留草稿，留言和标签各自更新时间', () async {
     final store = EssayStore(db);
     final drafts = EssayDraftStore(db);
@@ -242,6 +246,7 @@ void main() {
     expect(await drafts.forEssay(id), isNull);
   });
 
+  // 日历日与绝对时刻分别保持各自的往返语义。
   test('日历日与时刻按各自语义往返', () {
     for (final text in fixture['calendar_dates'] as List) {
       expect(dateToJson(dateFromJson(text as String)), text.substring(0, 10));
@@ -254,6 +259,7 @@ void main() {
     }
   });
 
+  // 对话载荷沿用服务端共享样例中的字段约定。
   test('对话信息使用服务端契约', () {
     final data =
         jsonDecode(File('$contractDir/ai.json').readAsStringSync())['chat_info']

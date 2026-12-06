@@ -1,14 +1,19 @@
-// 页面共享 Vue 组合式函数：未保存离开拦截、后发先至取消、操作互斥与可见性感知轮询。
+// 页面共享的离开拦截、请求取消、操作互斥、轮询、分页与多选。
 
-import { ref, onScopeDispose } from 'vue';
+import { computed, ref, onScopeDispose } from 'vue';
 import { confirmAction, setLeaveGuard, toast } from './store.js';
 
 /** 注册路由切换与浏览器关闭的未保存拦截（使用 force 弹窗，不受 confirm_destructive 跳过）。 */
-export function useLeaveGuard(dirty) {
-  const clear = setLeaveGuard(
-    () => !dirty() || confirmAction('当前有未保存的修改，离开将丢弃这些输入。继续吗？', { danger: true, force: true }),
-  );
-  const warn = (event) => { if (dirty()) { event.preventDefault(); event.returnValue = ''; } };
+export function useLeaveGuard(isDirty, {
+  prompt = '当前有未保存的修改，离开将丢弃这些输入。继续吗？',
+  onLeave,
+  isUnloadDirty = isDirty,
+} = {}) {
+  const confirmLeave = () => !isDirty() || confirmAction(prompt, { danger: true, force: true });
+  const clear = setLeaveGuard(onLeave
+    ? async () => await confirmLeave() && onLeave()
+    : confirmLeave);
+  const warn = (event) => { if (isUnloadDirty()) { event.preventDefault(); event.returnValue = ''; } };
   window.addEventListener('beforeunload', warn);
   onScopeDispose(() => { clear(); window.removeEventListener('beforeunload', warn); });
 }
@@ -67,7 +72,7 @@ export function usePolling(callback, { interval, enabled }) {
       try {
         await callback(controller.signal);
       } catch {
-        // 请求错误由页面显示。
+        // 页面负责呈现错误，这里吞掉拒绝以继续调度并避免未处理的 Promise 拒绝。
       }
     }
     pending = null;
@@ -82,6 +87,7 @@ export function usePolling(callback, { interval, enabled }) {
     if (controller.signal.aborted) return;
     clearTimeout(timer);
     refresh = true;
+    // 推迟到微任务启动，同步触发只合并为一轮。
     return (pending ??= Promise.resolve().then(run));
   };
 
@@ -96,4 +102,34 @@ export function usePolling(callback, { interval, enabled }) {
     clearTimeout(timer);
   });
   return { trigger };
+}
+
+/** 管理列表展示上限，按步长展开并可重置到初始值。 */
+export function useListLimit(initial, step = initial) {
+  const limit = ref(initial);
+  const reset = () => { limit.value = initial; };
+  const showMore = () => { limit.value += step; };
+  return { limit, reset, showMore };
+}
+
+/** 按 ID 管理去重多选，可随列表变化保留或移除指定项。 */
+export function useSelection() {
+  const selected = ref([]);
+  const ids = computed(() => new Set(selected.value));
+  const isSelected = (id) => ids.value.has(id);
+  const toggle = (id) => {
+    selected.value = isSelected(id)
+      ? selected.value.filter((value) => value !== id) : [...selected.value, id];
+  };
+  const selectAll = (values) => { selected.value = [...new Set(values)]; };
+  const clear = () => { selected.value = []; };
+  const retain = (values) => {
+    const alive = new Set(values);
+    selected.value = selected.value.filter((id) => alive.has(id));
+  };
+  const remove = (values) => {
+    const removed = new Set(values);
+    selected.value = selected.value.filter((id) => !removed.has(id));
+  };
+  return { selected, ids, isSelected, toggle, selectAll, clear, retain, remove };
 }

@@ -23,7 +23,7 @@ def _resolve_input_path(
     backend_root: Path,
     default_rel: str,
 ) -> Path:
-    """解析输入路径：命令行显式相对路径按 CWD，环境变量与 .env 相对路径按 backend/。"""
+    """解析输入路径，命令行相对路径以当前目录为基准，环境变量和 .env 以 backend/ 为基准。"""
     if cli_path is not None:
         return cli_path.resolve()
     for source in (os.environ, dotenv_map):
@@ -36,6 +36,10 @@ def _resolve_input_path(
 
 
 def backup(db: Path, data: Path, output: Path, env_file: Path) -> None:
+    """在暂存目录生成并校验备份，再移到目标路径。
+
+    img_storage/ 和 preferences/ 位于备份根目录，独立 JSON 配置位于 data/。
+    """
     db, data, output = db.resolve(), data.resolve(), output.resolve()
     if output.exists() or output.is_relative_to(data) or output == db:
         raise ValueError("备份目标必须是数据目录之外的新目录")

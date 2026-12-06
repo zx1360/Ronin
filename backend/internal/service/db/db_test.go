@@ -9,10 +9,11 @@ import (
 	"testing"
 
 	"monarch/internal/config"
+	"monarch/internal/testdb"
 )
 
 func TestConcurrentReadConnectionsRetainOneIdle(t *testing.T) {
-	if err := Init(config.DbConfig{File: filepath.Join(t.TempDir(), "db.db"), SchemaFile: "../../../references/db/sqlite.sql"}); err != nil {
+	if err := Init(testdb.Config(filepath.Join(t.TempDir(), "db.db"))); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(Close)
@@ -51,7 +52,7 @@ func TestConcurrentReadConnectionsRetainOneIdle(t *testing.T) {
 }
 
 func TestSharedInitializationPreservesLegacyData(t *testing.T) {
-	conf := config.DbConfig{File: filepath.Join(t.TempDir(), "legacy.db"), SchemaFile: "../../../references/db/sqlite.sql"}
+	conf := testdb.Config(filepath.Join(t.TempDir(), "legacy.db"))
 	if err := Init(conf); err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +96,7 @@ func TestSharedInitializationPreservesLegacyData(t *testing.T) {
 
 func TestInitializationRollsBackSchemaAndColumns(t *testing.T) {
 	dir := t.TempDir()
-	conf := config.DbConfig{File: filepath.Join(dir, "rollback.db"), SchemaFile: "../../../references/db/sqlite.sql"}
+	conf := testdb.Config(filepath.Join(dir, "rollback.db"))
 	if err := Init(conf); err != nil {
 		t.Fatal(err)
 	}

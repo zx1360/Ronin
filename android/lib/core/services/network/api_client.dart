@@ -1,4 +1,4 @@
-// Monarch HTTP 客户端封装：注入自签证书信任与认证头、统一错误语义映射、GET 连接单次重试与流式/表单请求。
+// Monarch HTTP 客户端统一证书信任、认证头与错误分类。
 
 import 'dart:io';
 import 'dart:typed_data';
@@ -6,7 +6,7 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:torrid/core/services/network/cert_trust.dart';
 
-/// 规整后的网络与接口异常，供业务层区分用户取消、4xx 明确拒绝与可重试瞬态故障。
+/// 保留取消标记、HTTP 状态码及原始异常供业务层判断。
 class ApiException implements Exception {
   final String message;
   final int? statusCode;
@@ -24,7 +24,6 @@ class ApiException implements Exception {
   String toString() => message;
 }
 
-/// 面向 Monarch 后端的 Dio 封装，默认开启内置证书校验、按需注入 `X-API-Key` 并对 GET 连接故障单次补发。
 class ApiClient {
   final Dio _dio = CertTrust.createDio();
   final String baseUrl;
@@ -52,7 +51,7 @@ class ApiClient {
 
   void close() => _dio.close();
 
-  /// 将 Dio 或未知异常映射为用户可读的 [ApiException]，保留 HTTP 状态码与服务端 `error` 字段。
+  /// 保留已有 ApiException，并将响应中的字符串 `error` 并入错误提示。
   static ApiException mapError(Object error) {
     if (error is ApiException) return error;
     if (error is DioException) {
@@ -84,12 +83,11 @@ class ApiClient {
     return ApiException(error.toString(), cause: error);
   }
 
-  /// 判断异常是否源于主动取消请求。
   static bool isCancelError(Object error) =>
       (error is ApiException && error.isCanceled) ||
       (error is DioException && error.type == DioExceptionType.cancel);
 
-  /// 判断异常是否为可重试瞬态故障：排除主动取消及 4xx 客户端拒绝，无状态码或 5xx 视为瞬态。
+  /// 取消和 HTTP 4xx 终止业务重试。其余状态及无状态码异常可重试。
   static bool isTransientError(Object error) {
     if (isCancelError(error)) return false;
     final status = switch (error) {
@@ -100,7 +98,6 @@ class ApiClient {
     return status == null || status < 400 || status >= 500;
   }
 
-  /// 执行请求并将任意抛出异常统一转换为 [ApiException]。
   static Future<T> guard<T>(Future<T> Function() action) async {
     try {
       return await action();
@@ -109,7 +106,7 @@ class ApiClient {
     }
   }
 
-  /// 对整段业务操作做有界瞬态重试；仅当 [isTransientError] 为真时按 [delay] 退避，拦截器本身只重试单次 GET 连接故障。
+  /// 重跑整个业务操作，退避序号从 1 开始，耗尽预算后抛出原异常。
   static Future<T> retryTransient<T>(
     Future<T> Function() action, {
     required int retries,
@@ -246,7 +243,7 @@ class ApiClient {
   }
 }
 
-/// GET 连接失败时至多补发一次。
+/// 仅对 GET 的连接失败或超时补发一次，沿用原请求的取消令牌。
 class _RetryInterceptor extends Interceptor {
   static const _retriedKey = 'connectionRetried';
 

@@ -6,9 +6,10 @@ import 'package:dio/dio.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:torrid/core/modals/confirm_modal.dart';
+import 'package:torrid/core/modals/confirm_dialog.dart';
 import 'package:torrid/core/modals/snack_bar.dart';
 import 'package:torrid/core/services/debug/logging_service.dart';
+import 'package:torrid/core/services/network/api_client.dart';
 import 'package:torrid/core/services/storage/public_storage_service.dart';
 import 'package:torrid/core/utils/util.dart';
 import 'package:torrid/features/chat/chat_entry.dart';
@@ -19,12 +20,7 @@ import 'package:torrid/features/gallery/services/media_share_service.dart';
 import 'package:torrid/features/gallery/widgets/media_viewer_page.dart';
 import 'package:torrid/providers/api_client/api_client_provider.dart';
 
-/// 媒体详情页；用户点击「浏览分组」时会 `pop` 返回当前查看的 [MediaAsset] 供上级进入组内队列。
-///
-/// 状态与取消不变量：
-/// - `_groupMembers` 下标 0 固定为主文件（lead），其余为捆绑成员；翻页或解绑前把当前输入暂存到 `_messageDrafts` 防丢失；
-/// - `_downloadCancelToken` / `_shareCancelToken` 在 `dispose` 时主动取消在途传输；
-/// - `_placeholderFutures` 按 `id:previewPath:thumbPath` 复用本地占位文件查询，避免页面重绘重复读盘。
+/// 浏览组内媒体并按成员编辑备注。点击「浏览分组」时返回当前的 [MediaAsset]。
 class MediaDetailPage extends ConsumerStatefulWidget {
   final MediaAsset asset;
 
@@ -44,6 +40,7 @@ class _MediaDetailPageState extends ConsumerState<MediaDetailPage> {
   bool _isGroupUpdating = false;
   final _pages = PageController();
   final Map<String, String> _messageDrafts = {};
+  // 按媒体 ID 与预览图、缩略图路径复用本地占位查询。
   final Map<String, Future<File?>> _placeholderFutures = {};
 
   List<MediaAsset> _groupMembers = [];
@@ -63,6 +60,7 @@ class _MediaDetailPageState extends ConsumerState<MediaDetailPage> {
     _loadGroupMembers();
   }
 
+  // PageView 与成员列表共用下标，主文件固定为第 0 页，打开成员详情时跳到该成员所在页。
   Future<void> _loadGroupMembers() async {
     try {
       final db = ref.read(galleryDatabaseProvider);
@@ -81,10 +79,11 @@ class _MediaDetailPageState extends ConsumerState<MediaDetailPage> {
         if (mounted && _pages.hasClients) _pages.jumpToPage(_currentGroupIndex);
       });
     } catch (e) {
-      if (mounted) displaySnackBar(context, '分组加载失败: $e');
+      if (mounted) showSnackBar(context, '分组加载失败: $e');
     }
   }
 
+  // 翻页前按媒体 ID 暂存输入，切回时优先恢复草稿。
   void _selectGroupIndex(int index) {
     if (index < 0 || index >= _groupMembers.length) return;
     _messageDrafts[_currentAsset.id] = _messageController.text;
@@ -97,6 +96,7 @@ class _MediaDetailPageState extends ConsumerState<MediaDetailPage> {
 
   @override
   void dispose() {
+    // 下载和分享各持有独立的取消令牌，任务收尾时清除，离页时取消在途传输。
     _downloadCancelToken?.cancel();
     _shareCancelToken?.cancel();
     _messageController.dispose();
@@ -305,7 +305,7 @@ class _MediaDetailPageState extends ConsumerState<MediaDetailPage> {
         ? _groupMembers.skip(1).map((a) => a.id).toList()
         : [member.id];
     final confirmed = await showConfirmDialog(
-      context: context,
+      context,
       title: dissolve ? '解散分组' : '移出分组',
       content: dissolve
           ? '将所有成员恢复为独立媒体，不删除文件或标注。'
@@ -316,6 +316,7 @@ class _MediaDetailPageState extends ConsumerState<MediaDetailPage> {
     try {
       await ref.read(mediaAssetListProvider.notifier).unbundleMedia(ids);
       if (!mounted) return;
+      // 解绑成功后先留存当前成员的草稿，再回到主文件并恢复其输入。
       _messageDrafts[member.id] = _messageController.text;
       setState(() {
         _groupMembers.removeWhere((a) => ids.contains(a.id));
@@ -325,7 +326,7 @@ class _MediaDetailPageState extends ConsumerState<MediaDetailPage> {
       });
       if (_pages.hasClients) _pages.jumpToPage(0);
     } catch (e) {
-      if (mounted) displaySnackBar(context, '解除分组失败: $e');
+      if (mounted) showSnackBar(context, '解除分组失败: $e');
     } finally {
       if (mounted) setState(() => _isGroupUpdating = false);
     }
@@ -441,7 +442,7 @@ class _MediaDetailPageState extends ConsumerState<MediaDetailPage> {
     return FutureBuilder<File?>(
       future: _placeholderFutures.putIfAbsent(
         '${asset.id}:${asset.previewPath}:${asset.thumbPath}',
-        () => _getLocalPlaceholder(storage, asset),
+        () => storage.getDisplayPreview(asset),
       ),
       builder: (context, snapshot) {
         final placeholderFile = snapshot.data;
@@ -493,20 +494,6 @@ class _MediaDetailPageState extends ConsumerState<MediaDetailPage> {
           );
       },
     );
-  }
-
-  Future<File?> _getLocalPlaceholder(
-    GalleryStorageService storage,
-    MediaAsset asset,
-  ) async {
-    if (asset.previewPath != null) {
-      final previewFile = await storage.getPreviewFile(asset.previewPath!);
-      if (previewFile != null) return previewFile;
-    }
-    if (asset.thumbPath != null) {
-      return await storage.getThumbFile(asset.thumbPath!);
-    }
-    return null;
   }
 
   void _openFullscreen(MediaAsset asset) {
@@ -628,7 +615,7 @@ class _MediaDetailPageState extends ConsumerState<MediaDetailPage> {
         _messageDrafts[asset.id] = message;
       });
     } catch (e) {
-      if (mounted) displaySnackBar(context, '保存失败: $e');
+      if (mounted) showSnackBar(context, '保存失败: $e');
     } finally {
       if (mounted) {
         setState(() => _isSaving = false);
@@ -666,16 +653,16 @@ class _MediaDetailPageState extends ConsumerState<MediaDetailPage> {
       AppLogger().info('文件已保存: ${file.location}');
 
       if (mounted) {
-        displaySnackBar(
+        showSnackBar(
           context,
           '已保存到 ${file.location}',
           action: SnackBarAction(label: '确定', onPressed: () {}),
         );
       }
     } catch (e) {
-      if (e is DioException && CancelToken.isCancel(e)) return;
+      if (ApiClient.isCancelError(e)) return;
       AppLogger().error('下载失败: $e');
-      if (mounted) displaySnackBar(context, '下载失败: $e');
+      if (mounted) showSnackBar(context, '下载失败: $e');
     } finally {
       _downloadCancelToken = null;
       if (mounted) {
@@ -696,7 +683,7 @@ class _MediaDetailPageState extends ConsumerState<MediaDetailPage> {
       );
     } catch (e) {
       if (mounted && !token.isCancelled) {
-        displaySnackBar(context, '分享失败: $e');
+        showSnackBar(context, '分享失败: $e');
       }
     } finally {
       _shareCancelToken = null;

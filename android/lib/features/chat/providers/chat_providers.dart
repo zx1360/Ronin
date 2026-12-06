@@ -11,6 +11,7 @@ import 'package:torrid/core/services/network/api_client.dart';
 import 'package:torrid/features/chat/services/chat_store.dart';
 import 'package:torrid/features/chat/models/chat_models.dart';
 import 'package:torrid/features/chat/models/chat_options.dart';
+import 'package:torrid/features/chat/services/ai_ndjson_stream.dart';
 import 'package:torrid/features/chat/services/chat_api_service.dart';
 
 part 'chat_providers.g.dart';
@@ -21,6 +22,7 @@ class ChatOptionsController extends _$ChatOptionsController {
   @override
   ChatOptions build() => loadChatOptions();
 
+  /// 保存本机设置并更新后续请求使用的选项。
   Future<void> update(ChatOptions options) async {
     state = options;
     await saveChatOptions(options);
@@ -129,7 +131,7 @@ class ChatController extends _$ChatController {
     _chat = _chat.copyWith(activeId: id, clearError: true);
   }
 
-  /// 删除会话（连同其本地图片）。
+  /// 删除会话并清理本地附件文件。若会话仍在生成，先取消并使其请求令牌失效。
   Future<void> deleteConversation(String id) async {
     if (_runningConversationId == id) {
       _cancelToken?.cancel();
@@ -216,7 +218,7 @@ class ChatController extends _$ChatController {
     }
   }
 
-  /// 中断当前回复。
+  /// 中断当前回复，由流的收尾逻辑保存已收到的内容和中断状态。
   void stop() {
     _cancelToken?.cancel();
   }
@@ -304,6 +306,7 @@ class ChatController extends _$ChatController {
     } finally {
       if (identical(_cancelToken, cancelToken)) {
         try {
+          // 正常完成、抢占、主动取消和失败共用一次终态落库，之后才解除生成状态。
           await _persistConversation(conversationId);
         } catch (error) {
           if (identical(_cancelToken, cancelToken)) {
@@ -361,6 +364,7 @@ class ChatController extends _$ChatController {
     return 0;
   }
 
+  // 画廊附件只传 media_ids 供服务端读取，本地附件编码后内联。
   Future<Map<String, List<String>>> _attachmentPayload(
     List<ChatAttachment> items,
   ) async {

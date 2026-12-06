@@ -1,6 +1,7 @@
 // 时迹模块视觉主题（纸墨森绿配色）、通用容器组件、错误映射与二次确认弹窗。
 
 import 'package:flutter/material.dart';
+import 'package:torrid/core/modals/confirm_dialog.dart';
 import 'package:torrid/core/modals/snack_bar.dart';
 
 const traceInk = Color(0xff24322b);
@@ -118,7 +119,7 @@ String traceError(Object error) => switch (error) {
   _ => '操作未完成，请重试。',
 };
 
-/// 执行异步写操作，捕获异常后经 [displaySnackBar] 展示映射后的错误文案。
+/// 执行异步写操作，捕获异常后经 [showSnackBar] 展示映射后的错误文案。
 Future<void> traceAction(
   BuildContext context,
   Future<void> Function() action,
@@ -126,7 +127,7 @@ Future<void> traceAction(
   try {
     await action();
   } catch (error) {
-    if (context.mounted) displaySnackBar(context, traceError(error));
+    if (context.mounted) showSnackBar(context, traceError(error));
   }
 }
 
@@ -137,30 +138,13 @@ Future<bool> confirmTraceDiscard(
   String message, {
   String action = '丢弃',
   bool destructive = true,
-}) async =>
-    await showDialog<bool>(
-      context: context,
-      builder: (context) => Theme(
-        data: traceTheme(Theme.of(context)),
-        child: AlertDialog(
-          title: Text(title),
-          content: Text(message),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('返回'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              style: destructive
-                  ? FilledButton.styleFrom(
-                      backgroundColor: Theme.of(context).colorScheme.error,
-                    )
-                  : null,
-              child: Text(action),
-            ),
-          ],
-        ),
-      ),
-    ) ??
-    false;
+}) => showConfirmDialog(
+  context,
+  title: title,
+  content: message,
+  confirmText: action,
+  cancelText: '返回',
+  danger: destructive,
+  filledConfirm: true,
+  dialogTheme: traceTheme,
+);

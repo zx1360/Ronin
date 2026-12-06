@@ -85,7 +85,7 @@ func (p *Pipeline) RunExecution(ctx context.Context, pruneMissing bool) (stats *
 		return nil, fmt.Errorf("创建删除目录失败: %w", err)
 	}
 
-	// Phase A：先将软删除资产及同组捆绑成员移入回收目录，再统一删库；删库失败时由 defer 恢复原件。
+	// 删除阶段。先将软删除资产及同组捆绑成员移入回收目录，再统一删库；删库失败时由 defer 恢复原件。
 	log.Println("--- Phase A: 处理删除 ---")
 
 	dbCtx, cancel := db.GetLongCtx()
@@ -171,7 +171,7 @@ func (p *Pipeline) RunExecution(ctx context.Context, pruneMissing bool) (stats *
 		p.removeAIDerived(asset, dirs)
 	}
 
-	// Phase B：逐个处理仍存活且带有 edit_params 的资产；单项失败计入错误数，不阻断其余项。
+	// 编辑阶段。逐个处理仍存活且带有 edit_params 的资产；单项失败计入错误数，不阻断其余项。
 	log.Println("--- Phase B: 处理编辑 ---")
 
 	editedAssets, err := p.repository.GetEditedAssets(dbCtx)
@@ -444,8 +444,8 @@ func (p *Pipeline) removeAIDerived(asset *model.MediaAsset, dirs touchedDirs) {
 	}
 }
 
-// moveToDeleted 将摄入阶段判重的源文件归档到 Deleted/duplicates（重名时追加序号后缀）。
-func (p *Pipeline) moveToDeleted(filePath string) error {
+// moveDuplicateToDeleted 将摄入阶段判重的源文件归档到 Deleted/duplicates（重名时追加序号后缀）。
+func (p *Pipeline) moveDuplicateToDeleted(filePath string) error {
 	duplicatesDir := filepath.Join(p.config.DeletedDir, "duplicates")
 	if err := os.MkdirAll(duplicatesDir, 0755); err != nil {
 		return fmt.Errorf("创建重复文件目录失败: %w", err)

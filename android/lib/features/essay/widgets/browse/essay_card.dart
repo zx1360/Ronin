@@ -1,18 +1,15 @@
 // 随笔列表卡片组件：展示日期、心情、标题、正文摘要、最多 3 张缩略图、标签与字数/留言计数。
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
+import 'package:torrid/core/utils/formatters.dart';
 import 'package:torrid/features/essay/models/essay.dart';
-import 'package:torrid/features/essay/providers/status_provider.dart';
+import 'package:torrid/features/essay/providers/essay_derived_providers.dart';
 import 'package:torrid/features/essay/widgets/label_style.dart';
 import 'package:torrid/core/widgets/file_img_builder/file_img_builder.dart';
 import 'package:torrid/core/widgets/mood_selector/mood_selector.dart';
 
 /// 随笔浏览列表单条卡片；[showYear] 为 `true` 时在日期中展示年份（用于“全部随笔”跨年视图）。
 class EssayCard extends ConsumerWidget {
-  static final _dateWithYearFmt = DateFormat('yyyy年MM月dd日');
-  static final _dateMonthDayFmt = DateFormat('MM月dd日');
-
   final Essay essay;
   final VoidCallback onTap;
   final bool showYear;
@@ -26,7 +23,7 @@ class EssayCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final idMap = ref.watch(idMapProvider);
+    final idMap = ref.watch(essayLabelPathsProvider);
 
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
@@ -63,9 +60,9 @@ class EssayCard extends ConsumerWidget {
                   ),
                   const SizedBox(width: 6),
                   Text(
-                    (showYear ? _dateWithYearFmt : _dateMonthDayFmt).format(
-                      essay.date,
-                    ),
+                    showYear
+                        ? formatCnDate(essay.date)
+                        : formatCnMonthDay(essay.date),
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: colors.onSurfaceVariant,
                     ),

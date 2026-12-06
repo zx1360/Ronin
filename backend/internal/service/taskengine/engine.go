@@ -22,7 +22,6 @@ import (
 	"unicode/utf8"
 )
 
-// Status 任务状态。
 type Status string
 
 const (
@@ -158,7 +157,6 @@ func commandLine(spec Spec) string {
 	return strings.Join(parts, " ")
 }
 
-// run 在子协程中执行命令并更新任务状态。
 func (m *Manager) run(task *Task, spec Spec, reservation *ticket) {
 	defer m.wg.Done()
 	if spec.Guard != nil {
@@ -383,7 +381,6 @@ func KillProcessTree(proc *exec.Cmd) {
 	_ = proc.Process.Kill()
 }
 
-// Get 获取任务详情。
 func (m *Manager) Get(taskID string) (*Task, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -391,26 +388,26 @@ func (m *Manager) Get(taskID string) (*Task, error) {
 	if task == nil {
 		return nil, fmt.Errorf("任务 %s 不存在", taskID)
 	}
-	copy := snapshotTask(task)
-	copy.Logs = append([]LogEntry(nil), task.Logs...)
-	return copy, nil
+	snapshot := snapshotTask(task)
+	snapshot.Logs = append([]LogEntry(nil), task.Logs...)
+	return snapshot, nil
 }
 
 // 调用方在锁内取元数据副本；日志仅在 Get 中复制。
 func snapshotTask(task *Task) *Task {
-	copy := &Task{
+	snapshot := &Task{
 		ID: task.ID, Name: task.Name, Command: task.Command, Status: task.Status,
 		PID: task.PID, StartedAt: task.StartedAt, Result: task.Result, Error: task.Error,
 	}
 	if task.FinishedAt != nil {
 		value := *task.FinishedAt
-		copy.FinishedAt = &value
+		snapshot.FinishedAt = &value
 	}
 	if task.ExitCode != nil {
 		value := *task.ExitCode
-		copy.ExitCode = &value
+		snapshot.ExitCode = &value
 	}
-	return copy
+	return snapshot
 }
 
 func active(status Status) bool { return status == StatusQueued || status == StatusRunning }

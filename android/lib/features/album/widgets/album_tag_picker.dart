@@ -52,7 +52,7 @@ Future<void> editAlbumSelectionTags(
     }
     if (context.mounted) onApplied();
   } catch (error) {
-    if (context.mounted) displaySnackBar(context, '$label失败：$error');
+    if (context.mounted) showSnackBar(context, '$label失败：$error');
   }
 }
 

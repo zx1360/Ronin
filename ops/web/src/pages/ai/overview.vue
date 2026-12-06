@@ -8,8 +8,14 @@ import Card from '../../components/Card.vue';
 import Placeholder from '../../components/Placeholder.vue';
 import OverviewFailures from './overview-failures.vue';
 import OverviewSettings from './overview-settings.vue';
-import { formatBytes } from '../../utils.js';
-import { capabilityLabel, doneCount, num, progressPercent } from './shared.js';
+import { formatBytes, progressPercent } from '../../utils.js';
+import { capabilityLabel, num } from './shared.js';
+
+function doneCount(done, total) {
+  const all = num(total);
+  const value = num(done);
+  return all > 0 ? Math.min(value, all) : value;
+}
 
 const props = defineProps({
   status: { type: Object, default: null },
@@ -176,6 +182,7 @@ const enqueueMissing = async (card) => {
   });
 };
 
+// face 重生成保留已命名人物，全量重生成与向量索引重建均允许请求等待 30 分钟。
 const regenerate = async (card) => {
   const faces = card.name === 'face';
   const ok = await confirmAction(
@@ -197,6 +204,7 @@ const toggleProcess = (card) => props.run(async () => {
   toast(card.running ? '已释放模型进程' : '模型已就绪', 'success');
 });
 
+// /process/vlm/start 与 /process/vlm/stop 管理 VLM 模型的加载和卸载。
 const startVlm = () => props.run(async () => {
   await api.post('/API/ai/process/vlm/start', {}, { timeoutMs: 180000 });
   toast('VLM 模型已就绪', 'success');
@@ -222,6 +230,7 @@ const togglePause = async () => {
       toast('已继续处理', 'success');
       return;
     }
+    // /API/ai/cancel 同时中断当前批次并暂停认领新任务。
     const data = await api.post('/API/ai/cancel');
     toast(data?.cancelled ? '已中断当前批次并暂停认领' : '处理队列已暂停', 'success');
   });

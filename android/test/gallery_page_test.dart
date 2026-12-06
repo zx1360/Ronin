@@ -1,4 +1,4 @@
-// 画廊浏览页交互测试：工具栏显隐与视频安全区边距、“更多”菜单收口、编辑/剪辑/详情跳转及空图库容错。
+// 画廊浏览在窄屏和离线环境下仍保留媒体操作与管理入口。
 
 import 'dart:ui' as ui;
 
@@ -64,6 +64,7 @@ class _BrowseSettings extends GalleryBrowseSettings {
   }
 }
 
+// 固定窄屏和系统边距，用离线客户端与内存库隔离浏览交互。
 Future<void> _withGallery(
   WidgetTester tester,
   List<MediaAsset> assets,
@@ -105,6 +106,7 @@ Future<void> _withGallery(
   }
 }
 
+// 预填图片缓存，让编辑入口可在离线时使用预览。
 void _cachePreview(MediaAsset asset) {
   final recorder = ui.PictureRecorder();
   Canvas(recorder).drawColor(Colors.blue, BlendMode.src);
@@ -121,6 +123,7 @@ void _cachePreview(MediaAsset asset) {
 }
 
 void main() {
+  // 视频保留系统边距，进度与操作集中在更多菜单。
   testWidgets('Gallery 把媒体进度和操作收进更多，视频区保留系统边距', (tester) async {
     final date = DateTime(2026, 1, 1);
     const fileName =
@@ -228,7 +231,8 @@ void main() {
     );
   });
 
-  testWidgets('图片的更多菜单进入原有裁切页', (tester) async {
+  // 裁切入口使用已缓存的图片，在离线环境下验证导航。
+  testWidgets('图片的更多菜单进入图片裁切页', (tester) async {
     final date = DateTime(2026, 1, 1);
     final photo = MediaAsset(
       id: 'photo',
@@ -255,6 +259,7 @@ void main() {
     });
   });
 
+  // 无媒体时仍可通过更多菜单进入管理设置。
   testWidgets('空图库也可以打开更多和找到管理设置', (tester) async {
     await _withGallery(tester, [], () async {
       await tester.tap(find.text('更多'));

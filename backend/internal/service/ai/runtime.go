@@ -135,9 +135,7 @@ func (e *Engine) AutoCapabilities() []string {
 	return caps
 }
 
-// ---------------------------------------------------------------------------
-// 能力契约（由服务端唯一下发，消费端只渲染）
-// ---------------------------------------------------------------------------
+// 能力契约由服务端下发。
 
 // capabilityStatic 能力的展示与档位信息（执行者按运行时配置补齐）。
 type capabilityStatic struct {
@@ -256,17 +254,15 @@ func (e *Engine) InputSignature(capability string) string {
 	return ""
 }
 
-// ---------------------------------------------------------------------------
 // 执行者候选
-// ---------------------------------------------------------------------------
 
 // ExecutorCandidate 一个可选的执行者（模型）。
 type ExecutorCandidate struct {
 	Model string `json:"model"`
 	// Installed 本机是否已安装（候选只列已安装模型，该字段恒为 true，留着便于端上统一渲染）
-	Installed  bool   `json:"installed"`
-	IsCurrent  bool   `json:"is_current"`
-	InputsTier string `json:"input_tier"`
+	Installed bool   `json:"installed"`
+	IsCurrent bool   `json:"is_current"`
+	InputTier string `json:"input_tier"`
 	// Vision 该模型是否带视觉能力（供界面提示：非视觉模型不适合跑 VLM 标注）
 	Vision bool `json:"vision"`
 }
@@ -280,8 +276,8 @@ func (e *Engine) ExecutorCandidates(capability, current string) []ExecutorCandid
 		// 与候选的模型名对齐时要去掉提供者前缀，且模型名大小写不敏感。
 		currentModel := strings.TrimPrefix(current, "ollama:")
 		for i := range candidates {
-			candidates[i].IsCurrent = strings.EqualFold(candidates[i].Model, currentModel)
-			candidates[i].InputsTier = e.inputTier(capability)
+			candidates[i].IsCurrent = matchModelName(candidates[i].Model, currentModel, false)
+			candidates[i].InputTier = e.inputTier(capability)
 		}
 		return candidates
 	}
@@ -349,10 +345,11 @@ func (e *Engine) NormalizeModel(requested string) (string, error) {
 		return "", fmt.Errorf("尚未选定模型：本机没有可用的 Ollama 模型")
 	}
 	installed := e.installedModelInfo()
-	// 与 matchModelName 口径一致：键已统一小写，先精确匹配再兼容省略 ":latest" 标签。
-	info, ok := installed[strings.ToLower(selected)]
+	key := strings.ToLower(selected)
+	// 完整名称优先，只有未命中时才兼容省略 ":latest"。
+	info, ok := installed[key]
 	if !ok {
-		info, ok = installed[strings.ToLower(selected)+":latest"]
+		info, ok = installed[key+":latest"]
 	}
 	if ok {
 		if !info.Completion {

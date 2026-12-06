@@ -27,10 +27,11 @@ import (
 // 侧车 NDJSON 协议版本。
 const sidecarProtocolVersion = 1
 
-// sidecarHeader 请求首行：声明能力、参数与条目数。
-//
-// count 是必需字段：Go 侧写入后并不关闭 stdin（要保持进程供后续批次复用），
-// 因此侧车必须靠计数而非 EOF 判断本批次读到何处。
+// 侧车 stdin 和 stdout 均使用 NDJSON。stdin 每批先写 v、capability、count 和可选的 params，
+// 再写 count 条含 id 和 path 或 text 的输入。stdin 保持打开以复用进程，靠 count 划分批次。
+// count=0 的 ping 返回 ready: true。普通响应逐条返回 id、ok 和 result 或 error。
+// embed 和 embed_text 返回 dim、base64 编码的 int8 向量 vec 和量化 scale。
+// face 的 embedding 是 512 个小端 float32 的 base64 编码，ocr 返回 text 和 lines。
 type sidecarHeader struct {
 	V          int            `json:"v"`
 	Capability string         `json:"capability"`
@@ -45,7 +46,6 @@ type SidecarItem struct {
 	Text string `json:"text,omitempty"`
 }
 
-// sidecarResponse 响应条目；ready 用于 ping 握手。
 type sidecarResponse struct {
 	ID     string          `json:"id"`
 	OK     bool            `json:"ok"`
@@ -247,7 +247,7 @@ func (s *Sidecar) ensureRunning() error {
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("启动 %s 侧车失败: %w", s.capability, err)
 	}
-	// 侧车是长时间满载的批处理，降到前台之下，避免拖慢桌面端 UI
+	// 侧车是长时间满载的批处理，降到前台之下，避免拖慢运维端（Northstar）的交互
 	if err := yieldToInteractive(cmd.Process.Pid); err != nil {
 		log.Printf("[AI:%s] 降低进程优先级失败（不影响处理）: %v", s.capability, err)
 	}
@@ -422,7 +422,7 @@ func (s *Sidecar) reapIdle() {
 	}
 }
 
-// Stop 结束侧车进程（空闲回收 / 桌面端"释放模型"）。
+// Stop 结束侧车进程（空闲回收 / 运维端（Northstar）“释放模型”）。
 //
 // 先终止进程打断批次，再取得会话锁清理句柄与管道。
 func (s *Sidecar) Stop() {
@@ -557,7 +557,7 @@ func (s *Sidecar) State(ctx context.Context) SidecarState {
 	return state
 }
 
-// Warm 主动拉起侧车（桌面端"启动模型"，用于预热或验证依赖）。
+// Warm 主动拉起侧车（运维端（Northstar）“启动模型”，用于预热或验证依赖）。
 func (s *Sidecar) Warm(ctx context.Context) error {
 	_, err := s.RunBatch(ctx, nil, nil)
 	return err

@@ -1,6 +1,6 @@
-// MediasBrowserPage 网格单项瓦片：按需解码本地缩略图/预览图、叠加状态与分组角标，支持双击撤销删除。
+// MediaGridPage 网格单项瓦片：按需解码本地缩略图/预览图、叠加状态与分组角标，支持双击撤销删除。
 
-part of '../../pages/medias_browser_page.dart';
+part of '../../pages/media_grid_page.dart';
 
 class _GridTile extends ConsumerStatefulWidget {
   final MediaAsset asset;
@@ -76,6 +76,7 @@ class _GridTileState extends ConsumerState<_GridTile> {
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: widget.onTap,
+            // 已删除项双击只撤销软删除，由队列状态更新瓦片。
             onDoubleTap: widget.asset.isDeleted ? _undoDelete : null,
             onLongPress: widget.onLongPress,
             child: ColoredBox(
@@ -207,7 +208,7 @@ class _GridTileState extends ConsumerState<_GridTile> {
           .read(mediaAssetListProvider.notifier)
           .markDeleted(widget.asset.id, deleted: false);
     } catch (error) {
-      if (mounted) displaySnackBar(context, '恢复失败：$error');
+      if (mounted) showSnackBar(context, '恢复失败：$error');
     }
   }
 }

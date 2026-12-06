@@ -4,6 +4,7 @@ import 'dart:convert';
 
 import 'package:drift/drift.dart';
 import 'package:torrid/core/services/storage/app_database.dart';
+import 'package:torrid/core/utils/util.dart';
 import 'package:torrid/features/gallery/models/batch_data.dart';
 import 'package:torrid/features/gallery/models/media_asset.dart';
 import 'package:torrid/features/gallery/models/tag.dart';
@@ -139,7 +140,7 @@ class GalleryDatabaseService {
         final current = await _currentLead();
         final idsByHash = {for (final asset in assets) asset.hash: asset.id};
         final replaced = [
-          for (final chunk in _chunks(idsByHash.keys))
+          for (final chunk in chunks(idsByHash.keys.toList(), 400))
             ..._readAssets(
               await _assets(db.galleryAssets.hash.isIn(chunk)).get(),
             ).where((asset) => idsByHash[asset.hash] != asset.id),
@@ -151,38 +152,8 @@ class GalleryDatabaseService {
           final replacedIds = replaced.map((asset) => asset.id).toSet();
           final existingOps = await operations();
           await db.batch((batch) {
-            for (final op in existingOps) {
-              if (!op.synced || op.kind == 'processed') continue;
-              final touched = {
-                ...(op.body['media_ids'] as List? ?? []).cast<String>(),
-                if (op.kind == 'patch')
-                  ...(op.body['affected_ids'] as List? ?? []).cast<String>(),
-                if (op.kind == 'tags') op.body['media_id'] as String,
-              };
-              if (touched.isEmpty) continue;
-              final remaining = touched.difference(replacedIds);
-              if (remaining.isEmpty) {
-                batch.deleteWhere(
-                  db.galleryOperations,
-                  (row) => row.seq.equals(op.seq),
-                );
-              } else if (remaining.length < touched.length &&
-                  op.kind == 'patch') {
-                final body = {
-                  ...op.body,
-                  'media_ids': (op.body['media_ids'] as List)
-                      .where((id) => !replacedIds.contains(id))
-                      .toList(),
-                  'affected_ids': remaining.toList(),
-                };
-                batch.update(
-                  db.galleryOperations,
-                  GalleryOperationsCompanion(body: Value(jsonEncode(body))),
-                  where: (row) => row.seq.equals(op.seq),
-                );
-              }
-            }
-            for (final chunk in _chunks(replacedIds)) {
+            _pruneOperations(db, batch, existingOps, replacedIds);
+            for (final chunk in chunks(replacedIds.toList(), 400)) {
               batch.deleteWhere(db.galleryAssets, (row) => row.id.isIn(chunk));
             }
           });
@@ -260,7 +231,7 @@ class GalleryDatabaseService {
   Future<List<String>> getCachedMediaIds(Iterable<String> ids) async {
     final table = db.galleryAssets;
     return [
-      for (final chunk in _chunks(ids.toSet()))
+      for (final chunk in chunks(ids.toSet().toList(), 400))
         for (final row
             in await (db.selectOnly(table)
                   ..addColumns([table.id])
@@ -273,7 +244,7 @@ class GalleryDatabaseService {
   Future<Map<String, MediaAsset>> getMediaAssetsByIds(
     Iterable<String> ids,
   ) async => {
-    for (final chunk in _chunks(ids.toSet()))
+    for (final chunk in chunks(ids.toSet().toList(), 400))
       for (final asset in _readAssets(
         await _assets(db.galleryAssets.id.isIn(chunk)).get(),
       ))
@@ -284,7 +255,7 @@ class GalleryDatabaseService {
     Iterable<String> ids,
   ) async {
     final result = <String, Set<String>>{};
-    for (final chunk in _chunks(ids.toSet())) {
+    for (final chunk in chunks(ids.toSet().toList(), 400)) {
       final rows = await (db.select(
         db.galleryLinks,
       )..where((row) => row.mediaId.isIn(chunk))).get();
@@ -395,7 +366,7 @@ class GalleryDatabaseService {
   }) => db.transaction(() async {
     final cached = await getCachedMediaIds(mediaIds);
     await db.batch((batch) {
-      for (final chunk in _chunks(cached)) {
+      for (final chunk in chunks(cached.toList(), 400)) {
         batch.deleteWhere(
           db.galleryLinks,
           (row) => row.mediaId.isIn(chunk) & row.tagId.isIn(removeTagIds),
@@ -528,12 +499,5 @@ class GalleryDatabaseService {
       for (final row in rows)
         _asset(db.galleryAssets.map(row.data), row.read<String>('library_id')),
     ];
-  }
-}
-
-Iterable<List<String>> _chunks(Iterable<String> ids) sync* {
-  final values = ids.toList();
-  for (var start = 0; start < values.length; start += 400) {
-    yield values.sublist(start, (start + 400).clamp(0, values.length));
   }
 }

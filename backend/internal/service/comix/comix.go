@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"monarch/internal/config"
+	"monarch/internal/galleryfs"
 	"monarch/internal/service/db"
 	"monarch/internal/service/taskengine"
 )
@@ -130,9 +131,7 @@ func parseOutput(stdout, stderr string, exitCode int, runErr error) (*Result, er
 	return nil, fmt.Errorf("comix 输出解析失败: %v (stdout=%q stderr=%q)", parseErr, stdout, stderr)
 }
 
-// ---------------------------------------------------------------------------
-// 存储路径（与 comix 端 config 的语义保持一致）
-// ---------------------------------------------------------------------------
+// 存储路径沿用 comix 配置约定。
 
 // StorageRoot 返回漫画存储根目录（backend/.env 的 COMIC_STORAGE_ROOT）。
 func StorageRoot() (string, error) {
@@ -156,33 +155,21 @@ func dbAbsPath() string {
 }
 
 // StoragePath 将 DB 中的 rel_dir（形如 `comics/{comic_id}/{chapter_id}`）
-// 解析为存储根下的绝对路径（`comics/` 前缀对应存储根下的目录）。
+// 解析为存储根下的路径（`comics/` 前缀对应存储根下的目录）。
 func StoragePath(relDir string) (string, error) {
 	root, err := StorageRoot()
 	if err != nil {
 		return "", err
 	}
-	relative := filepath.Clean(filepath.FromSlash(strings.TrimPrefix(relDir, "comics/")))
-	if relative == "." || !filepath.IsLocal(relative) {
+	path, err := galleryfs.ResolveUnderRoot(root, strings.TrimPrefix(relDir, "comics/"))
+	switch {
+	case errors.Is(err, galleryfs.ErrInvalidRelativePath):
 		return "", fmt.Errorf("漫画存储路径无效: %q", relDir)
-	}
-	path := filepath.Join(root, relative)
-	resolved, err := filepath.EvalSymlinks(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return path, nil
-	}
-	if err != nil {
-		return "", err
-	}
-	resolvedRoot, err := filepath.EvalSymlinks(root)
-	if err != nil {
-		return "", err
-	}
-	within, err := filepath.Rel(resolvedRoot, resolved)
-	if err != nil || within == "." || !filepath.IsLocal(within) {
+	case errors.Is(err, galleryfs.ErrPathOutsideRoot):
 		return "", fmt.Errorf("漫画存储路径超出存储根: %q", relDir)
+	default:
+		return path, err
 	}
-	return path, nil
 }
 
 // RemoveDirSafely 删除目录（Windows 下重试 + 处理只读文件）。

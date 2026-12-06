@@ -2,9 +2,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:torrid/app/theme/theme_book.dart';
+import 'package:torrid/core/utils/formatters.dart';
 import 'package:torrid/features/booklet/models/style.dart';
 import 'package:torrid/features/booklet/providers/providers.dart';
-import 'package:torrid/features/booklet/widgets/routine/overview/constants/global_constants.dart';
+import 'package:torrid/features/booklet/widgets/routine/overview/booklet_theme_constants.dart';
 
 /// 打卡样式下拉选择框，选项按 `sortedStylesProvider`（开始日期倒序）排列。
 class StyleDropdown extends ConsumerWidget {
@@ -28,7 +29,7 @@ class StyleDropdown extends ConsumerWidget {
       child: DropdownButtonFormField<String>(
         initialValue: currentStyle!.id,
         items: allStyles.map((style) {
-          final startDateStr = dateFormatter.format(style.startDate);
+          final startDateStr = formatCnDate(style.startDate);
           return DropdownMenuItem<String>(
             value: style.id,
             child: Text(

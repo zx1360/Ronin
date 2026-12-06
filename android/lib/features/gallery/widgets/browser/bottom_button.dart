@@ -1,6 +1,6 @@
-// MediasBrowserPage 多选底部操作栏图标文字按钮。
+// MediaGridPage 多选底部操作栏图标文字按钮。
 
-part of '../../pages/medias_browser_page.dart';
+part of '../../pages/media_grid_page.dart';
 
 class _BottomButton extends StatelessWidget {
   final IconData icon;

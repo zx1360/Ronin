@@ -10,15 +10,9 @@ import 'package:torrid/core/modals/snack_bar.dart';
 import 'package:torrid/features/gallery/models/tag.dart';
 import 'package:torrid/features/gallery/models/tag_tree.dart';
 import 'package:torrid/features/gallery/providers/gallery_providers.dart';
+import 'package:torrid/features/gallery/widgets/tag_tree_actions.dart';
 
-/// 快速打标签浮层（拖出态松手切换单个标签；长按固定态允许连续点选）。
-///
-/// 交互、坐标与定时器不变量：
-/// - 拖出阈值：竖屏（`quarterTurns % 4 == 0`）需上滑 `dy <= -14`（下滑或大幅横滑则放弃），横屏旋转态任意方向拖动 `>= 14px` 即展开；
-/// - 旋转坐标系：浮层位于 `RotatedBox(quarterTurns)` 内，所有全局触点与节点矩形统一经 `_rootBox.globalToLocal` 映射，
-///   确保旋转后命中检测、边缘自动滚动及指示条坐标一致；
-/// - 定时器生命周期：悬停父节点 280ms 经 `_expandTimer` 自动展开，靠近视口上下边缘时由 16ms `_scrollTimer` 驱动滚动
-///   （竖屏 `reverse: true` 列表按 `AxisDirection.up` 取反滚动增量），关闭或销毁时必须全部取消。
+/// 拖出后松手切换单个标签，长按固定后可连续点选。
 class TagDragOverlay extends ConsumerStatefulWidget {
   final double bottomInset;
   final int quarterTurns;
@@ -72,6 +66,7 @@ class TagDragOverlayState extends ConsumerState<TagDragOverlay> {
     return box != null && box.attached && box.hasSize ? box : null;
   }
 
+  // 浮层随 RotatedBox 旋转，触点和节点矩形都投影到浮层根坐标系。
   Offset _toLocal(Offset global) => _rootBox?.globalToLocal(global) ?? global;
 
   Rect? _rectOf(GlobalKey key) {
@@ -88,10 +83,12 @@ class TagDragOverlayState extends ConsumerState<TagDragOverlay> {
 
   bool _inCancel(Offset local) => _rectOf(_cancelKey)?.contains(local) ?? false;
 
+  /// 记录底栏拖动起点，越过展开阈值前保持浮层隐藏。
   void startDrag(Offset globalPos) {
     if (!_pinned) _pendingStart = globalPos;
   }
 
+  /// 竖屏需向上拖动至少 14，旋转后改按任意方向的拖动距离判断。
   void updateDrag(Offset globalPos) {
     if (_pinned) return;
     if (!_visible) {
@@ -125,6 +122,7 @@ class TagDragOverlayState extends ConsumerState<TagDragOverlay> {
     _updateAutoScroll();
   }
 
+  /// 按松手位置重新命中，取消区优先于快捷区和标签树。
   Future<void> endDrag(Offset globalPos) async {
     _pendingStart = null;
     if (_pinned || !_visible) return;
@@ -134,11 +132,13 @@ class TagDragOverlayState extends ConsumerState<TagDragOverlay> {
     if (id != null) await _toggleTag(id);
   }
 
+  /// 取消拖出手势，保留已固定的浮层。
   void cancelDrag() {
     _pendingStart = null;
     if (!_pinned) close();
   }
 
+  /// 接管为固定点选模式，同时结束拖动触发的自动滚动和展开。
   void openPinned() {
     _pendingStart = null;
     _stopAutoScroll();
@@ -150,6 +150,7 @@ class TagDragOverlayState extends ConsumerState<TagDragOverlay> {
     });
   }
 
+  /// 关闭浮层并取消自动滚动和悬停展开。
   void close() {
     _stopAutoScroll();
     _expandTimer?.cancel();
@@ -166,7 +167,7 @@ class TagDragOverlayState extends ConsumerState<TagDragOverlay> {
     try {
       await ref.read(currentMediaTagsProvider.notifier).toggleTag(id);
     } catch (e) {
-      if (mounted) displaySnackBar(context, '操作失败: $e');
+      if (mounted) showSnackBar(context, '操作失败: $e');
     }
   }
 
@@ -174,6 +175,7 @@ class TagDragOverlayState extends ConsumerState<TagDragOverlay> {
   String? _hitFavorite(Offset local) =>
       _hitIn(_favoriteKeys, _favoriteViewportKey, local);
 
+  // 先检查滚动视口，再检查行矩形，避免命中被视口裁掉的部分。
   String? _hitIn(
     Map<String, GlobalKey> keys,
     GlobalKey viewport,
@@ -193,6 +195,7 @@ class TagDragOverlayState extends ConsumerState<TagDragOverlay> {
         ? null
         : _hitRow(_dragPos);
     if (tagId == _hoveredTagId && favoriteId == _hoveredFavoriteId) return;
+    // 换目标时取消旧计时。停留在未展开的父节点满 280ms 后展开并重新命中检测。
     _expandTimer?.cancel();
     setState(() {
       _hoveredTagId = tagId;
@@ -229,6 +232,7 @@ class TagDragOverlayState extends ConsumerState<TagDragOverlay> {
       return;
     }
     _scrollTarget = useFavorite ? _favoriteScroll : _treeScroll;
+    // 边缘区宽度取 48 与视口高度四分之一的较小值，越靠边每 16ms 的步长越接近 12。
     final edge = math.min(48.0, viewport.height / 4);
     _scrollSpeed = _dragPos.dy < viewport.top + edge
         ? -12 * (1 - (_dragPos.dy - viewport.top) / edge)
@@ -249,6 +253,7 @@ class TagDragOverlayState extends ConsumerState<TagDragOverlay> {
         _stopAutoScroll();
         return;
       }
+      // AxisDirection.up 的滚动偏移方向与局部 y 轴相反，步长需取反。
       final direction = scroll.position.axisDirection == AxisDirection.up
           ? -1
           : 1;
@@ -563,13 +568,7 @@ class TagDragOverlayState extends ConsumerState<TagDragOverlay> {
       ),
     );
     if (remove != true || !mounted) return;
-    try {
-      await ref
-          .read(tagTreeProvider.notifier)
-          .setFavorite(tag.id, false, localFirst: true);
-    } catch (e) {
-      if (mounted) displaySnackBar(context, '快捷标签更新失败: $e');
-    }
+    await toggleFavoriteTag(context, ref, tag, false, localFirst: true);
   }
 }
 

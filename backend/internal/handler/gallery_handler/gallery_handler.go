@@ -133,7 +133,7 @@ func FetchMediaAsset(c *gin.Context) {
 		}
 		sec, _ := strconv.ParseFloat(c.Query("sec"), 64)
 		srcPath := filepath.Join(config.AppConf.GalleryDir, galleryfs.Media, asset.FilePath)
-		data, err := media_probe.ExtractFrameContext(c.Request.Context(), id, srcPath, sec)
+		data, err := media_probe.ExtractFrame(c.Request.Context(), id, srcPath, sec)
 		if err != nil {
 			log.Printf("gallery 取帧失败 [%s @%.1fs]: %v", asset.FilePath, sec, err)
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "提取视频帧失败: " + err.Error()})
@@ -147,7 +147,7 @@ func FetchMediaAsset(c *gin.Context) {
 			return
 		}
 		srcPath := filepath.Join(config.AppConf.GalleryDir, galleryfs.Media, asset.FilePath)
-		info, err := media_probe.ProbeVideoContext(c.Request.Context(), id, srcPath)
+		info, err := media_probe.ProbeVideo(c.Request.Context(), id, srcPath)
 		if err != nil {
 			log.Printf("gallery 探测视频信息失败 [%s]: %v", asset.FilePath, err)
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "探测视频信息失败: " + err.Error()})
@@ -197,7 +197,6 @@ func respondRepoError(c *gin.Context, err error) {
 	}
 }
 
-// parseUUIDParam 解析路径参数中的 UUID
 func parseUUIDParam(c *gin.Context, name string) (uuid.UUID, bool) {
 	id, err := uuid.Parse(c.Param(name))
 	if err != nil {

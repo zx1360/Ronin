@@ -1,5 +1,6 @@
 // 随笔概览页的写作统计头卡组件：展示篇数、字数、篇均字数、写作天数、活跃月份/年数与含图篇数。
 import 'package:flutter/material.dart';
+import 'package:torrid/core/utils/formatters.dart';
 import 'package:torrid/features/essay/models/essay.dart';
 import 'package:torrid/features/essay/models/year_summary.dart';
 
@@ -100,7 +101,7 @@ class WritingStatsCard extends StatelessWidget {
               ),
               _buildMainStat(
                 context,
-                value: _formatNumber(summary.wordCount),
+                value: formatCompactCount(summary.wordCount),
                 label: '总字数',
                 icon: Icons.text_fields,
               ),
@@ -198,12 +199,5 @@ class WritingStatsCard extends StatelessWidget {
         ),
       ],
     );
-  }
-
-  String _formatNumber(int number) {
-    if (number >= 10000) {
-      return '${(number / 10000).toStringAsFixed(1)}万';
-    }
-    return number.toString();
   }
 }

@@ -56,7 +56,7 @@ class _PreviewWindowWidgetState extends ConsumerState<PreviewWindowWidget> {
     return _buildDraggableWindow(nextAsset);
   }
 
-  /// 按 本地缩略图 → 本地预览图 优先级尝试加载；全部缺失或失败时由视图层回落到网络图。
+  // 先查本地缩略图，再查本地预览图。没有可用文件或本地查询失败时，视图改走网络。
   Future<void> _loadLocalThumb(MediaAsset asset) async {
     if (_isLoadingThumb) return;
 
@@ -68,7 +68,6 @@ class _PreviewWindowWidgetState extends ConsumerState<PreviewWindowWidget> {
     final storage = ref.read(galleryStorageProvider);
 
     try {
-      // 优先使用缩略图
       if (asset.thumbPath != null) {
         final file = await storage.getThumbFile(asset.thumbPath!);
         if (file != null && mounted) {
@@ -80,7 +79,6 @@ class _PreviewWindowWidgetState extends ConsumerState<PreviewWindowWidget> {
         }
       }
 
-      // 其次使用预览图
       if (asset.previewPath != null) {
         final file = await storage.getPreviewFile(asset.previewPath!);
         if (file != null && mounted) {
@@ -91,8 +89,8 @@ class _PreviewWindowWidgetState extends ConsumerState<PreviewWindowWidget> {
           return;
         }
       }
-    } catch (e) {
-      // 忽略错误，使用网络图片
+    } catch (_) {
+      // 本地缩略图读取失败时静默回退到网络加载。
     }
 
     if (mounted) {
@@ -162,7 +160,6 @@ class _PreviewWindowWidgetState extends ConsumerState<PreviewWindowWidget> {
             fit: StackFit.expand,
             children: [
               _buildThumbnail(nextAsset),
-              // 播放图标（视频）
               if (nextAsset.isVideo)
                 const Center(
                   child: Icon(

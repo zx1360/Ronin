@@ -158,23 +158,23 @@ class AiApiService {
   ///
   /// 服务端计算耗时且响应较大：设 5 分钟接收超时，取消检查后交由后台 isolate（[compute]）解码，
   /// 避免大体积 JSON 解析卡死主线程。
-  Future<List<AlbumDuplicateGroup>> duplicates(CancelToken token) =>
+  Future<List<AlbumDuplicateGroup>> duplicates({CancelToken? cancelToken}) =>
       ApiClient.guard(() async {
         final response = await _client.getBinary(
           '/API/ai/duplicates',
-          cancelToken: token,
+          cancelToken: cancelToken,
           receiveTimeout: const Duration(minutes: 5),
         );
-        if (token.isCancelled) throw token.cancelError!;
+        if (cancelToken?.cancelError case final error?) throw error;
         return compute(_decodeDuplicates, response.data!);
       });
 
   /// 获取已标记为“保留”（移出近重复与低价值推荐）的媒体列表。
-  Future<List<MediaAsset>> keptMedia(CancelToken token) =>
+  Future<List<MediaAsset>> keptMedia({CancelToken? cancelToken}) =>
       ApiClient.guard(() async {
         final response = await _client.get(
           '/API/ai/duplicates/ignored',
-          cancelToken: token,
+          cancelToken: cancelToken,
         );
         return [
           for (final row in (response.data['media_assets'] as List? ?? const []))
@@ -192,15 +192,15 @@ class AiApiService {
       });
 
   /// 分页查询低价值清理候选与服务端队列状态（状态轮询可传 `limit: 1` 仅刷新队列计数）。
-  Future<AlbumCleanupResults> cleanupResults(
-    CancelToken token, {
+  Future<AlbumCleanupResults> cleanupResults({
+    CancelToken? cancelToken,
     int offset = 0,
     int limit = 30,
   }) => ApiClient.guard(() async {
     final response = await _client.get(
       '/API/ai/cleanup',
       queryParams: {'offset': offset, 'limit': limit},
-      cancelToken: token,
+      cancelToken: cancelToken,
     );
     return AlbumCleanupResults.fromJson(response.data as Map<String, dynamic>);
   });
@@ -225,11 +225,11 @@ class AiApiService {
   });
 
   /// 查询指定媒体的同捆绑组成员及拍摄时间接近/画面相似的关联候选。
-  Future<AiSearchResult> relatedMedia(String id, CancelToken token) =>
+  Future<AiSearchResult> relatedMedia(String id, {CancelToken? cancelToken}) =>
       ApiClient.guard(() async {
         final response = await _client.get(
           '/API/ai/related/$id',
-          cancelToken: token,
+          cancelToken: cancelToken,
         );
         return AiSearchResult.fromJson(response.data as Map<String, dynamic>);
       });

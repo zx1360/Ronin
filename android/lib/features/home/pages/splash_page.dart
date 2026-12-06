@@ -14,7 +14,7 @@ import 'package:torrid/core/services/storage/app_database.dart';
 import 'package:torrid/core/services/storage/cache_service.dart';
 import 'package:torrid/core/services/storage/prefs_service.dart';
 import 'package:torrid/features/comic/providers/download_task_provider.dart';
-import 'package:torrid/features/home/widgets/default_background.dart';
+import 'package:torrid/features/home/widgets/home_background.dart';
 import 'package:torrid/features/trace/trace_store.dart';
 import 'package:torrid/features/trace/trace_timing.dart';
 

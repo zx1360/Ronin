@@ -1,10 +1,11 @@
-"""漫画站点适配器基类：统一线路代理、安全 HTTP/Playwright 会话、重试、封面提取与原子下载。"""
+"""为漫画站点提供共用的 HTTP、浏览器、链接解析和下载流程。"""
 
 from __future__ import annotations
 
 import os
+import re
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from functools import cached_property
 from typing import TYPE_CHECKING, Any, TypeVar
@@ -27,9 +28,13 @@ from util.common import (
 )
 
 if TYPE_CHECKING:
+    from lxml.etree import _Element
     from playwright.sync_api import Page, Route
 
 _T = TypeVar("_T")
+_BROWSER_PAGE_TIMEOUT_MS = 60000
+_CHAPTER_SCROLL_ROUNDS = 60
+_PLAYWRIGHT_OPERATION_TIMEOUT_SEC = 300
 
 _CHAPTER_IMAGE_SELECT_JS = """
 els => els.map(el => {
@@ -46,7 +51,9 @@ els => els.map(el => {
 
 
 class BaseAdapter:
-    """漫画站点适配器基类；子类须实现 search、get_chapters 与 _fetch_chapter_image_urls。"""
+    """统一站点线路、会话、重试与下载，由子类实现搜索和页面解析。"""
+
+    IMAGE_EXTENSION_PATTERN = r"\.(?:webp|jpg|jpeg|png)"
 
     # 站点元信息（子类覆盖）
     code: str = "base"
@@ -63,12 +70,15 @@ class BaseAdapter:
     strict_expected_total: bool = True
 
     def search(self, name: str) -> list[ComicInfo]:
+        """搜索站点并返回漫画候选。"""
         raise NotImplementedError(f"{self.code} 未实现 search()")
 
     def get_chapters(self, detail_url: str) -> ComicDetail:
+        """读取详情页的漫画信息和章节列表。"""
         raise NotImplementedError(f"{self.code} 未实现 get_chapters()")
 
     def _fetch_chapter_image_urls(self, chapter_url: str) -> tuple[list[str], int]:
+        """提取章节图片链接和预期页数。"""
         raise NotImplementedError(f"{self.code} 未实现 _fetch_chapter_image_urls()")
 
     def download_chapter(self, chapter: ChapterInfo, save_dir: str) -> list[dict]:
@@ -86,7 +96,7 @@ class BaseAdapter:
 
     @cached_property
     def proxy(self) -> str | None:
-        """解析站点出口线路（COMIX_<CODE>_ROUTE：system/direct/HTTP(S) 代理），直连返回 None。"""
+        """从 COMIX_<CODE>_ROUTE 解析站点代理，直连时返回 None。"""
         key = f"COMIX_{self.code.upper()}_ROUTE"
         value = os.getenv(key, "system").strip()
         if value.lower() in ("", "system"):
@@ -103,8 +113,10 @@ class BaseAdapter:
         return create_http_session(self.proxy)
 
     @contextmanager
-    def reader(self, chapter_url: str, timeout_ms: int) -> Iterator[Page]:
-        """以沙箱无头 Chromium 打开章节页并拦截全部非公开网络请求，退出时关闭浏览器。"""
+    def open_browser_page(
+        self, chapter_url: str, timeout_ms: int = _BROWSER_PAGE_TIMEOUT_MS
+    ) -> Iterator[Page]:
+        """在沙箱 Chromium 中打开公开章节页，校验请求地址并在退出时关闭浏览器。"""
         require_public_url(chapter_url)
         options: dict[str, Any] = {"headless": True, "chromium_sandbox": True}
         if self.proxy:
@@ -154,7 +166,7 @@ class BaseAdapter:
         referer: str = "",
         **kw: Any,
     ) -> requests.Response:
-        """经由安全会话发起 GET 请求并校验状态码；超时默认取 page_timeout_sec。"""
+        """用站点会话发起 GET 并校验状态码，默认使用页面超时。"""
         try:
             with self.session() as session:
                 resp = session.get(
@@ -167,10 +179,45 @@ class BaseAdapter:
             raise RuntimeError(f"{self.code} 页面请求失败: {exc}") from exc
 
     def sleep(self) -> None:
-        """随机短暂停顿，降低短时高频请求特征。"""
+        """在连续请求之间随机短暂停顿。"""
         random_sleep(1.0, 0.8)
 
-    # 常用辅助
+    def collect_search_candidates(
+        self,
+        links: Iterable[_Element],
+        detail_pattern: re.Pattern[str],
+        detail_path: str,
+        read_title: Callable[[_Element], str],
+    ) -> list[ComicInfo]:
+        """按页面顺序收集有标题的详情链接，同一漫画保留首条有效候选。"""
+        candidates: list[ComicInfo] = []
+        seen: set[str] = set()
+        for link in links:
+            match = detail_pattern.search(link.get("href", ""))
+            if not match:
+                continue
+            site_comic_id = match.group(1)
+            if site_comic_id in seen:
+                continue
+            title = read_title(link)
+            if not title:
+                continue
+            seen.add(site_comic_id)
+            candidates.append(ComicInfo(
+                title=title,
+                detail_url=urljoin(self.base_url, detail_path.format(site_comic_id)),
+                site_comic_id=site_comic_id,
+            ))
+        return candidates
+
+    @staticmethod
+    def extract_detail_id(detail_url: str, detail_pattern: re.Pattern[str]) -> str:
+        """从详情 URL 的路径提取站内漫画标识。"""
+        match = detail_pattern.search(urlsplit(detail_url).path)
+        if not match:
+            raise RuntimeError("详情页链接格式不正确，无法提取漫画标识")
+        return match.group(1)
+
     def normalize_match(self, candidates: list[ComicInfo], name: str) -> list[ComicInfo]:
         """给搜索候选标注命中方式：标题完全一致为 exact，否则 fuzzy。"""
         target = db.normalize_title(name)
@@ -199,7 +246,9 @@ class BaseAdapter:
         raise RuntimeError(f"章节页面抓取失败: {last_error}") from last_error
 
     def run_playwright_chapter(
-        self, attempt: Callable[[], tuple[list[str], int]], timeout_sec: int = 300
+        self,
+        attempt: Callable[[], tuple[list[str], int]],
+        timeout_sec: int = _PLAYWRIGHT_OPERATION_TIMEOUT_SEC,
     ) -> tuple[list[str], int]:
         """带整体超时与重试执行 Playwright 章节抓取；驱动挂死时立即中止。"""
         def _guarded() -> tuple[list[str], int]:
@@ -233,9 +282,9 @@ class BaseAdapter:
         domain_val = params_data.get("domain")
         if isinstance(domain_val, list):
             domain_val = domain_val[0] if domain_val else ""
-        domain = (domain_val or fallback_domain).rstrip("/")
+        domain = domain_val or fallback_domain
         return [
-            u if u.startswith("http") else f"{domain}/{u.lstrip('/')}"
+            u if u.startswith("http") else self.prefix_image_host(u, domain)
             for u in params_data["list"]
             if isinstance(u, str) and u.strip()
         ]
@@ -244,7 +293,7 @@ class BaseAdapter:
         self,
         page: Page,
         *,
-        rounds: int = 60,
+        rounds: int = _CHAPTER_SCROLL_ROUNDS,
         filter_url: Callable[[str], bool] | None = None,
         stop_check: Callable[[int, int, int], bool] | None = None,
     ) -> tuple[list[str], int]:
@@ -314,6 +363,12 @@ class BaseAdapter:
         return ""
 
     def _absolutize(self, url: str, page_url: str) -> str:
+        """以页面 URL 补全封面链接，省略协议的链接使用 HTTPS。"""
         if url.startswith("//"):
             return "https:" + url
         return urljoin(page_url or self.base_url, url)
+
+    @staticmethod
+    def prefix_image_host(image_path: str, image_host: str) -> str:
+        """拼接图片域名和站点给出的相对路径，保留原路径内容。"""
+        return f"{image_host.rstrip('/')}/{image_path.lstrip('/')}"

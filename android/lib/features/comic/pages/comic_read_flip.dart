@@ -12,8 +12,8 @@ import 'package:torrid/core/widgets/async_value_widget/async_value_widget.dart';
 
 import 'package:torrid/features/comic/models/chapter_info.dart';
 import 'package:torrid/features/comic/models/comic_info.dart';
-import 'package:torrid/features/comic/providers/notifier_provider.dart';
-import 'package:torrid/features/comic/providers/online_status_provider.dart';
+import 'package:torrid/features/comic/providers/comic_actions_provider.dart';
+import 'package:torrid/features/comic/providers/comic_api_providers.dart';
 import 'package:torrid/core/services/storage/public_storage_service.dart';
 import 'package:torrid/features/comic/widgets/comic_browse/bottom_bar.dart';
 import 'package:torrid/features/comic/widgets/comic_browse/top_bar.dart';
@@ -78,6 +78,7 @@ class _ComicReadPageState extends ConsumerState<ComicReadPage>
     super.dispose();
   }
 
+  // 点按翻页在 PageView 的首尾接续相邻章节，切章统一回到新章节第一页。
   void _prevImage() {
     if (_currentImageIndex > 0) {
       _pageController.previousPage(
@@ -143,39 +144,30 @@ class _ComicReadPageState extends ConsumerState<ComicReadPage>
           "第${_currentImageIndex + 1}页."
           "$safeExt";
 
-      final SavedMedia? saved;
+      // 离线直接复制源文件，在线取原图字节后写入公共目录。
       if (widget.isLocal) {
         final sourceFile = File(imagePath);
         if (!await sourceFile.exists()) {
           throw Exception('图片文件不存在');
         }
-        saved = await PublicStorageService.copyFile(
+        final saved = await PublicStorageService.copyFile(
           subDir: PublicStorageService.dirComic,
           sourceFilePath: sourceFile.path,
           fileName: fileName,
         );
+        if (mounted) showComicImageSaveResult(context, fileName, saved);
       } else {
         final bytes = await loadComicImageBytes(
           image,
           isLocal: false,
           apiClient: ref.read(apiClientManagerProvider),
         );
-        saved = await PublicStorageService.saveBytes(
-          subDir: PublicStorageService.dirComic,
-          fileName: fileName,
-          bytes: bytes,
-        );
-      }
-
-      if (!mounted) return;
-      if (saved != null) {
-        displaySnackBar(context, "图片已保存: $fileName");
-      } else {
-        displaySnackBar(context, '保存失败');
+        final saved = await saveComicImageBytes(fileName, bytes);
+        if (mounted) showComicImageSaveResult(context, fileName, saved);
       }
     } catch (e) {
       if (mounted) {
-        displaySnackBar(context, "保存失败: ${e.toString()}");
+        showSnackBar(context, "保存失败: ${e.toString()}");
       }
       AppLogger().error("保存图片错误: $e");
     } finally {
@@ -243,16 +235,16 @@ class _ComicReadPageState extends ConsumerState<ComicReadPage>
                 chapterName: currentChapter.dirName,
                 currentNum: _currentImageIndex,
                 totalNum: imageCount,
-                saveFunc: () => _saveThisImage(),
+                onSave: () => _saveThisImage(),
                 isMerging: _isSaving,
               ),
 
             if (showControls)
               BottomControlBar(
-                prevFunc: _prevChapter,
-                nextFunc: _nextChapter,
-                slideVal: sliderValue(_currentImageIndex, imageCount),
-                onSlideFunc: (value) {
+                onPrevious: _prevChapter,
+                onNext: _nextChapter,
+                currentPage: sliderValue(_currentImageIndex, imageCount),
+                onSeek: (value) {
                   if (images.isNotEmpty) {
                     _pageController.jumpToPage(
                       (value * (images.length - 1)).round(),

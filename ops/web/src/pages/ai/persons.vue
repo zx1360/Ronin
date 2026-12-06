@@ -2,9 +2,8 @@
 // 人物分组管理页：支持人脸聚类、重命名、合并/删除分组，以及展开单组人脸进行人工纠正分配。
 
 import { ref, computed, onMounted } from 'vue';
-import { useSelection } from '../../selection.js';
 import { useApi } from '../../api.js';
-import { useAction, useLatest } from '../../composables.js';
+import { useAction, useLatest, useListLimit, useSelection } from '../../composables.js';
 import { toast, confirmAction } from '../../store.js';
 import Card from '../../components/Card.vue';
 import Placeholder from '../../components/Placeholder.vue';
@@ -21,7 +20,7 @@ const { busy, run } = useAction(api);
 const listReq = useLatest();
 
 const persons = ref([]);
-const shown = ref(PAGE_SIZE);
+const { limit: shown, showMore } = useListLimit(PAGE_SIZE);
 const error = ref('');
 const loading = ref(false);
 const { selected, ids: selectedIds, toggle, retain, clear } = useSelection();
@@ -265,7 +264,7 @@ const assignFaces = (personId) => {
           </div>
         </div>
       </div>
-      <button v-if="!error && visibleCards.length < cards.length" class="ghost sm mt-sm" @click="shown += PAGE_SIZE">
+      <button v-if="!error && visibleCards.length < cards.length" class="ghost sm mt-sm" @click="showMore">
         加载更多（{{ visibleCards.length }} / {{ cards.length }}）
       </button>
     </Card>

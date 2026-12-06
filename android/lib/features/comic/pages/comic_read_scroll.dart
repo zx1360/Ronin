@@ -11,10 +11,8 @@ import 'package:torrid/core/widgets/async_value_widget/async_value_widget.dart';
 import 'package:torrid/features/comic/models/chapter_info.dart';
 import 'package:torrid/features/comic/models/comic_info.dart';
 
-import 'package:torrid/features/comic/providers/notifier_provider.dart';
-import 'package:torrid/features/comic/providers/online_status_provider.dart';
-
-import 'package:torrid/core/services/storage/public_storage_service.dart';
+import 'package:torrid/features/comic/providers/comic_actions_provider.dart';
+import 'package:torrid/features/comic/providers/comic_api_providers.dart';
 
 import 'package:torrid/features/comic/widgets/comic_browse/bottom_bar.dart';
 import 'package:torrid/features/comic/widgets/comic_browse/comic_image.dart';
@@ -234,6 +232,7 @@ class _ComicScrollPageState extends ConsumerState<ComicScrollPage>
     });
   }
 
+  // 首次保存点击先回到原始比例，下一帧恢复滚动锚点，再由用户确认取景。
   Future<bool> _restoreZoomBeforeSaveIfNeeded() async {
     if (!_isZoomed) return false;
 
@@ -257,7 +256,7 @@ class _ComicScrollPageState extends ConsumerState<ComicScrollPage>
     });
 
     if (mounted) {
-      displaySnackBar(context, '已恢复默认缩放，请再次点击保存');
+      showSnackBar(context, '已恢复默认缩放，请再次点击保存');
     }
     return true;
   }
@@ -284,6 +283,7 @@ class _ComicScrollPageState extends ConsumerState<ComicScrollPage>
     return (startIndex: startIndex, endIndex: endIndex);
   }
 
+  // 拼接取图沿用阅读来源，离线读取本地路径，在线通过 API 取图。
   Future<Uint8List> _loadImageBytes(Map<String, dynamic> image) =>
       loadComicImageBytes(
         image,
@@ -396,21 +396,11 @@ class _ComicScrollPageState extends ConsumerState<ComicScrollPage>
         startIndex: range.startIndex,
         endIndex: range.endIndex,
       );
-      final saved = await PublicStorageService.saveBytes(
-        subDir: PublicStorageService.dirComic,
-        fileName: filename,
-        bytes: mergedBytes,
-      );
-
-      if (!mounted) return;
-      if (saved != null) {
-        displaySnackBar(context, "图片已保存: $filename");
-      } else {
-        displaySnackBar(context, '保存失败');
-      }
+      final saved = await saveComicImageBytes(filename, mergedBytes);
+      if (mounted) showComicImageSaveResult(context, filename, saved);
     } catch (e) {
       if (mounted) {
-        displaySnackBar(context, "保存失败: ${e.toString()}");
+        showSnackBar(context, "保存失败: ${e.toString()}");
       }
       AppLogger().error("保存图片错误: $e");
     } finally {
@@ -425,12 +415,13 @@ class _ComicScrollPageState extends ConsumerState<ComicScrollPage>
   Future<void> _saveCustomSelectedRange() async {
     if (images.isEmpty || _customRangeStartOffset == null) return;
 
+    // 首次点击锁定视口顶部作为 start，确认时以此刻视口底部作为 end。
     final startOffset = _customRangeStartOffset!;
     final endOffset =
         _scrollController.offset + MediaQuery.of(context).size.height;
 
     if (endOffset <= startOffset + 1) {
-      displaySnackBar(context, '结束位置必须在起始位置之后');
+      showSnackBar(context, '结束位置必须在起始位置之后');
       return;
     }
 
@@ -439,7 +430,7 @@ class _ComicScrollPageState extends ConsumerState<ComicScrollPage>
       endOffset: endOffset,
     );
     if (segments.isEmpty) {
-      displaySnackBar(context, '当前选区没有可保存内容');
+      showSnackBar(context, '当前选区没有可保存内容');
       return;
     }
 
@@ -458,21 +449,11 @@ class _ComicScrollPageState extends ConsumerState<ComicScrollPage>
         endOffset: endOffset,
       );
 
-      final saved = await PublicStorageService.saveBytes(
-        subDir: PublicStorageService.dirComic,
-        fileName: fileName,
-        bytes: mergedBytes,
-      );
-
-      if (!mounted) return;
-      if (saved != null) {
-        displaySnackBar(context, "图片已保存: $fileName");
-      } else {
-        displaySnackBar(context, '保存失败');
-      }
+      final saved = await saveComicImageBytes(fileName, mergedBytes);
+      if (mounted) showComicImageSaveResult(context, fileName, saved);
     } catch (e) {
       if (mounted) {
-        displaySnackBar(context, "保存失败: ${e.toString()}");
+        showSnackBar(context, "保存失败: ${e.toString()}");
       }
       AppLogger().error('自定义区间保存失败: $e');
     } finally {
@@ -493,7 +474,7 @@ class _ComicScrollPageState extends ConsumerState<ComicScrollPage>
       _customRangeStartOffset = null;
     });
     if (mounted) {
-      displaySnackBar(context, '已取消自定义保存');
+      showSnackBar(context, '已取消自定义保存');
     }
   }
 
@@ -519,13 +500,14 @@ class _ComicScrollPageState extends ConsumerState<ComicScrollPage>
         _isCustomRangeSelecting = true;
         _customRangeStartOffset = _scrollController.offset;
       });
-      displaySnackBar(context, '起点已锁定，请滑动到末端后再次点击按钮');
+      showSnackBar(context, '起点已锁定，请滑动到末端后再次点击按钮');
       return;
     }
 
     await _saveCustomSelectedRange();
   }
 
+  // 用章节内累计页高定位视口顶部所在页，章节进度在切章时单独保存。
   void _onScroll() {
     final currentOffset = _scrollController.offset;
     final newIndex = _calculateImageIndexAtOffset(currentOffset);
@@ -558,7 +540,7 @@ class _ComicScrollPageState extends ConsumerState<ComicScrollPage>
     return targetOffset.clamp(0.0, maxOffset).toDouble();
   }
 
-  void _onSlideFunc(double value) {
+  void _onSeek(double value) {
     if (images.isEmpty) return;
 
     final int newIndex = (value * images.length)
@@ -598,6 +580,7 @@ class _ComicScrollPageState extends ConsumerState<ComicScrollPage>
   @override
   Widget build(BuildContext context) {
     AsyncValue<List<Map<String, dynamic>>> imagesAsync;
+    // 在线目录缺页明细时按章读取，离线阅读直接使用已下载的清单。
     if (images.isEmpty && !widget.isLocal) {
       imagesAsync = ref.watch(
         onlineImagesWithChapterIdProvider(chapterId: currentChapter.id),
@@ -606,7 +589,7 @@ class _ComicScrollPageState extends ConsumerState<ComicScrollPage>
       imagesAsync = AsyncValue.data(images);
     }
 
-    double slideVal = sliderValue(_currentImageIndex, imageCount);
+    double currentPage = sliderValue(_currentImageIndex, imageCount);
 
     return Scaffold(
       backgroundColor: Colors.black,
@@ -629,7 +612,7 @@ class _ComicScrollPageState extends ConsumerState<ComicScrollPage>
                 chapterName: currentChapter.dirName,
                 currentNum: _currentImageIndex,
                 totalNum: imageCount,
-                saveFunc: _onPrimarySavePressed,
+                onSave: _onPrimarySavePressed,
                 primaryIcon: _isCustomRangeSelecting
                     ? Icons.close_rounded
                     : Icons.save_alt_rounded,
@@ -649,10 +632,10 @@ class _ComicScrollPageState extends ConsumerState<ComicScrollPage>
 
             if (showControls)
               BottomControlBar(
-                prevFunc: _prevChapter,
-                nextFunc: _nextChapter,
-                slideVal: slideVal,
-                onSlideFunc: _onSlideFunc,
+                onPrevious: _prevChapter,
+                onNext: _nextChapter,
+                currentPage: currentPage,
+                onSeek: _onSeek,
                 onSlideStart: cancelControlsTimer,
                 onSlideEnd: resetControlsTimer,
               ),

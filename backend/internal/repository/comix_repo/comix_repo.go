@@ -19,7 +19,6 @@ import (
 	"monarch/internal/service/db"
 )
 
-// Site comix 站点。
 type Site struct {
 	Code    string `json:"code"`
 	Name    string `json:"name"`
@@ -43,7 +42,7 @@ type Comic struct {
 	// cover_image 为本地相对路径 comics/{id}/{chapter_id}/{file}，经 /static/{cover_image} 提供。
 	CoverURL   string `json:"cover_url"`
 	CoverImage string `json:"cover_image"`
-	// IsLegacy：legacy 站点的本地历史资源，不参与追更（Python 端同样跳过）。
+	// IsLegacy 标记仅保存在本地、跳过追更的资源。
 	IsLegacy bool `json:"is_legacy"`
 	// 书库管理字段（comics 表）；记录缺失时给出默认值，
 	// 使客户端无需再请求 /API/comic/comic-info 即可完成管理操作。
@@ -64,7 +63,6 @@ type Chapter struct {
 	Error     string `json:"error"`
 }
 
-// ErrComicNotFound 漫画不存在。
 var ErrComicNotFound = errors.New("漫画不存在")
 
 // MatchSiteByURL 根据详情页 URL 的 host 匹配已注册站点（comic_sites.base_url）。
@@ -242,7 +240,6 @@ func ListChapters(comicID int) ([]Chapter, error) {
 	})
 }
 
-// DeletedComic 删除结果。
 type DeletedComic struct {
 	ComicID      int    `json:"comic_id"`
 	Title        string `json:"title"`
@@ -252,10 +249,8 @@ type DeletedComic struct {
 
 // DeleteComic 删除漫画（DB 级联 + 可选文件删除）。
 //
-// 安全顺序：① 解析存储路径 → ② 将目录改名（原子、可回滚）→ ③ 删除 DB 记录
-// （外键级联清理章节/图片/任务）→ ④ DB 失败则改名回滚并返回错误 →
-// ⑤ 成功后移除改名目录（尽力而为，失败时报告残留路径）。
-// keepFiles=true 时只删 DB 记录，文件原样保留（便于可回退验收）。
+// 删除文件时先在原目录旁改名，数据库删除失败即可改回原名。
+// 数据库提交后清理改名目录，失败时通过 LeftoverPath 报告残留路径。
 func DeleteComic(comicID int, keepFiles bool) (*DeletedComic, error) {
 	if !comix.MutationMu.TryLock() {
 		return nil, errors.New("漫画任务正在运行，请稍后重试")

@@ -11,16 +11,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:torrid/core/modals/snack_bar.dart';
 import 'package:torrid/core/services/network/api_client.dart';
 import 'package:torrid/features/gallery/models/media_asset.dart';
+import 'package:torrid/features/gallery/models/video_edit.dart';
 import 'package:torrid/features/gallery/providers/gallery_providers.dart';
 import 'package:torrid/providers/api_client/api_client_provider.dart';
 
-/// 视频剪辑页。
-///
-/// 边界与抽帧取消不变量：
-/// - 起止点始终保持 `_end - _start >= _gap`（`min(0.05s, duration)`），解析既有参数时兼容旧帧号字段换算秒数；
-/// - 拖动期间 160ms 防抖抽帧，松手或点选边界立即抽帧；以递增 `_frameRequest` 序号配合
-///   `_loadCancel`/`_frameCancel` 取消令牌拦截过期或乱序帧响应；
-/// - 起止点相对全长误差在 1ms 内视为未剪辑，保存 `null` 以清空 `edit_params`。
+/// 以起止秒数编辑视频范围。打开时，缺失或非正的秒数可由帧号除以帧率换算。
 class VideoTrimmerPage extends ConsumerStatefulWidget {
   final MediaAsset asset;
   const VideoTrimmerPage({super.key, required this.asset});
@@ -73,25 +68,13 @@ class _VideoTrimmerPageState extends ConsumerState<VideoTrimmerPage> {
       final data = response.data as Map<String, dynamic>;
       final duration = (data['duration_ms'] as num).toDouble() / 1000;
       if (!duration.isFinite || duration <= 0) throw StateError('无法读取视频时长');
-      double start = 0, end = duration;
-      try {
-        final edit =
-            jsonDecode(widget.asset.editParams ?? '{}') as Map<String, dynamic>;
-        if (edit['type'] == 'video') {
-          final fps = (edit['fps'] as num?)?.toDouble() ?? 30;
-          double boundary(String seconds, String frames) {
-            final sec = (edit[seconds] as num?)?.toDouble() ?? 0;
-            return sec > 0
-                ? sec
-                : ((edit[frames] as num?)?.toDouble() ?? 0) /
-                      (fps > 0 ? fps : 30);
-          }
-
-          start = boundary('trim_start_sec', 'trim_start_frame');
-          end = boundary('trim_end_sec', 'trim_end_frame');
-          if (end <= 0) end = duration;
-        }
-      } catch (_) {}
+      final edit = VideoEdit.tryParse(
+        widget.asset.editParams,
+        fallbackToFrames: true,
+      );
+      var start = edit?.startSeconds ?? 0.0;
+      var end = edit?.endSeconds ?? duration;
+      if (end <= 0) end = duration;
       start = start.isFinite ? start.clamp(0.0, duration) : 0;
       end = end.isFinite ? end.clamp(0.0, duration) : duration;
       if (end - start < math.min(0.05, duration)) {
@@ -113,6 +96,7 @@ class _VideoTrimmerPageState extends ConsumerState<VideoTrimmerPage> {
     }
   }
 
+  // 手柄限制在视频时长内，起止点之间至少保留 min(0.05 秒, 视频时长)。
   void _setBoundary(double seconds, {required bool start}) {
     setState(() {
       _previewStart = start;
@@ -125,11 +109,13 @@ class _VideoTrimmerPageState extends ConsumerState<VideoTrimmerPage> {
     _requestPreview();
   }
 
+  // 预览跟随当前手柄，拖动时防抖 160ms，松手或点选边界立即抽帧。
+  // 新请求取消前一次，并递增序号以丢弃乱序响应。
   void _requestPreview({bool immediate = false}) {
     _frameTimer?.cancel();
     _frameCancel?.cancel();
     final request = ++_frameRequest;
-    // 结束点是半开边界，最后一帧需取结尾之前的位置。
+    // 抽帧位置最晚取视频末尾前 0.05 秒。
     final sec = (_previewStart ? _start : _end)
         .clamp(0.0, math.max(0.0, _duration - 0.05))
         .toDouble();
@@ -174,6 +160,8 @@ class _VideoTrimmerPageState extends ConsumerState<VideoTrimmerPage> {
     }
   }
 
+  // 写入原时长 duration 和秒数边界 trim_start_sec、trim_end_sec。
+  // 结束点距片尾在 1ms 内写 0，两个边界均在 1ms 容差内则清空编辑参数。
   Future<void> _save() async {
     if (!_initialized || _saving) return;
     setState(() => _saving = true);
@@ -194,7 +182,7 @@ class _VideoTrimmerPageState extends ConsumerState<VideoTrimmerPage> {
         Navigator.pop(context);
       }
     } catch (e) {
-      if (mounted) displaySnackBar(context, '保存失败: $e');
+      if (mounted) showSnackBar(context, '保存失败: $e');
     } finally {
       if (mounted) setState(() => _saving = false);
     }

@@ -126,7 +126,7 @@ func Enqueue(c *gin.Context) {
 		}
 	} else {
 		for _, capability := range req.Capabilities {
-			n, err := ai_repo.EnqueueMissing(capability, limit, 50, e.InputSignature(capability))
+			n, err := ai_repo.EnqueueMissing(capability, limit, e.InputSignature(capability), 50)
 			if err != nil {
 				fail(c, err)
 				return

@@ -11,7 +11,7 @@ import (
 
 	"github.com/joho/godotenv"
 
-	"monarch/internal/dbutil"
+	"monarch/internal/textutil"
 )
 
 // AppConfig 定义静态资源、数据文件与画廊媒体目录路径。
@@ -149,7 +149,7 @@ func parseAutoCaps(raw string) []string {
 	case "none", "off":
 		return nil
 	default:
-		return dbutil.SplitCSV(raw)
+		return textutil.SplitCSV(raw)
 	}
 }
 

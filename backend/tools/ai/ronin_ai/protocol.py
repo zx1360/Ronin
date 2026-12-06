@@ -39,7 +39,7 @@ def log(message: str) -> None:
 
 
 def _handler_for(capability: str) -> Any:
-    """按能力懒加载对应处理器（导入即拉起 onnxruntime，故延迟到此处）。"""
+    """按请求能力导入处理器并加载所需模型。"""
     if capability in ("embed", "embed_text"):
         from .embedder import get_embedder
 
@@ -140,7 +140,7 @@ def _process_one(handler: Any, capability: str, item: dict[str, Any]) -> dict[st
         result = _process(handler, capability, item)
         return {"id": item_id, "ok": True, "result": result}
     except Exception as exc:
-        # 逐条失败也要留完整堆栈：Go 侧只回报一行错误信息，排查依赖这里的日志
+        # 响应只含错误摘要，诊断用堆栈写入日志。
         log(f"{capability} 处理 {item_id} 失败: {exc}")
         log(traceback.format_exc())
         return {"id": item_id, "ok": False, "error": f"{type(exc).__name__}: {exc}"}

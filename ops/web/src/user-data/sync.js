@@ -10,7 +10,10 @@ export const stamp = (row) => new Date(Math.max(
   Date.parse(row?.labels_updated_at || '') + 1 || 0,
 )).toISOString();
 
-// 整批校验通过后才返回新快照；after === 0 为全量替换（清空旧缓存），墓碑仅在时间戳不早于现存行时生效。
+/**
+ * 在独立映射中合并，整批通过校验才返回新快照，原快照保持不变。
+ * 同一集合的更新批次出现重复 ID 时整批拒绝。after 为 0 时全量替换，墓碑仅在时间戳不早于现存行时生效。
+ */
 export function applySyncDelta(module, current, payload, after) {
   const names = syncCollections(module);
   if (payload?.sync_version !== syncVersion) throw new Error('请先更新后端以支持增量合并');

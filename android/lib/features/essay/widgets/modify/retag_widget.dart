@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:torrid/core/modals/snack_bar.dart';
 import 'package:torrid/features/essay/providers/essay_data_provider.dart';
-import 'package:torrid/features/essay/providers/status_provider.dart';
+import 'package:torrid/features/essay/providers/essay_derived_providers.dart';
 import 'package:torrid/features/essay/widgets/label_selector.dart';
 
 /// 面向单篇 [essayId] 的即时打标弹窗内容，每次点击通过 `EssayStore.retag` 立即落盘。
@@ -13,7 +13,7 @@ class RetagWidget extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final labels = ref.watch(labelsProvider);
+    final labels = ref.watch(essayLabelsProvider);
     final essay = ref.watch(essayByIdProvider(essayId)).value;
     if (essay == null) return const SizedBox.shrink();
 
@@ -26,7 +26,7 @@ class RetagWidget extends ConsumerWidget {
       try {
         await ref.read(essayStoreProvider).retag(essayId, labelId);
       } catch (e) {
-        if (context.mounted) displaySnackBar(context, '$e');
+        if (context.mounted) showSnackBar(context, '$e');
       }
     }
 

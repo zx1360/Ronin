@@ -14,11 +14,11 @@ import (
 
 	"github.com/google/uuid"
 
-	"monarch/internal/dbutil"
 	"monarch/internal/model"
 	"monarch/internal/repository/ai_repo"
 	"monarch/internal/repository/gallery_repo"
 	"monarch/internal/service/media_probe"
+	"monarch/internal/textutil"
 )
 
 const cleanupPrompt = `你在为个人相册筛选值得人工审核的删除候选。只在画面明显是无意义的误拍、空白、严重失败的拍摄，
@@ -70,7 +70,7 @@ func (e *Engine) assessCleanup(ctx context.Context, id uuid.UUID) (*string, erro
 	}{
 		CleanupEvidence: evidence,
 		File:            filepath.Base(asset.FilePath),
-		Note:            dbutil.TruncateRunes(asset.Message, 500),
+		Note:            textutil.TruncateRunes(asset.Message, 500),
 		Bundled:         asset.GroupID != nil,
 	}
 	for _, match := range related {
@@ -113,7 +113,7 @@ func (e *Engine) assessCleanup(ctx context.Context, id uuid.UUID) (*string, erro
 	if reason == "" {
 		return nil, errors.New("模型缺少推荐依据")
 	}
-	reason = dbutil.TruncateRunes(reason, 180)
+	reason = textutil.TruncateRunes(reason, 180)
 	return &reason, nil
 }
 
@@ -128,7 +128,7 @@ func cleanupImages(ctx context.Context, asset model.MediaAsset) ([]string, error
 	}
 	switch {
 	case strings.HasPrefix(contentType, "video/"), contentType == "image/gif":
-		info, err := media_probe.ProbeVideoContext(ctx, asset.ID, path)
+		info, err := media_probe.ProbeVideo(ctx, asset.ID, path)
 		if err != nil || info.HasAudio || info.DurationMs <= 0 {
 			// 带音轨视频不自动推荐删除，留给人工判断。
 			return nil, err

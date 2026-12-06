@@ -135,8 +135,8 @@ func resolveTools() (ffmpeg, ffprobe string, err error) {
 	return ffmpegPath, ffprobePath, nil
 }
 
-// ProbeVideoContext 用 ffprobe 探测视频时长、分辨率与音轨，结果按源文件大小和修改时间缓存（源文件变更即失效）。
-func ProbeVideoContext(parent context.Context, assetID uuid.UUID, srcPath string) (VideoInfo, error) {
+// ProbeVideo 用 ffprobe 探测视频时长、分辨率与音轨，结果按源文件大小和修改时间缓存（源文件变更即失效）。
+func ProbeVideo(ctx context.Context, assetID uuid.UUID, srcPath string) (VideoInfo, error) {
 	revision, err := revisionOf(assetID, srcPath)
 	if err != nil {
 		return VideoInfo{}, err
@@ -150,7 +150,7 @@ func ProbeVideoContext(parent context.Context, assetID uuid.UUID, srcPath string
 		return VideoInfo{}, err
 	}
 
-	ctx, cancel := context.WithTimeout(parent, probeTimeout)
+	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
 
 	out, err := exec.CommandContext(ctx, ffprobe,
@@ -201,19 +201,19 @@ func ProbeVideoContext(parent context.Context, assetID uuid.UUID, srcPath string
 	return info, nil
 }
 
-// ExtractFrameContext 用 ffmpeg 提取指定秒数的单帧 JPEG（结果按 assetID + 量化时间点缓存）。
+// ExtractFrame 用 ffmpeg 提取指定秒数的单帧 JPEG（结果按 assetID + 量化时间点缓存）。
 //
 // `-ss` 置于 `-i` 之前做输入侧快进，再解码到目标位置输出单帧：又快又准。
-func ExtractFrameContext(parent context.Context, assetID uuid.UUID, srcPath string, sec float64) ([]byte, error) {
-	return extractFrame(parent, assetID, srcPath, sec, false)
+func ExtractFrame(ctx context.Context, assetID uuid.UUID, srcPath string, sec float64) ([]byte, error) {
+	return extractFrame(ctx, assetID, srcPath, sec, false)
 }
 
 // ExtractPreviewFrame 缩小抽帧结果，批量分析时不占用播放器的帧缓存。
-func ExtractPreviewFrame(parent context.Context, assetID uuid.UUID, srcPath string, sec float64) ([]byte, error) {
-	return extractFrame(parent, assetID, srcPath, sec, true)
+func ExtractPreviewFrame(ctx context.Context, assetID uuid.UUID, srcPath string, sec float64) ([]byte, error) {
+	return extractFrame(ctx, assetID, srcPath, sec, true)
 }
 
-func extractFrame(parent context.Context, assetID uuid.UUID, srcPath string, sec float64, preview bool) ([]byte, error) {
+func extractFrame(ctx context.Context, assetID uuid.UUID, srcPath string, sec float64, preview bool) ([]byte, error) {
 	if math.IsNaN(sec) || math.IsInf(sec, 0) {
 		return nil, fmt.Errorf("无效的取帧时间")
 	}
@@ -244,7 +244,7 @@ func extractFrame(parent context.Context, assetID uuid.UUID, srcPath string, sec
 		return nil, err
 	}
 
-	ctx, cancel := context.WithTimeout(parent, frameTimeout)
+	ctx, cancel := context.WithTimeout(ctx, frameTimeout)
 	defer cancel()
 
 	args := []string{

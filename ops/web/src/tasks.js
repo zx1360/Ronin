@@ -1,16 +1,40 @@
 // 跨来源（媒体库 gallery 与漫画 comix）任务接口路径、拉取与结果状态摘要工具。
 
-import { taskStatusKind, taskStatusText } from './utils.js';
+const TASK_STATUS_TEXT = {
+  queued: '排队中',
+  running: '运行中',
+  finished: '已完成',
+  failed: '失败',
+  killed: '已中断',
+};
 
+/** 将进程状态转为中文文案，未识别的非空值原样显示。 */
+function taskStatusText(status) {
+  return TASK_STATUS_TEXT[status] || status || '未知';
+}
+
+/** 将进程状态映射为徽标样式，未知状态使用默认样式。 */
+function taskStatusKind(status) {
+  if (status === 'queued') return 'warning';
+  if (status === 'running') return 'info';
+  if (status === 'finished') return 'success';
+  if (status === 'failed') return 'error';
+  if (status === 'killed') return 'warning';
+  return '';
+}
+
+/** 各任务来源的显示名称与列表接口。 */
 export const taskSources = {
   gallery: { label: '媒体库', path: '/API/ops/local/tasks' },
   comix: { label: '漫画', path: '/API/comix/tasks' },
 };
 
+/** 按任务来源生成详情路径，并编码任务 ID。 */
 export function taskPath(source, id) {
   return `${taskSources[source].path}/${encodeURIComponent(id)}`;
 }
 
+/** 拉取指定来源的任务列表，缺少有效列表时返回空数组。 */
 export async function fetchTasks(api, source, signal) {
   const response = await api.get(taskSources[source].path, { signal });
   return Array.isArray(response?.data?.tasks) ? response.data.tasks : [];
@@ -54,7 +78,7 @@ export function taskDisplayStatusText(task) {
   return taskStatusText(task.status);
 }
 
-/** 展示用任务徽标类型（info/success/warning/error）。 */
+/** 返回任务徽标样式，已完成的 CLI 业务错误仍标为 error。 */
 export function taskDisplayStatusKind(task) {
   if (!task) return '';
   if (isBusinessError(task) && task.status === 'finished') return 'error';

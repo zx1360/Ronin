@@ -136,7 +136,7 @@ Future<void> runAlbumSelectionAction(
     if (!context.mounted) return;
     onSuccess?.call();
   } catch (e) {
-    if (context.mounted) displaySnackBar(context, '操作失败: $e');
+    if (context.mounted) showSnackBar(context, '操作失败: $e');
   }
 }
 
@@ -526,13 +526,14 @@ class _MediaDetailSheetState extends ConsumerState<_MediaDetailSheet> {
     );
   }
 
+  // 忙状态覆盖写入与写后的媒体详情重读，AI 详情仍走独立的读取流程。
   Future<void> _run(Future<void> Function() action) async {
     setState(() => _busy = true);
     try {
       await action();
       if (mounted) await _loadMedia();
     } catch (e) {
-      if (mounted) displaySnackBar(context, '操作失败: $e');
+      if (mounted) showSnackBar(context, '操作失败: $e');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -561,6 +562,7 @@ class _MediaDetailSheetState extends ConsumerState<_MediaDetailSheet> {
       initialChecked: currentIds.toSet(),
     );
     if (!mounted || picked == null) return;
+    // 以打开选择器时的标签集合为基线，只提交新增和移除的 ID。
     final current = currentIds.toSet();
     final toAdd = picked.difference(current).toList();
     final toRemove = current.difference(picked).toList();

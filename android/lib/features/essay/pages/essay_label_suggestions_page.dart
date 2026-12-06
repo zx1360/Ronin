@@ -1,12 +1,12 @@
-// 随笔 AI 标题与标签建议页：支持随机抽样或指定标签分支全量串行分析，并提供逐篇审核应用交互。
+// 串行分析本机随笔，按批次范围生成可逐项取舍的 AI 标题与标签建议。
 import 'dart:collection';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
 import 'package:torrid/core/modals/snack_bar.dart';
 import 'package:torrid/core/services/network/api_client.dart';
+import 'package:torrid/core/utils/formatters.dart';
 import 'package:torrid/features/chat/pages/chat_settings_page.dart';
 import 'package:torrid/features/chat/providers/chat_providers.dart';
 import 'package:torrid/features/chat/services/chat_api_service.dart';
@@ -14,12 +14,12 @@ import 'package:torrid/features/essay/models/essay.dart';
 import 'package:torrid/features/essay/models/label.dart';
 import 'package:torrid/features/essay/models/label_tree.dart';
 import 'package:torrid/features/essay/providers/essay_data_provider.dart';
-import 'package:torrid/features/essay/providers/status_provider.dart';
+import 'package:torrid/features/essay/providers/essay_derived_providers.dart';
 import 'package:torrid/features/essay/services/essay_label_suggestions.dart';
 import 'package:torrid/features/essay/widgets/label_selector.dart';
 import 'package:torrid/providers/api_client/api_client_provider.dart';
 
-/// AI 随笔标题与标签整理页；始终排除隐藏标签子树与空正文随笔，退出时自动取消在途请求。
+/// 从可见且有正文的随笔抽样，或分析指定标签分支。退出时取消在途请求。
 class EssayLabelSuggestionsPage extends ConsumerStatefulWidget {
   const EssayLabelSuggestionsPage({super.key});
 
@@ -51,7 +51,7 @@ class _EssayLabelSuggestionsPageState
   bool _canAnalyze(Essay essay, Set<String> hidden) =>
       !essay.labels.any(hidden.contains) && essay.content.trim().isNotEmpty;
 
-  /// 按当前模式生成待分析队列：随机模式打乱取前 `_count` 篇，分支模式全量入队并锁定 `_batchScopeId`。
+  // 随机模式抽样，分支模式全量入队，并记录本批次的分支供写入时复核。
   void _startBatch() {
     final labels = ref.read(labelStreamProvider).requireValue;
     final hidden = hiddenLabelIds(labels);
@@ -85,7 +85,7 @@ class _EssayLabelSuggestionsPageState
     if (_pending.isNotEmpty) _analyze();
   }
 
-  /// 串行消费 `_pending` 队列；每篇执行前读取最新随笔与标签目录，遇已删/隐藏/移出分支项自动跳过，可随时暂停续跑。
+  // 暂停或请求失败时保留队首和已有结果，继续时从队首重试。
   Future<void> _analyze() async {
     final token = CancelToken();
     setState(() {
@@ -125,6 +125,7 @@ class _EssayLabelSuggestionsPageState
       Set<String>? branch;
       Map<String, String> candidates = {};
       String? branchName;
+      // 每篇重新读取随笔，标签目录变动时重算隐藏子树、分支与候选路径。
       while (_pending.isNotEmpty) {
         final essay = await store.essay(_pending.first);
         if (!mounted || token.isCancelled) return;
@@ -166,7 +167,7 @@ class _EssayLabelSuggestionsPageState
         setState(() {
           _pending.removeFirst();
           _processed++;
-          // 分支整理模式仅保留存在标签增删建议的卡片，减少人工逐篇确认噪音。
+          // 分支模式只展示有标签增删建议的随笔。
           if (scope == null ||
               suggestions.labels.isNotEmpty ||
               suggestions.removeLabels.isNotEmpty) {
@@ -187,6 +188,7 @@ class _EssayLabelSuggestionsPageState
     }
   }
 
+  // 写入期间禁用全部卡片的提交。存储层在事务内复核版本、可用标签及分支归属。
   Future<void> _apply(
     Essay source,
     String? title,
@@ -213,7 +215,7 @@ class _EssayLabelSuggestionsPageState
     } finally {
       if (mounted) {
         setState(() => _saving = false);
-        displaySnackBar(context, message);
+        showSnackBar(context, message);
       }
     }
   }
@@ -270,7 +272,7 @@ class _EssayLabelSuggestionsPageState
     final dataReady = labelState.hasValue && essayState.hasValue;
     final labels = labelState.value ?? [];
     final hidden = hiddenLabelIds(labels);
-    final paths = ref.watch(idMapProvider);
+    final paths = ref.watch(essayLabelPathsProvider);
     final theme = Theme.of(context);
     final parentIds = {
       for (final label in labels)
@@ -445,7 +447,7 @@ class _EssayLabelSuggestionsPageState
   }
 }
 
-/// 单篇随笔的建议审核卡片；通过 KeepAlive 保留离屏勾选状态，并实时比对最新正文/标题检测漂移。
+// 卡片离屏时保留勾选，回到屏幕时按最新随笔和标签目录重算可应用项。
 class _SuggestionCard extends StatefulWidget {
   const _SuggestionCard({
     required this.source,
@@ -469,7 +471,6 @@ class _SuggestionCard extends StatefulWidget {
 
 class _SuggestionCardState extends State<_SuggestionCard>
     with AutomaticKeepAliveClientMixin {
-  static final _dateFmt = DateFormat('yyyy年M月d日');
   late bool _useTitle = widget.source.title.isEmpty;
   late final _chosen = widget.suggestions.labels.toSet();
   final _removed = <String>{};
@@ -484,6 +485,7 @@ class _SuggestionCardState extends State<_SuggestionCard>
     final essay = widget.essay;
     final title = widget.suggestions.title;
     final essayTitle = essay.title.isEmpty ? '未命名随笔' : essay.title;
+    // 正文变更使整张建议失效，标题变更只阻止采用建议标题。
     final stale = essay.content != widget.source.content;
     final canUseTitle = !stale && essay.title == widget.source.title;
     final labelIds = widget.suggestions.labels
@@ -499,6 +501,7 @@ class _SuggestionCardState extends State<_SuggestionCard>
         .where(essay.labels.contains)
         .toList();
     final pickedRemovals = removable.where(_removed.contains).toList();
+    // 取消勾选即跳过该建议。勾选移除会腾出新增名额，但至少保留一个标签。
     final slots = (4 - essay.labels.length + pickedRemovals.length).clamp(0, 4);
     final hasTitle = title.isNotEmpty && title != essay.title;
     final pickedTitle = hasTitle && canUseTitle && _useTitle ? title : null;
@@ -517,7 +520,7 @@ class _SuggestionCardState extends State<_SuggestionCard>
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              _dateFmt.format(essay.date),
+              formatCnDateShort(essay.date),
               style: theme.textTheme.labelMedium,
             ),
             const SizedBox(height: 4),

@@ -4,7 +4,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:torrid/core/services/network/api_client.dart';
 import 'package:torrid/features/chat/models/review_models.dart';
-import 'package:torrid/features/chat/services/chat_api_service.dart';
+import 'package:torrid/features/chat/services/ai_ndjson_stream.dart';
 import 'package:torrid/features/essay/services/essay_contract.dart';
 import 'package:torrid/providers/api_client/api_client_provider.dart';
 
@@ -20,7 +20,7 @@ class ReviewApiService {
   final ApiClient _client;
 
   /// 生成一次回顾：先校验随笔 schema 版本兼容性，再订阅 NDJSON 流（首事件通常为 `stats` 统计）。
-  Stream<ChatStreamEvent> generate({
+  Stream<AiStreamEvent> generate({
     required Map<String, dynamic> request,
     CancelToken? cancelToken,
   }) async* {

@@ -13,7 +13,7 @@
 
 ## 时迹
 
-`GET /API/user-data/trace/backup` 在无备份时返回 revision 0 和 `snapshot: null`。PUT 提交读取的 revision 与合并后的快照，过期返回 409，成功返回新 revision。快照使用 `format_version: 1`，包含 `scenes`、`items`、`tags`、`sessions`，时刻使用毫秒绝对时间。颜色用 `#RRGGBB`，恢复兼容旧 ARGB 整数。场景删除值为空、`keep`（历史归到「其他」）或 `erase`（删除关联记录）。
+`GET /API/user-data/trace/backup` 在无备份时返回 revision 0 和 `snapshot: null`。PUT 提交读取的 revision 与合并后的快照，过期返回 409，成功返回新 revision。快照使用 `format_version: 1`，包含 `scenes`、`items`、`tags`、`sessions`，时刻使用毫秒绝对时间。颜色用 `#RRGGBB`，恢复同时接受 ARGB 整数格式。场景删除值为空、`keep`（历史归到「其他」）或 `erase`（删除关联记录）。
 
 ## AI
 

@@ -151,7 +151,7 @@ const selectTab = (name) => {
             仅取最新 N 章（留空=全部）
             <input v-model="checkLatest" placeholder="例如 5" />
           </label>
-          <span class="spacer"></span>
+          <span class="grow"></span>
           <button :disabled="busy" @click="runUpdateCheck(null, true)">全站追更检查</button>
           <button class="ghost" :disabled="busy" @click="runClean()">孤儿回收</button>
         </div>

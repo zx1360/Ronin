@@ -10,14 +10,13 @@ import (
 
 	"github.com/google/uuid"
 
-	"monarch/internal/config"
 	"monarch/internal/service/db"
+	"monarch/internal/testdb"
 )
 
 func TestSchemaReadyAndReleaseRunning(t *testing.T) {
 	dbFile := filepath.Join(t.TempDir(), "ai_repo_test.db")
-	schema := filepath.Join("..", "..", "..", "references", "db", "sqlite.sql")
-	if err := db.InitGallery(config.DbConfig{File: dbFile, SchemaFile: schema}); err != nil {
+	if err := db.InitGallery(testdb.Config(dbFile)); err != nil {
 		t.Fatalf("InitGallery: %v", err)
 	}
 	t.Cleanup(func() { db.Close() })
@@ -60,8 +59,7 @@ func TestSchemaReadyAndReleaseRunning(t *testing.T) {
 
 func TestSearchNonexistentDescendantTagReturnsEmpty(t *testing.T) {
 	dbFile := filepath.Join(t.TempDir(), "search_tag_test.db")
-	schema := filepath.Join("..", "..", "..", "references", "db", "sqlite.sql")
-	if err := db.InitGallery(config.DbConfig{File: dbFile, SchemaFile: schema}); err != nil {
+	if err := db.InitGallery(testdb.Config(dbFile)); err != nil {
 		t.Fatalf("InitGallery: %v", err)
 	}
 	t.Cleanup(db.Close)
@@ -87,8 +85,7 @@ func TestSearchNonexistentDescendantTagReturnsEmpty(t *testing.T) {
 
 func TestFinishFailedEachPreservesIndividualErrors(t *testing.T) {
 	dbFile := filepath.Join(t.TempDir(), "failed_each_test.db")
-	schema := filepath.Join("..", "..", "..", "references", "db", "sqlite.sql")
-	if err := db.InitGallery(config.DbConfig{File: dbFile, SchemaFile: schema}); err != nil {
+	if err := db.InitGallery(testdb.Config(dbFile)); err != nil {
 		t.Fatalf("InitGallery: %v", err)
 	}
 	t.Cleanup(db.Close)
@@ -123,8 +120,7 @@ func TestFinishFailedEachPreservesIndividualErrors(t *testing.T) {
 
 func TestMergePersonsAndReassignFacesMissingTarget(t *testing.T) {
 	dbFile := filepath.Join(t.TempDir(), "people_missing_test.db")
-	schema := filepath.Join("..", "..", "..", "references", "db", "sqlite.sql")
-	if err := db.InitGallery(config.DbConfig{File: dbFile, SchemaFile: schema}); err != nil {
+	if err := db.InitGallery(testdb.Config(dbFile)); err != nil {
 		t.Fatalf("InitGallery: %v", err)
 	}
 	t.Cleanup(db.Close)

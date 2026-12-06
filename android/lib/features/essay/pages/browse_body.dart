@@ -2,7 +2,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:torrid/features/essay/pages/browse_list.dart';
-import 'package:torrid/features/essay/providers/status_provider.dart';
+import 'package:torrid/features/essay/providers/essay_derived_providers.dart';
 
 /// 随笔浏览分页容器，第 0 页为全部年份总览，其余页按降序年份排列。
 class BrowseBody extends ConsumerStatefulWidget {

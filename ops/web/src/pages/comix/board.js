@@ -36,6 +36,7 @@ export function useComixBoard() {
     }
   };
 
+  // 优先使用 config.value，缺失时回退到 state.cli.comix。配置明确不可用时保留 false。
   const comixAvailable = computed(() => (config.value ? config.value.available === true : state.cli.comix.available === true));
   const comixMessage = computed(() => config.value?.message || state.cli.comix.message || '');
   const comixPython = computed(() => config.value?.python || config.value?.configured_python || state.cli.comix.python || '—');
@@ -251,6 +252,7 @@ export function useComixBoard() {
         downloadTarget.value = null;
         await loadComics();
       } catch (err) {
+        // 弹窗保留提交错误，继续抛出由 runAction 显示全局提示。
         downloadError.value = err.message;
         throw err;
       }
@@ -285,6 +287,7 @@ export function useComixBoard() {
     const action = field === 'is_public' ? `设为${next ? '公开' : '隐藏'}` : `标记为${next ? '已读' : '未读'}`;
     if (!await confirmAction(`将「${comic.title}」${action}？`, { title: '更新书库管理字段' })) return;
     await runAction(async () => {
+      // 公开和已读字段由漫画记录接口写入，路径使用单数 /API/comic/comic-info/:id。
       await api.put(`/API/comic/comic-info/${comic.comic_id}`, { [field]: next });
       toast(`「${comic.title}」已${action}`, 'success');
     }, '更新失败');
@@ -311,6 +314,7 @@ export function useComixBoard() {
       );
       if (chaptersComic.value?.comic_id === comic.comic_id) closeChapters();
       if (downloadTarget.value?.comic_id === comic.comic_id) downloadTarget.value = null;
+      // 记录已删除但磁盘清理失败时，提示残留目录供处理。
       if (data?.files_removed === false) {
         toast(`记录已删除，文件清理失败，残留目录：${data.leftover_path || '未知'}`, 'error');
       } else {
@@ -365,6 +369,7 @@ export function useComixBoard() {
       }));
   });
 
+  // 漫画列表延后到进入 library 标签页时加载。
   const onTabChange = (name) => {
     if (name === 'library') loadComics();
   };
@@ -379,7 +384,7 @@ export function useComixBoard() {
     busy,
     onTabChange,
     configError, comixAvailable, comixMessage, comixPython, comixRoot,
-    loadConfig, runInit,
+    runInit,
     sites, sitesError, loadSites,
     tasksError,
     urlInput, latestInput, submitResults, submitUrls,

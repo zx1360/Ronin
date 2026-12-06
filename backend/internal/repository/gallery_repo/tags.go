@@ -15,21 +15,6 @@ import (
 	"monarch/internal/service/db"
 )
 
-// 画廊标签与媒体变更的业务哨兵错误，由上层映射为对应 HTTP 状态码。
-var (
-	ErrTagNotFound         = errors.New("标签不存在")
-	ErrTagNameConflict     = errors.New("同级已存在同名标签")
-	ErrTagIDConflict       = errors.New("标签 ID 已存在且内容不一致")
-	ErrTagParentNotFound   = errors.New("父标签不存在")
-	ErrTagCycle            = errors.New("不能将标签移动到其子孙节点下")
-	ErrTagEmptyName        = errors.New("标签名不能为空")
-	ErrMediaNotFound       = errors.New("媒体不存在")
-	ErrMediaSelfGroup      = errors.New("媒体不能捆绑到自身")
-	ErrMediaGroupLead      = errors.New("主文件必须为未删除的独立媒体")
-	ErrMediaGroupSelection = errors.New("此次操作涉及未选中的组员，请先在相册中检查该捆绑组")
-	ErrMediaKept           = errors.New("选中的文件中有已保留项目，请先恢复其推荐资格")
-)
-
 // TagPatch 描述标签更新补丁；MoveToRoot 为 true 时移至根级，非 nil 字段才会更新。
 type TagPatch struct {
 	Name       *string
@@ -128,9 +113,7 @@ func FetchTagByID(id uuid.UUID) (*model.Tag, error) {
 	return &tag, nil
 }
 
-func descendantIDs(ctx context.Context, q interface {
-	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
-}, rootID uuid.UUID) ([]uuid.UUID, error) {
+func descendantIDs(ctx context.Context, q querier, rootID uuid.UUID) ([]uuid.UUID, error) {
 	rows, err := q.QueryContext(ctx, `
 		WITH RECURSIVE sub AS (
 			SELECT id FROM tags WHERE parent_id = ?
@@ -420,7 +403,7 @@ func classifyTagWriteError(err error) error {
 	return fmt.Errorf("写入标签失败: %w", err)
 }
 
-func ensureParentExist(ctx context.Context, q rowQuerier, parentID *uuid.UUID) error {
+func ensureParentExist(ctx context.Context, q querier, parentID *uuid.UUID) error {
 	if parentID == nil {
 		return nil
 	}
@@ -435,7 +418,7 @@ func ensureParentExist(ctx context.Context, q rowQuerier, parentID *uuid.UUID) e
 	return nil
 }
 
-func ensureSiblingNameFree(ctx context.Context, q rowQuerier, name string, parentID, excludeID *uuid.UUID) error {
+func ensureSiblingNameFree(ctx context.Context, q querier, name string, parentID, excludeID *uuid.UUID) error {
 	var exists bool
 	err := q.QueryRowContext(ctx, `
 		SELECT EXISTS(

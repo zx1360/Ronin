@@ -1,7 +1,4 @@
-// 标签浮层在未旋转和媒体旋转 90° 时均能完成首帧布局。
-//
-// 背景：浮层旋转后构建期读取自身 RenderBox 的 size 会触发
-// 'hasSize': RenderBox was not laid out 断言，导致快速打标签完全不可用。
+// 标签浮层在媒体旋转前后均可完成首帧布局，旋转后拖拽仍能命中标签。
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,7 +6,7 @@ import 'package:torrid/features/gallery/models/tag.dart';
 import 'package:torrid/features/gallery/providers/tag_providers.dart';
 import 'package:torrid/features/gallery/widgets/tag_drag_overlay.dart';
 
-/// 假的标签树：只需要浮层能取到标签数据。
+/// 固定一组父子标签供浮层布局。
 class _FakeTagTree extends TagTree {
   @override
   Stream<List<Tag>> build() async* {
@@ -29,7 +26,6 @@ class _FakeTagTree extends TagTree {
   }
 }
 
-/// 假的"当前媒体标签"：浮层只读取已应用集合。
 class _FakeCurrentMediaTags extends CurrentMediaTags {
   @override
   Stream<List<Tag>> build() => Stream.value(const []);
@@ -50,6 +46,7 @@ Widget _host(TagDragOverlay overlay) {
 }
 
 void main() {
+  // 覆盖未旋转和旋转 90°，避免首帧读取尚未布局的尺寸。
   for (final turns in [0, 1]) {
     testWidgets('媒体旋转 $turns 时浮层可正常展开并布局', (tester) async {
       tester.view.physicalSize = const Size(400, 800);
@@ -62,7 +59,6 @@ void main() {
       );
       await tester.pump();
 
-      // 展开常驻浮层：这一步会走完整的面板/取消区/拖拽提示构建路径
       key.currentState!.openPinned();
       await tester.pumpAndSettle();
 
@@ -72,6 +68,7 @@ void main() {
     });
   }
 
+  // 媒体旋转后，拖拽位置仍需换算到浮层坐标系。
   testWidgets('拖拽激活后命中标签行不报错（旋转 90°）', (tester) async {
     tester.view.physicalSize = const Size(400, 800);
     tester.view.devicePixelRatio = 1;
@@ -83,7 +80,6 @@ void main() {
     );
     await tester.pump();
 
-    // 模拟从底部"标签"按钮向上拖动：屏幕坐标由浮层自行换算到自身坐标系
     key.currentState!.startDrag(const Offset(200, 780));
     key.currentState!.updateDrag(const Offset(120, 700));
     await tester.pump();

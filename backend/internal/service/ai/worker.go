@@ -55,7 +55,7 @@ func (e *Engine) reconcileOnce() time.Duration {
 	failed := false
 	for _, capability := range autoCaps {
 		n, err := ai_repo.EnqueueMissing(capability, reconcileBatch,
-			capabilityPriority[capability], e.InputSignature(capability))
+			e.InputSignature(capability), capabilityPriority[capability])
 		if err != nil {
 			log.Printf("[AI] 补充入队 %s 失败: %v", capability, err)
 			failed = true
@@ -183,11 +183,7 @@ func (e *Engine) executeBatch(parent context.Context, capability string, claimed
 	e.lastRun = &copied
 	e.runMu.Unlock()
 
-	defer func() {
-		info.Running = false
-		e.finishRun(info)
-		cancel()
-	}()
+	defer cancel()
 
 	mediaIDs := make([]string, 0, len(claimed))
 	jobByMedia := make(map[string]int64, len(claimed))
@@ -201,6 +197,7 @@ func (e *Engine) executeBatch(parent context.Context, capability string, claimed
 	if !ok {
 		e.failJobs(claimed, capability, "未知能力: "+capability)
 		info.Failed = len(claimed)
+		e.finishRun(info)
 		return
 	}
 
@@ -225,7 +222,9 @@ func (e *Engine) executeBatch(parent context.Context, capability string, claimed
 				return
 			}
 			e.failJobs(claimed, capability, fmt.Sprintf("解析媒体失败: %v", err))
-			info.Failed = len(claimed)
+			e.runMu.Lock()
+			e.lastRun.Failed = len(claimed)
+			e.runMu.Unlock()
 			return
 		}
 		for _, id := range missing {
@@ -265,7 +264,6 @@ func (e *Engine) executeBatch(parent context.Context, capability string, claimed
 		log.Printf("[AI] 标记任务完成失败: %v", err)
 	}
 	// 先摘除 runCancel 与运行态，再无短路同时消费主动中断与模型抢占标记，避免状态泄漏到下一批。
-	info.Running = false
 	info.Processed = len(doneJobIDs)
 	info.Failed = len(failedJobIDs)
 	e.finishRun(info)
@@ -509,7 +507,7 @@ func (e *Engine) runVLM(ctx context.Context, items []MediaItem, inputSig string,
 			failed[item.MediaID] = "媒体 ID 非法"
 			continue
 		}
-		result, err := e.ollama.Generate(ctx, modelName, item.Path)
+		result, err := e.ollama.generate(ctx, modelName, item.Path)
 		if err != nil {
 			failed[item.MediaID] = err.Error()
 			continue

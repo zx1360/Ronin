@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:torrid/features/comic/common/reader_utils.dart';
 import 'package:torrid/providers/api_client/api_client_provider.dart';
 
 /// 漫画封面图（支持本地文件路径与 Monarch 静态目录远程加载）。
@@ -30,9 +31,7 @@ class ComicCoverImage extends ConsumerWidget {
       );
     } else {
       final apiClient = ref.watch(apiClientManagerProvider);
-      final normalized = imageUrl.startsWith('/')
-          ? imageUrl.substring(1)
-          : imageUrl;
+      final normalized = normalizeComicStaticPath(imageUrl);
       cover = Image.network(
         '${apiClient.baseUrl}/static/$normalized',
         headers: apiClient.headers,

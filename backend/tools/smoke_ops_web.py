@@ -19,9 +19,9 @@ if TYPE_CHECKING:
 
 PAGES = ["/dashboard", "/booklet", "/essay", "/ai", "/comix", "/tasks", "/settings", "/help"]
 # 渲染瑕疵：模板未替换/字段缺失会在页面上留下这些痕迹
-ARTIFACTS = re.compile(r"\bundefined\b|\bNaN\b|\[object Object\]|\{\{")
+BROKEN_TEMPLATE_RE = re.compile(r"\bundefined\b|\bNaN\b|\[object Object\]|\{\{")
 # 1×1 透明 PNG，用于拦截缩略图请求和模拟随笔图片附件上传
-PIXEL = base64.b64decode(
+TINY_PNG_BYTES = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aE2cAAAAASUVORK5CYII="
 )
 # 追踪被 AbortController 中止的 fetch URL，供竞态与卸载回归用例断言
@@ -42,13 +42,15 @@ CaseFunc = Callable[["BrowserContext", str], None]
 
 
 def open_page(context: BrowserContext, base_url: str, route: str) -> Page:
+    """打开指定路由并确认侧边栏可见。"""
     page = context.new_page()
     page.goto(f"{base_url}/ops/#{route}", wait_until="networkidle")
     expect(page.locator(".sidebar")).to_be_visible()
     return page
 
 
-def reply(route: Route, payload: Any, status: int = 200) -> None:
+def fulfill_json(route: Route, payload: Any, status: int = 200) -> None:
+    """以指定状态码返回模拟 JSON 响应。"""
     route.fulfill(status=status, content_type="application/json", body=json.dumps(payload))
 
 
@@ -59,7 +61,7 @@ def persons_case(context: BrowserContext, base_url: str) -> None:
     context.route("**/API/ai/persons/*/faces?*", lambda route: pending.append(route))
     context.route(
         "**/API/gallery/*/thumb?*",
-        lambda route: route.fulfill(content_type="image/png", body=PIXEL),
+        lambda route: route.fulfill(content_type="image/png", body=TINY_PNG_BYTES),
     )
     context.add_init_script(FETCH_ABORT_TRACKER_SCRIPT)
 
@@ -73,8 +75,8 @@ def persons_case(context: BrowserContext, base_url: str) -> None:
         {"id": name, "name": name, "face_count": 1, "cover_media_id": name}
         for name in ("甲", "乙", "丙")
     ]
-    reply(pending.pop(), {"persons": people})
-    reply(pending.pop(), {"persons": [{**people[0], "name": "过期响应"}]})
+    fulfill_json(pending.pop(), {"persons": people})
+    fulfill_json(pending.pop(), {"persons": [{**people[0], "name": "过期响应"}]})
     expect(page.locator(".media-tile")).to_have_count(3)
     expect(page.locator(".content")).not_to_contain_text("过期响应")
     assert page.evaluate("window.__abortedFetches.includes('/API/ai/persons')")
@@ -83,8 +85,8 @@ def persons_case(context: BrowserContext, base_url: str) -> None:
     page.wait_for_timeout(100)
     page.get_by_role("button", name="人脸 1", exact=True).nth(1).click()
     page.wait_for_timeout(100)
-    reply(pending.pop(), {"faces": [{"id": "new-face", "media_id": "乙"}], "total": 1})
-    reply(pending.pop(), {"faces": [{"id": "old-face", "media_id": "甲"}], "total": 1})
+    fulfill_json(pending.pop(), {"faces": [{"id": "new-face", "media_id": "乙"}], "total": 1})
+    fulfill_json(pending.pop(), {"faces": [{"id": "old-face", "media_id": "甲"}], "total": 1})
     expect(page.locator(".content")).to_contain_text("new-face")
     expect(page.locator(".content")).not_to_contain_text("old-face")
     page.get_by_role("button", name="关闭", exact=True).click()
@@ -93,13 +95,13 @@ def persons_case(context: BrowserContext, base_url: str) -> None:
     expect(page.get_by_role("button", name="合并所选 2 组")).to_be_visible()
     page.get_by_role("button", name="刷新", exact=True).click()
     page.wait_for_timeout(100)
-    reply(pending.pop(), {"persons": people[1:]})
+    fulfill_json(pending.pop(), {"persons": people[1:]})
     expect(page.locator(".media-tile.selected")).to_have_count(1)
     expect(page.locator(".media-tile.selected")).to_contain_text("乙")
     page.get_by_role("button", name="人脸 1", exact=True).first.click()
     page.wait_for_timeout(100)
     page.get_by_role("button", name="关闭", exact=True).click()
-    reply(pending.pop(), {"faces": [], "total": 0})
+    fulfill_json(pending.pop(), {"faces": [], "total": 0})
     expect(page.locator(".content")).not_to_contain_text("暂无已归属的人脸")
     page.get_by_role("button", name="刷新", exact=True).click()
     page.wait_for_timeout(100)
@@ -107,7 +109,7 @@ def persons_case(context: BrowserContext, base_url: str) -> None:
     page.wait_for_function(
         "window.__abortedFetches.filter(x => x === '/API/ai/persons').length >= 2"
     )
-    reply(pending.pop(), {"persons": people})
+    fulfill_json(pending.pop(), {"persons": people})
     expect(page.locator(".topbar")).to_contain_text("使用说明")
 
 
@@ -116,14 +118,14 @@ def polling_case(context: BrowserContext, base_url: str) -> None:
     progress: list[Route] = []
     held: list[Route] = []
     payload = {"enabled": True, "schema_ready": True, "pending_total": 1, "capabilities": []}
-    context.route("**/API/ai/status*", lambda route: reply(route, payload))
+    context.route("**/API/ai/status*", lambda route: fulfill_json(route, payload))
 
     def on_progress(route: Route) -> None:
         progress.append(route)
         if len(progress) >= 3:
             held.append(route)
         else:
-            reply(route, payload)
+            fulfill_json(route, payload)
 
     context.route("**/API/ai/progress", on_progress)
     context.add_init_script(FETCH_ABORT_TRACKER_SCRIPT)
@@ -138,7 +140,7 @@ def polling_case(context: BrowserContext, base_url: str) -> None:
     page.wait_for_function("window.__abortedFetches.includes('/API/ai/progress')")
     count = len(progress)
     for route in held:
-        reply(route, payload)
+        fulfill_json(route, payload)
     page.wait_for_timeout(3500)
     assert len(progress) == count, "卸载后继续轮询"
 
@@ -169,11 +171,11 @@ def essay_case(context: BrowserContext, base_url: str) -> None:
         "labels": [{"id": label_id, "name": "日常", "parent_id": None, "updated_at": timestamp}],
     }
     writes: list[bytes | None] = []
-    context.route("**/API/user-data/sync/essay?*", lambda route: reply(route, payload))
+    context.route("**/API/user-data/sync/essay?*", lambda route: fulfill_json(route, payload))
 
     def conflict(route: Route) -> None:
         writes.append(route.request.post_data_buffer)
-        reply(route, {"error": "sync_conflict：另一端已修改，请刷新后核对"}, 409)
+        fulfill_json(route, {"error": "sync_conflict：另一端已修改，请刷新后核对"}, 409)
 
     context.route("**/API/user-data/edit/essay?*", conflict)
     context.add_init_script(
@@ -189,7 +191,7 @@ def essay_case(context: BrowserContext, base_url: str) -> None:
     page.get_by_role("button", name="编辑", exact=True).click()
     page.locator(".essay-writing").fill("未发表的草稿正文")
     page.locator('input[type="file"]').set_input_files(
-        {"name": "draft.png", "mimeType": "image/png", "buffer": PIXEL}
+        {"name": "draft.png", "mimeType": "image/png", "buffer": TINY_PNG_BYTES}
     )
     expect(page.get_by_role("status")).to_have_text("草稿已存本机")
     expect(page.locator(".essay-detail")).to_contain_text("原有正文")
@@ -233,7 +235,7 @@ def essay_case(context: BrowserContext, base_url: str) -> None:
 def errors_case(context: BrowserContext, base_url: str) -> None:
     """验证 HTTP 500/503、业务失败与非法 JSON 的错误提示，以及凭据不落地存储约束。"""
     current: list[Any] = [{"error": "模拟 HTTP 失败"}, 500]
-    context.route("**/API/ai/persons", lambda route: reply(route, *current))
+    context.route("**/API/ai/persons", lambda route: fulfill_json(route, *current))
 
     page = open_page(context, base_url, "/ai")
     page.get_by_role("button", name="人物", exact=True).click()
@@ -248,7 +250,7 @@ def errors_case(context: BrowserContext, base_url: str) -> None:
     current[:] = [{"persons": []}, 200]
     page.get_by_role("button", name="刷新", exact=True).click()
     expect(page.locator(".placeholder")).to_contain_text("暂无")
-    context.route("**/API/ai/status*", lambda route: reply(route, {"error": "AI 暂不可用"}, 503))
+    context.route("**/API/ai/status*", lambda route: fulfill_json(route, {"error": "AI 暂不可用"}, 503))
     page.reload(wait_until="networkidle")
     expect(page.locator(".content")).to_contain_text("AI 暂不可用")
     assert page.evaluate("localStorage.length") == 0
@@ -270,6 +272,7 @@ def interaction_checks(
     problems: list[str],
     console: list[str],
 ) -> None:
+    """在独立浏览器上下文中运行各交互用例并收集错误。"""
     for case in cases:
         with browser.new_context(
             ignore_https_errors=True, viewport={"width": 1500, "height": 950}
@@ -297,6 +300,7 @@ def interaction_checks(
 def render_checks(
     browser: Browser, base_url: str, problems: list[str], console: list[str]
 ) -> bool:
+    """检查各页面及标签页的内容和模板渲染。"""
     with browser.new_context(
         ignore_https_errors=True, viewport={"width": 1500, "height": 950}
     ) as context:
@@ -329,7 +333,7 @@ def render_checks(
                 text = page.inner_text(".content")
                 if len(text) < 20:
                     problems.append(f"{route} [{label}] 内容为空")
-                found = sorted(set(ARTIFACTS.findall(text)))
+                found = sorted(set(BROKEN_TEMPLATE_RE.findall(text)))
                 if found:
                     problems.append(f"{route} [{label}] 渲染瑕疵: {', '.join(found)}")
 
@@ -337,22 +341,26 @@ def render_checks(
 
 
 def run(base_url: str, case: str | None = None) -> int:
+    """运行指定用例或完整冒烟检查，返回退出码。"""
     problems: list[str] = []
     console: list[str] = []
 
     with sync_playwright() as p:
         browser = p.chromium.launch()
-        if case:
-            interaction_checks(browser, base_url, [CASES[case]], problems, console)
-        elif render_checks(browser, base_url, problems, console):
-            interaction_checks(browser, base_url, CASES.values(), problems, console)
-        browser.close()
+        try:
+            if case:
+                interaction_checks(browser, base_url, [CASES[case]], problems, console)
+            elif render_checks(browser, base_url, problems, console):
+                interaction_checks(browser, base_url, CASES.values(), problems, console)
+        finally:
+            browser.close()
 
     report(problems, console)
     return 1 if problems or console else 0
 
 
 def report(problems: list[str], console: list[str]) -> None:
+    """输出错误计数和有限条明细。"""
     print(f"控制台错误: {len(console)}")
     for line in console[:10]:
         print("  " + line)

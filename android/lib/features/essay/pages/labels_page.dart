@@ -1,10 +1,10 @@
 // 随笔标签树管理页：浏览层级结构并执行新增、编辑与安全删除未使用叶子标签。
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:torrid/core/modals/confirm_modal.dart';
+import 'package:torrid/core/modals/confirm_dialog.dart';
 import 'package:torrid/core/modals/snack_bar.dart';
 import 'package:torrid/features/essay/providers/essay_data_provider.dart';
-import 'package:torrid/features/essay/providers/status_provider.dart';
+import 'package:torrid/features/essay/providers/essay_derived_providers.dart';
 import 'package:torrid/features/essay/widgets/label_editor.dart';
 import 'package:torrid/features/essay/widgets/label_selector.dart';
 
@@ -14,7 +14,7 @@ class EssayLabelsPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final labels = ref.watch(labelsProvider);
+    final labels = ref.watch(essayLabelsProvider);
     return Scaffold(
       appBar: AppBar(
         title: const Text('随笔标签'),
@@ -70,7 +70,7 @@ class EssayLabelsPage extends ConsumerWidget {
                         showLabelEditor(context, ref, parentId: label.id);
                       } else {
                         final confirmed = await showConfirmDialog(
-                          context: context,
+                          context,
                           title: '删除标签',
                           content: '仅可删除未被使用且没有子标签的标签。确认删除“${label.name}”？',
                         );
@@ -78,7 +78,7 @@ class EssayLabelsPage extends ConsumerWidget {
                         try {
                           await ref.read(essayStoreProvider).deleteLabel(label);
                         } catch (e) {
-                          if (context.mounted) displaySnackBar(context, '$e');
+                          if (context.mounted) showSnackBar(context, '$e');
                         }
                       }
                     },

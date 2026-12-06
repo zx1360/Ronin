@@ -12,7 +12,7 @@ class TopControlBar extends StatelessWidget {
   final int currentNum;
   final int totalNum;
   final bool? isMerging;
-  final VoidCallback? saveFunc;
+  final VoidCallback? onSave;
   final IconData primaryIcon;
   final Color? primaryIconColor;
   final String? primaryTooltip;
@@ -27,7 +27,7 @@ class TopControlBar extends StatelessWidget {
     required this.chapterName,
     required this.currentNum,
     required this.totalNum,
-    required this.saveFunc,
+    required this.onSave,
     this.isMerging,
     this.primaryIcon = Icons.save_alt_rounded,
     this.primaryIconColor,
@@ -100,7 +100,7 @@ class TopControlBar extends StatelessWidget {
                       secondarySaveFunc!();
                     },
                   ),
-                if (saveFunc != null)
+                if (onSave != null)
                   IconButton(
                     tooltip: primaryTooltip,
                     icon: Icon(
@@ -111,7 +111,7 @@ class TopControlBar extends StatelessWidget {
                     ),
                     onPressed: () {
                       if (isMerging ?? false) return;
-                      saveFunc!();
+                      onSave!();
                     },
                   ),
               ],

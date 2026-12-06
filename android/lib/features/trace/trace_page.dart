@@ -3,8 +3,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:torrid/core/modals/snack_bar.dart';
-import 'package:torrid/features/profile/second_page/data/models/transfer_progress.dart';
-import 'package:torrid/features/profile/second_page/data/services/transfer_controller.dart';
+import 'package:torrid/features/profile/subpages/data/models/transfer_progress.dart';
+import 'package:torrid/features/profile/subpages/data/services/transfer_controller.dart';
 import 'package:torrid/features/trace/trace_catalog_page.dart';
 import 'package:torrid/features/trace/trace_desk.dart';
 import 'package:torrid/features/trace/trace_history.dart';
@@ -64,9 +64,9 @@ class _TracePageState extends ConsumerState<TracePage> {
       if (await recoverTrace(context, store, importedOnly: true) && mounted) {
         result = await transfer();
       }
-      if (mounted) displaySnackBar(context, result.message);
+      if (mounted) showSnackBar(context, result.message);
     } catch (error) {
-      if (mounted) displaySnackBar(context, traceError(error));
+      if (mounted) showSnackBar(context, traceError(error));
     } finally {
       if (mounted) setState(() => _syncing = false);
     }

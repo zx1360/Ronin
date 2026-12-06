@@ -8,7 +8,23 @@ import Card from '../../components/Card.vue';
 import Placeholder from '../../components/Placeholder.vue';
 import { useAction, usePolling } from '../../composables.js';
 import { formatTime } from '../../utils.js';
-import { JOB_STATUS_TEXT, capabilityLabel, jobStatusKind, jobStatusText, num } from './shared.js';
+import { capabilityLabel, num } from './shared.js';
+
+const JOB_STATUS_TEXT = {
+  pending: '待处理',
+  running: '执行中',
+  done: '已完成',
+  failed: '失败',
+};
+
+const jobStatusText = (status) => JOB_STATUS_TEXT[status] || status || '未知';
+
+function jobStatusKind(status) {
+  if (status === 'running') return 'info';
+  if (status === 'done') return 'success';
+  if (status === 'failed') return 'error';
+  return '';
+}
 
 const STATUS_OPTIONS = [
   { value: '', label: '全部' },

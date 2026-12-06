@@ -1,6 +1,6 @@
-// MediasBrowserPage 右侧常驻可拖拽快速滚动条包装组件。
+// MediaGridPage 右侧常驻可拖拽快速滚动条包装组件。
 
-part of '../../pages/medias_browser_page.dart';
+part of '../../pages/media_grid_page.dart';
 
 class _DraggableScrollWrapper extends StatelessWidget {
   final Widget child;

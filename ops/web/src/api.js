@@ -1,9 +1,10 @@
-// Monarch 同源 HTTP 请求与静态资源鉴权封装；bootstrap 下发的 API 密钥仅驻留内存。
+// Monarch 同源 HTTP 请求与静态资源鉴权封装，bootstrap 下发的 API 密钥仅驻留内存。
 
 import { onScopeDispose } from 'vue';
 
 let apiKey = '';
 
+/** 更新后续请求与资源 URL 使用的内存密钥，空值清除密钥。 */
 export function setApiKey(key) {
   apiKey = (key || '').trim();
 }
@@ -14,6 +15,7 @@ export function assetUrl(path) {
   return `${path}${path.includes('?') ? '&' : '?'}api_key=${encodeURIComponent(apiKey)}`;
 }
 
+// 有响应时保留 HTTP status 与解析后的 body，供调用方判断错误码。
 class ApiError extends Error {
   constructor(message, status, body) {
     super(message);
@@ -29,6 +31,7 @@ async function request(method, path, options = {}) {
   const multipart = body instanceof FormData;
   const headers = { Accept: 'application/json' };
   if (apiKey) headers['X-API-Key'] = apiKey;
+  // FormData 的 Content-Type 由浏览器附带 boundary 生成。
   if (body !== undefined && !multipart) headers['Content-Type'] = 'application/json';
 
   const controller = new AbortController();
@@ -50,6 +53,7 @@ async function request(method, path, options = {}) {
     });
     text = await response.text();
   } catch (error) {
+    // 调用方取消按 AbortError 传播，内部超时归为 ApiError。
     if (signal?.aborted) throw new DOMException('请求已取消', 'AbortError');
     throw new ApiError(error.name === 'AbortError' ? '请求超时或已取消' : `网络请求失败: ${error.message}`);
   } finally {
@@ -75,6 +79,7 @@ async function request(method, path, options = {}) {
   if (payload === null || typeof payload !== 'object') {
     throw new ApiError('服务器未返回有效 JSON 数据', response.status, payload);
   }
+  // HTTP 成功仍可能返回业务失败，调用方统一走异常分支。
   if (payload.ok === false) {
     throw new ApiError(payload.error || '操作失败', response.status, payload);
   }
@@ -89,6 +94,7 @@ function createApi(signal) {
   return {
     signal,
     get: (path, options) => send('GET', path, options),
+    // POST、PUT、PATCH 缺省请求体统一发送 JSON 空对象 {}。
     post: (path, body, options) => send('POST', path, { ...options, body: body ?? {} }),
     put: (path, body, options) => send('PUT', path, { ...options, body: body ?? {} }),
     patch: (path, body, options) => send('PATCH', path, { ...options, body: body ?? {} }),
@@ -96,7 +102,7 @@ function createApi(signal) {
   };
 }
 
-/** 模块级无生命周期取消信号的默认客户端（供全局 bootstrap 使用）；页面组件请改用 useApi()。 */
+/** 供 bootstrap 使用的默认客户端，也是 saveSettings 与 revealMedia 未传客户端时的回退，无作用域取消信号。 */
 export const api = createApi();
 
 /** 返回绑定当前组件/Effect 作用域的客户端，卸载时自动中止所有在途请求。 */

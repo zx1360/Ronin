@@ -1,4 +1,6 @@
-// 通用格式化、静态路径编码、整数范围校验与任务基础状态映射工具。
+// 通用格式化、文件路径、整数校验与任务活动状态。
+
+const pad = (n) => String(n).padStart(2, '0');
 
 /** 格式化字节大小为可读字符串（B / KB / MB / GB / TB）。 */
 export function formatBytes(bytes) {
@@ -16,7 +18,6 @@ export function formatBytes(bytes) {
 
 /** 将 Date 对象格式化为本地日历日 `YYYY-MM-DD`。 */
 export function formatLocalDate(date = new Date()) {
-  const pad = (n) => String(n).padStart(2, '0');
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
@@ -25,7 +26,6 @@ export function formatTime(value, withSeconds = true) {
   if (!value) return '—';
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return '—';
-  const pad = (n) => String(n).padStart(2, '0');
   const base = `${formatLocalDate(date)} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
   return withSeconds ? `${base}:${pad(date.getSeconds())}` : base;
 }
@@ -34,13 +34,24 @@ export function formatTime(value, withSeconds = true) {
 export function formatClock(value) {
   const date = value instanceof Date ? value : new Date(value);
   if (Number.isNaN(date.getTime())) return '--:--:--';
-  const pad = (n) => String(n).padStart(2, '0');
   return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
 }
 
 /** 规范化相对静态路径（去前导 `/` 并逐段 URI 编码），用于拼装 `/static/...`。 */
 export function encodeStaticPath(rawPath) {
   return String(rawPath || '').replace(/^\/+/, '').split('/').map(encodeURIComponent).join('/');
+}
+
+/** 取路径最后一个非空段，兼容正斜杠和反斜杠。 */
+export function baseName(path) {
+  const parts = String(path || '').split(/[/\\]/).filter(Boolean);
+  return parts.length ? parts[parts.length - 1] : '';
+}
+
+/** 按路径末段筛出仍被引用的文件，返回新 Map。 */
+export function pruneFilesByPaths(files, paths) {
+  const names = new Set(paths.map(baseName));
+  return new Map([...files].filter(([name]) => names.has(name)));
 }
 
 /** 将完成数与总数换算为 0–100 的整数百分比。 */
@@ -66,26 +77,5 @@ export function validateIntRanges(form, specs) {
   return null;
 }
 
-const TASK_STATUS_TEXT = {
-  queued: '排队中',
-  running: '运行中',
-  finished: '已完成',
-  failed: '失败',
-  killed: '已中断',
-};
-
 /** 报告任务是否仍处于排队或运行活动态。 */
 export const taskActive = (status) => status === 'queued' || status === 'running';
-
-export function taskStatusText(status) {
-  return TASK_STATUS_TEXT[status] || status || '未知';
-}
-
-export function taskStatusKind(status) {
-  if (status === 'queued') return 'warning';
-  if (status === 'running') return 'info';
-  if (status === 'finished') return 'success';
-  if (status === 'failed') return 'error';
-  if (status === 'killed') return 'warning';
-  return '';
-}

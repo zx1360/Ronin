@@ -6,6 +6,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -14,10 +15,8 @@ import (
 	"monarch/internal/dbutil"
 	"monarch/internal/model"
 	"monarch/internal/service/db"
+	"monarch/internal/textutil"
 )
-
-// 单条 INSERT 内联的最大元组数：避免大列表触发 SQLite 的参数上限。
-const insertChunk = 200
 
 // ClaimedJob 一次认领到的任务（任务 ID + 目标媒体）。
 type ClaimedJob struct {
@@ -40,12 +39,7 @@ func Enqueue(capability string, mediaIDs []uuid.UUID, inputSig string) (int64, e
 
 	var inserted int64
 	err := db.Tx(ctx, func(tx *sql.Tx) error {
-		for start := 0; start < len(mediaIDs); start += insertChunk {
-			end := start + insertChunk
-			if end > len(mediaIDs) {
-				end = len(mediaIDs)
-			}
-			chunk := mediaIDs[start:end]
+		for chunk := range slices.Chunk(mediaIDs, dbutil.QueryChunk) {
 			values := make([]string, 0, len(chunk))
 			args := make([]any, 0, len(chunk)*3)
 			for _, id := range chunk {
@@ -70,7 +64,7 @@ func Enqueue(capability string, mediaIDs []uuid.UUID, inputSig string) (int64, e
 //
 // 这是入库自动触发的唯一入口：定时 reconcile 调用它，插入时幂等，
 // 因此媒体何时入库、以何种方式入库都不影响最终一致性。
-func EnqueueMissing(capability string, limit int, priority int, inputSig string) (int64, error) {
+func EnqueueMissing(capability string, limit int, inputSig string, priority int) (int64, error) {
 	ctx, cancel := db.GetLongCtx()
 	defer cancel()
 	if err := ensureSchema(ctx); err != nil {
@@ -113,11 +107,8 @@ func CountStaleInput(capability, inputSig string) (int, error) {
 	return n, nil
 }
 
-// Regenerate 全量重生成某能力：先清掉该能力的既有产物，再把全部未删除媒体排队重算。
-//
-// 这是显式的破坏性操作（调用方必须二次确认）：清产物期间该能力的检索/筛选结果为空，
-// 但换向量模型、换 VLM 模型或需要彻底重算时，这是唯一能让结果干净的路径。
-// 只影响指定能力，其它能力的产物不受任何影响。
+// Regenerate 在同一事务内清除指定能力的产物，并将未删除媒体重新入队。
+// 调用方须确认清除操作，任务完成后对应检索结果才会恢复。
 func Regenerate(capability string, inputSig string, priority int) (cleared int64, enqueued int64, err error) {
 	ctx, cancel := db.GetLongCtx()
 	defer cancel()
@@ -151,7 +142,6 @@ func Regenerate(capability string, inputSig string, priority int) (cleared int64
 			capability, priority, inputSig, capability); err != nil {
 			return fmt.Errorf("全量入队失败: %w", err)
 		}
-		// 任务总数 = 重置的行数 + 新增的行数
 		var total int64
 		if err := tx.QueryRowContext(ctx,
 			`SELECT COUNT(*) FROM jobs WHERE capability = ?`, capability).Scan(&total); err != nil {
@@ -178,8 +168,7 @@ func RegenerateMedia(capability string, mediaIDs []uuid.UUID, inputSig string) (
 
 	var affected int64
 	err := db.Tx(ctx, func(tx *sql.Tx) error {
-		for start := 0; start < len(mediaIDs); start += insertChunk {
-			chunk := mediaIDs[start:min(start+insertChunk, len(mediaIDs))]
+		for chunk := range slices.Chunk(mediaIDs, dbutil.QueryChunk) {
 			res, err := tx.ExecContext(ctx, `
 				UPDATE jobs
 				SET status = 'pending', attempts = 0, last_error = NULL,
@@ -247,7 +236,6 @@ func clearCapabilityResults(ctx context.Context, tx *sql.Tx, capability string) 
 	}
 }
 
-// rowsAffected 统一处理 Exec 结果与错误。
 func rowsAffected(res sql.Result, err error, message string) (int64, error) {
 	if err != nil {
 		return 0, fmt.Errorf("%s: %w", message, err)
@@ -305,8 +293,7 @@ func FinishDone(jobIDs []int64, inputSig string) error {
 	ctx, cancel := db.GetLongCtx()
 	defer cancel()
 	return db.Tx(ctx, func(tx *sql.Tx) error {
-		for start := 0; start < len(jobIDs); start += insertChunk {
-			chunk := jobIDs[start:min(start+insertChunk, len(jobIDs))]
+		for chunk := range slices.Chunk(jobIDs, dbutil.QueryChunk) {
 			if _, err := tx.ExecContext(ctx, `
 				UPDATE jobs
 				SET status = 'done', finished_at = strftime('%Y-%m-%d %H:%M:%f', 'now', 'localtime'),
@@ -339,15 +326,14 @@ func FinishFailedEach(errs map[int64]string, maxAttempts int, inputSig string) e
 	}
 	byMsg := make(map[string][]int64)
 	for id, msg := range errs {
-		clipped := dbutil.TruncateRunes(msg, 1000)
+		clipped := textutil.TruncateRunes(msg, 1000)
 		byMsg[clipped] = append(byMsg[clipped], id)
 	}
 	ctx, cancel := db.GetLongCtx()
 	defer cancel()
 	return db.Tx(ctx, func(tx *sql.Tx) error {
 		for clipped, jobIDs := range byMsg {
-			for start := 0; start < len(jobIDs); start += insertChunk {
-				chunk := jobIDs[start:min(start+insertChunk, len(jobIDs))]
+			for chunk := range slices.Chunk(jobIDs, dbutil.QueryChunk) {
 				if _, err := tx.ExecContext(ctx, `
 					UPDATE jobs
 					SET last_error = ?,
@@ -376,8 +362,7 @@ func ReleaseRunning(jobIDs []int64) error {
 	ctx, cancel := db.GetLongCtx()
 	defer cancel()
 	return db.Tx(ctx, func(tx *sql.Tx) error {
-		for start := 0; start < len(jobIDs); start += insertChunk {
-			chunk := jobIDs[start:min(start+insertChunk, len(jobIDs))]
+		for chunk := range slices.Chunk(jobIDs, dbutil.QueryChunk) {
 			if _, err := tx.ExecContext(ctx, `
 				UPDATE jobs SET status = 'pending', attempts = MAX(attempts - 1, 0), started_at = NULL
 				WHERE status = 'running' AND id IN (`+dbutil.Placeholders(len(chunk))+`)`,
@@ -436,8 +421,7 @@ func RetryFailed(capability string, mediaIDs []uuid.UUID) (int64, error) {
 
 	var total int64
 	err := db.Tx(ctx, func(tx *sql.Tx) error {
-		for start := 0; start < len(mediaIDs); start += insertChunk {
-			chunk := mediaIDs[start:min(start+insertChunk, len(mediaIDs))]
+		for chunk := range slices.Chunk(mediaIDs, dbutil.QueryChunk) {
 			query := `UPDATE jobs SET status = 'pending', attempts = 0, last_error = NULL,
 			          started_at = NULL, finished_at = NULL WHERE status = 'failed'`
 			args := []any{}

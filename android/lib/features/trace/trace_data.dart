@@ -137,7 +137,7 @@ class TraceData {
             .toList();
     final data = TraceData(
       rows('scenes', (row) {
-        // 兼容历史快照中以整型 ARGB/RGB 存储的场景色值，统一规范为 #RRGGBB。
+        // 场景色值接受 #RRGGBB 字符串或 ARGB 整数，统一规范为 #RRGGBB。
         final color = switch (row['color']) {
           int value when value >= 0 && value <= 0xffffffff => traceColorFromRgb(
             value,

@@ -1,6 +1,8 @@
 """运行配置加载与漫画存储路径解析。
 
-配置优先级为进程环境变量 > backend/.env > comix/.env；相对路径统一按 backend/ 解析。
+DB_FILE 和 COMIC_STORAGE_ROOT 从进程环境读取，backend/.env 补充未设置的变量。
+数据库路径优先取 MONARCH_DB_FILE，其次取 DB_FILE。相对路径以 backend/ 为基准。
+comix/.env 仅用于爬虫配置。
 """
 
 from __future__ import annotations
@@ -39,12 +41,18 @@ COMIC_STORAGE_ROOT = _resolve(
     BACKEND_ROOT.parent / "_static" / "comics",
 )
 
+def _env_int(name: str, default: int) -> int:
+    """读取整数环境变量，空白值使用默认值。"""
+    value = os.getenv(name, "").strip()
+    return int(value) if value else default
+
+
 load_dotenv(PROJECT_ROOT / ".env")
-COMIX_MAX_WORKERS = int(os.getenv("COMIX_MAX_WORKERS", "2"))
-IMG_TIMEOUT_SEC = int(os.getenv("IMG_TIMEOUT_SEC", "20"))
-IMAGE_RETRY_TIMES = int(os.getenv("IMAGE_RETRY_TIMES", "4"))
-PAGE_TIMEOUT_SEC = int(os.getenv("PAGE_TIMEOUT_SEC", "20"))
-CHAPTER_RETRY_TIMES = int(os.getenv("CHAPTER_RETRY_TIMES", "2"))
+COMIX_MAX_WORKERS = _env_int("COMIX_MAX_WORKERS", 2)
+IMG_TIMEOUT_SEC = _env_int("IMG_TIMEOUT_SEC", 20)
+IMAGE_RETRY_TIMES = _env_int("IMAGE_RETRY_TIMES", 4)
+PAGE_TIMEOUT_SEC = _env_int("PAGE_TIMEOUT_SEC", 20)
+CHAPTER_RETRY_TIMES = _env_int("CHAPTER_RETRY_TIMES", 2)
 
 
 def storage_path(rel_dir: str) -> str:

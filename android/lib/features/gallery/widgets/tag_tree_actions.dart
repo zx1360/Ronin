@@ -2,7 +2,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:torrid/core/modals/confirm_modal.dart';
+import 'package:torrid/core/modals/confirm_dialog.dart';
 import 'package:torrid/core/modals/snack_bar.dart';
 import 'package:torrid/core/modals/text_input_dialog.dart';
 import 'package:torrid/features/gallery/models/tag.dart';
@@ -28,7 +28,7 @@ Future<bool> promptCreateTag(
         .createTag(name: name, parentId: parentId, localFirst: localFirst);
     return true;
   } catch (e) {
-    if (context.mounted) displaySnackBar(context, '创建失败: $e');
+    if (context.mounted) showSnackBar(context, '创建失败: $e');
     return false;
   }
 }
@@ -54,7 +54,7 @@ Future<void> promptRenameTag(
         .read(tagTreeProvider.notifier)
         .renameTag(tag, name, localFirst: localFirst);
   } catch (e) {
-    if (context.mounted) displaySnackBar(context, '重命名失败: $e');
+    if (context.mounted) showSnackBar(context, '重命名失败: $e');
   }
 }
 
@@ -66,7 +66,7 @@ Future<bool> confirmDeleteTag(
   required bool localFirst,
 }) async {
   final confirmed = await showConfirmDialog(
-    context: context,
+    context,
     title: '删除标签',
     content: '确定删除标签 "${tag.name}" 吗？\n其子标签与媒体关联将一并删除。',
     confirmText: '删除',
@@ -79,7 +79,7 @@ Future<bool> confirmDeleteTag(
         .deleteTag(tag.id, localFirst: localFirst);
     return true;
   } catch (e) {
-    if (context.mounted) displaySnackBar(context, '删除失败: $e');
+    if (context.mounted) showSnackBar(context, '删除失败: $e');
     return false;
   }
 }
@@ -97,7 +97,7 @@ Future<void> toggleFavoriteTag(
         .read(tagTreeProvider.notifier)
         .setFavorite(tag.id, value, localFirst: localFirst);
   } catch (e) {
-    if (context.mounted) displaySnackBar(context, '快捷标签更新失败: $e');
+    if (context.mounted) showSnackBar(context, '快捷标签更新失败: $e');
   }
 }
 
@@ -115,7 +115,7 @@ Future<bool> moveTagWithToast(
         .moveTag(tagId, newParentId, localFirst: localFirst);
     return true;
   } catch (e) {
-    if (context.mounted) displaySnackBar(context, '移动失败: $e');
+    if (context.mounted) showSnackBar(context, '移动失败: $e');
     return false;
   }
 }

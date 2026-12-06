@@ -9,8 +9,10 @@ export function setLeaveGuard(guard) {
   leaveGuard = guard;
   return () => { if (leaveGuard === guard) leaveGuard = undefined; };
 }
+/** 返回当前守卫的判定，可能为异步结果，缺省允许离开。 */
 export const canLeave = () => (leaveGuard ? leaveGuard() : true);
 
+/** 供页面共享的响应式状态，包含引导信息、偏好与界面状态。 */
 export const state = reactive({
   ready: false,
   connecting: false,
@@ -35,6 +37,7 @@ export const state = reactive({
   dialog: null,
 });
 
+/** 从当前 Hash 读取路由路径，空路径落到工作台。 */
 export function parseRoute() {
   const raw = window.location.hash.replace(/^#/, '');
   const path = raw.split('?')[0].trim();
@@ -42,13 +45,16 @@ export function parseRoute() {
   return path === '/logs' ? '/tasks' : path || '/dashboard';
 }
 
+/** 读取当前 Hash 路由的查询参数。 */
 export const routeQuery = () => new URLSearchParams(window.location.hash.split('?')[1]);
 
+/** 通过更新 Hash 发起导航，支持附带查询参数。 */
 export function navigate(path) {
   if (window.location.hash === `#${path}`) return;
   window.location.hash = path;
 }
 
+/** 合并本机引导信息，并跳过并发引导请求。 */
 export async function bootstrap() {
   if (state.connecting) return;
   state.connecting = true;
@@ -66,6 +72,7 @@ export async function bootstrap() {
     state.bootError = '';
   } catch (error) {
     state.bootError = `无法连接 Monarch 本机接口：${error.message}`;
+    // 首次就绪前由引导界面展示 bootError，就绪后的失败才弹出通知。
     if (state.ready) toast(state.bootError, 'error');
   } finally {
     state.connecting = false;
@@ -79,6 +86,7 @@ export async function saveSettings(update, client = api) {
   return state.settings;
 }
 
+/** 添加自动消失的通知，错误提示保留更久。 */
 export function toast(message, kind = 'info') {
   const id = Date.now() + Math.random();
   state.toasts.push({ id, message: String(message), kind });
@@ -94,12 +102,14 @@ export function toast(message, kind = 'info') {
  */
 export function confirmAction(message, { title = '请确认', danger = false, force = false } = {}) {
   if (!force && !state.settings.confirm_destructive) return Promise.resolve(true);
+  // 新弹窗接管前先以 false 结束旧确认，让原调用方终止操作。
   if (state.dialog) resolveDialog(false);
   return new Promise((resolve) => {
     state.dialog = { title, message, danger, resolve };
   });
 }
 
+/** 关闭当前确认弹窗并将判定交还等待方。 */
 export function resolveDialog(ok) {
   const dialog = state.dialog;
   state.dialog = null;

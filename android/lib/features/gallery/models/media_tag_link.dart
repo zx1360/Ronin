@@ -1,4 +1,4 @@
-// 媒体与标签的多对多关联值对象，对应服务端 media_tag_links 与本机 gallery_media_tag_links 表。
+// 媒体与标签的多对多关联值对象，对应服务端 media_tag_links 与本机 gallery_links 表。
 
 import 'package:json_annotation/json_annotation.dart';
 

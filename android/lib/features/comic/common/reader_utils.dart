@@ -5,14 +5,16 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:torrid/core/modals/snack_bar.dart';
 import 'package:torrid/core/services/network/api_client.dart';
+import 'package:torrid/core/services/storage/public_storage_service.dart';
 import 'package:torrid/features/comic/models/chapter_info.dart';
 import 'package:torrid/features/comic/models/comic_info.dart';
 import 'package:torrid/features/comic/pages/comic_read_flip.dart';
 import 'package:torrid/features/comic/pages/comic_read_scroll.dart';
 import 'package:torrid/providers/api_client/api_client_provider.dart';
 
-String _normalizeStaticPath(String rawPath) =>
+String normalizeComicStaticPath(String rawPath) =>
     rawPath.startsWith('/') ? rawPath.substring(1) : rawPath;
 
 /// 根据阅读偏好打开翻页或下拉阅读器。
@@ -61,12 +63,35 @@ Future<Uint8List> loadComicImageBytes(
     }
     return file.readAsBytes();
   }
-  final normalized = _normalizeStaticPath(rawPath);
+  final normalized = normalizeComicStaticPath(rawPath);
   final response = await apiClient.getBinary('/static/$normalized');
   if (response.statusCode != 200 || response.data == null) {
     throw Exception('在线图片下载失败: $rawPath');
   }
   return response.data!;
+}
+
+/// 将漫画图片字节写入系统公共漫画目录。
+Future<SavedMedia?> saveComicImageBytes(
+  String fileName,
+  Uint8List bytes,
+) {
+  return PublicStorageService.saveBytes(
+    subDir: PublicStorageService.dirComic,
+    fileName: fileName,
+    bytes: bytes,
+  );
+}
+
+void showComicImageSaveResult(
+  BuildContext context,
+  String fileName,
+  SavedMedia? saved,
+) {
+  showSnackBar(
+    context,
+    saved != null ? '图片已保存: $fileName' : '保存失败',
+  );
 }
 
 /// 计算章节有效图片数：在线章节未加载图片列表时优先使用服务端声明的 [ChapterInfo.imageCount]。
@@ -91,7 +116,7 @@ String resolveImageUrl(
   final rawPath = image['path'] as String;
   if (isLocal) return rawPath;
   final baseUrl = ref.read(apiClientManagerProvider).baseUrl;
-  return '$baseUrl/static/${_normalizeStaticPath(rawPath)}';
+  return '$baseUrl/static/${normalizeComicStaticPath(rawPath)}';
 }
 
 /// 解析为 [ImageProvider]（附带鉴权请求头），供翻页阅读模式与邻页预加载使用。
@@ -106,7 +131,7 @@ ImageProvider resolveImageProvider(
   }
   final apiClient = ref.read(apiClientManagerProvider);
   return NetworkImage(
-    '${apiClient.baseUrl}/static/${_normalizeStaticPath(rawPath)}',
+    '${apiClient.baseUrl}/static/${normalizeComicStaticPath(rawPath)}',
     headers: apiClient.headers,
   );
 }

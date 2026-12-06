@@ -141,7 +141,6 @@ func applySchema(ctx context.Context, tx *sql.Tx, schemaFile string) error {
 	return nil
 }
 
-// Close 关闭连接池。
 func Close() {
 	dbFile = ""
 	if writePool != nil {
@@ -167,7 +166,6 @@ func WithRead[T any](fn func(ctx context.Context, conn *sql.DB) (T, error)) (T, 
 	return fn(ctx, readPool)
 }
 
-// Ping 探测数据库可用性。
 func Ping(ctx context.Context) error {
 	if writePool == nil {
 		return fmt.Errorf("数据库未初始化")
@@ -211,7 +209,6 @@ func Tx(ctx context.Context, fn func(tx *sql.Tx) error) error {
 	})
 }
 
-// retryWrite 退避重试写锁竞争。
 func retryWrite(ctx context.Context, fn func() error) error {
 	var err error
 	for attempt := 0; attempt < writeRetries; attempt++ {

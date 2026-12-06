@@ -2,16 +2,16 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:torrid/core/modals/confirm_modal.dart';
+import 'package:torrid/core/modals/confirm_dialog.dart';
 import 'package:torrid/core/modals/snack_bar.dart';
 import 'package:torrid/core/widgets/async_value_widget/async_value_widget.dart';
 import 'package:torrid/features/comic/models/comic_info.dart';
 import 'package:torrid/features/comic/pages/comic_download_tasks_page.dart';
 import 'package:torrid/features/comic/pages/comic_detail.dart';
 import 'package:torrid/features/comic/providers/download_task_provider.dart';
-import 'package:torrid/features/comic/providers/notifier_provider.dart';
-import 'package:torrid/features/comic/providers/online_status_provider.dart';
-import 'package:torrid/features/comic/providers/status_provider.dart';
+import 'package:torrid/features/comic/providers/comic_actions_provider.dart';
+import 'package:torrid/features/comic/providers/comic_api_providers.dart';
+import 'package:torrid/features/comic/providers/comic_local_providers.dart';
 import 'package:torrid/features/comic/widgets/overview_page/comic_item.dart';
 
 /// 漫画模块主页面，默认仅展示本地目录并按需触发在线列表拉取。
@@ -23,26 +23,26 @@ class ComicPage extends ConsumerStatefulWidget {
 }
 
 class _ComicPageState extends ConsumerState<ComicPage> {
-  bool isInProgress = false;
-  bool isOnlineComicsLoaded = false;
+  bool _isInProgress = false;
+  bool _isOnlineComicsLoaded = false;
   bool _showAllComics = false; // false=仅公开, true=全部
 
-  Future<void> initInfos() async {
-    if (isInProgress) return;
+  Future<void> _initInfos() async {
+    if (_isInProgress) return;
     final confirmed = await showConfirmDialog(
-      context: context,
+      context,
       title: '重新扫描本地漫画',
       content: '重新扫描本地漫画目录并刷新元数据？',
       confirmText: '开始扫描',
     );
-    if (!confirmed || !mounted || isInProgress) return;
-    setState(() => isInProgress = true);
+    if (!confirmed || !mounted || _isInProgress) return;
+    setState(() => _isInProgress = true);
     try {
       await ref.read(comicServiceProvider.notifier).refreshInfosAll();
     } catch (error) {
-      if (mounted) displaySnackBar(context, '扫描本地漫画失败：$error');
+      if (mounted) showSnackBar(context, '扫描本地漫画失败：$error');
     } finally {
-      if (mounted) setState(() => isInProgress = false);
+      if (mounted) setState(() => _isInProgress = false);
     }
   }
 
@@ -53,19 +53,19 @@ class _ComicPageState extends ConsumerState<ComicPage> {
           .read(comicServiceProvider.notifier)
           .syncWithServer();
       if (!mounted) return;
-      displaySnackBar(
+      showSnackBar(
         context,
         result.hasLocalComics ? result.message : '本地没有已下载的漫画',
       );
     } catch (e) {
-      if (mounted) displaySnackBar(context, '同步失败: $e');
+      if (mounted) showSnackBar(context, '同步失败: $e');
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final comicInfos = ref.watch(comicInfosProvider);
-    final onlineComicsAsync = isOnlineComicsLoaded
+    final onlineComicsAsync = _isOnlineComicsLoaded
         ? ref.watch(comicsOnlineProvider)
         : null;
     final downloadTasks = ref.watch(comicDownloadTasksProvider);
@@ -90,14 +90,14 @@ class _ComicPageState extends ConsumerState<ComicPage> {
                     ),
                   );
                 case 'refresh_meta':
-                  await initInfos();
+                  await _initInfos();
                 case 'sync_status':
                   await _syncStatus();
                 case 'toggle_visibility':
                   setState(() {
                     _showAllComics = !_showAllComics;
                   });
-                  if (isOnlineComicsLoaded) {
+                  if (_isOnlineComicsLoaded) {
                     ref.invalidate(comicsOnlineProvider);
                   }
               }
@@ -179,7 +179,7 @@ class _ComicPageState extends ConsumerState<ComicPage> {
           ),
         ],
       ),
-      body: isInProgress
+      body: _isInProgress
           ? const Center(child: CircularProgressIndicator())
           : SingleChildScrollView(
               child: Column(
@@ -199,7 +199,7 @@ class _ComicPageState extends ConsumerState<ComicPage> {
                     '在线漫画',
                     trailing: TextButton(
                       onPressed: () {
-                        setState(() => isOnlineComicsLoaded = true);
+                        setState(() => _isOnlineComicsLoaded = true);
                         ref.invalidate(comicsOnlineProvider);
                       },
                       style: TextButton.styleFrom(
@@ -219,7 +219,7 @@ class _ComicPageState extends ConsumerState<ComicPage> {
                       ),
                     ),
                   ),
-                  if (isOnlineComicsLoaded && onlineComicsAsync != null)
+                  if (_isOnlineComicsLoaded && onlineComicsAsync != null)
                     AsyncValueWidget(
                       asyncValue: onlineComicsAsync,
                       dataBuilder: (comics) =>

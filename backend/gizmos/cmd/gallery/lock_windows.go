@@ -1,3 +1,5 @@
+//go:build windows
+
 package main
 
 // Windows 平台基于 LockFileEx 的非阻塞文件独占锁实现。

@@ -4,21 +4,21 @@ import 'package:flutter/material.dart';
 
 /// 阅读器底部悬浮控制栏（必须作为 [Stack] 直接子节点渲染）。
 ///
-/// [slideVal] 取值 `0.0..1.0`；传入 `-1` 表示当前章节不足两页，改显 `1/1` 文本。
+/// [currentPage] 取值 `0.0..1.0`；传入 `-1` 表示当前章节不足两页，改显 `1/1` 文本。
 class BottomControlBar extends StatelessWidget {
-  final VoidCallback prevFunc;
-  final VoidCallback nextFunc;
-  final double slideVal;
-  final ValueChanged<double> onSlideFunc;
+  final VoidCallback onPrevious;
+  final VoidCallback onNext;
+  final double currentPage;
+  final ValueChanged<double> onSeek;
   final VoidCallback onSlideStart;
   final VoidCallback onSlideEnd;
 
   const BottomControlBar({
     super.key,
-    required this.prevFunc,
-    required this.nextFunc,
-    required this.slideVal,
-    required this.onSlideFunc,
+    required this.onPrevious,
+    required this.onNext,
+    required this.currentPage,
+    required this.onSeek,
     required this.onSlideStart,
     required this.onSlideEnd,
   });
@@ -43,21 +43,21 @@ class BottomControlBar extends StatelessWidget {
           children: [
             IconButton(
               icon: const Icon(Icons.skip_previous, color: Colors.white),
-              onPressed: prevFunc,
+              onPressed: onPrevious,
               disabledColor: Colors.grey,
             ),
-            if (slideVal == -1)
+            if (currentPage == -1)
               const Expanded(
                 child: Align(
                   alignment: Alignment.center,
                   child: Text('1/1', style: TextStyle(color: Colors.white)),
                 ),
               ),
-            if (slideVal != -1)
+            if (currentPage != -1)
               Expanded(
                 child: Slider(
-                  value: slideVal,
-                  onChanged: onSlideFunc,
+                  value: currentPage,
+                  onChanged: onSeek,
                   onChangeStart: (_) => onSlideStart(),
                   onChangeEnd: (_) => onSlideEnd(),
                   activeColor: Colors.white,
@@ -65,7 +65,7 @@ class BottomControlBar extends StatelessWidget {
               ),
             IconButton(
               icon: const Icon(Icons.skip_next, color: Colors.white),
-              onPressed: nextFunc,
+              onPressed: onNext,
               disabledColor: Colors.grey,
             ),
           ],

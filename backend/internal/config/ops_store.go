@@ -47,12 +47,11 @@ type OpsStore struct {
 	cur  OpsSettings
 }
 
-// NewOpsStore 构造指向 path 的运维偏好存储，初始内存状态为默认值。
 func NewOpsStore(path string) *OpsStore {
 	return &OpsStore{path: path, cur: defaultOpsSettings()}
 }
 
-// Load 读取偏好文件；文件不存在时写入一份完整默认值（便于用户直接查看与备份）。
+// Load 在偏好文件缺失时写入完整默认值。
 func (s *OpsStore) Load() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -120,7 +119,6 @@ func (s *OpsStore) Update(update OpsSettings) error {
 	return nil
 }
 
-// Path 返回底层配置文件路径。
 func (s *OpsStore) Path() string { return s.path }
 
 func (s *OpsStore) saveLocked() error {

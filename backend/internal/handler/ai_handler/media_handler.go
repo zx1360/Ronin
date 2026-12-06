@@ -14,9 +14,9 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
-	"monarch/internal/dbutil"
 	"monarch/internal/repository/ai_repo"
 	"monarch/internal/service/ai"
+	"monarch/internal/textutil"
 )
 
 // Search 执行组合检索（限时 2 分钟）；支持 mode=auto|semantic|keyword|filename、
@@ -94,7 +94,7 @@ func Similar(c *gin.Context) {
 	if e == nil || !schemaGuard(c) {
 		return
 	}
-	id, ok := pathUUID(c, "id", "媒体 ID ")
+	id, ok := pathUUID(c, "id", "媒体 ID")
 	if !ok {
 		return
 	}
@@ -112,7 +112,7 @@ func RelatedMedia(c *gin.Context) {
 	if e == nil || !schemaGuard(c) {
 		return
 	}
-	id, ok := pathUUID(c, "id", "媒体 ID ")
+	id, ok := pathUUID(c, "id", "媒体 ID")
 	if !ok {
 		return
 	}
@@ -129,7 +129,7 @@ func MediaDetail(c *gin.Context) {
 	if !schemaGuard(c) {
 		return
 	}
-	id, ok := pathUUID(c, "id", "媒体 ID ")
+	id, ok := pathUUID(c, "id", "媒体 ID")
 	if !ok {
 		return
 	}
@@ -270,7 +270,7 @@ func buildSearchRequest(c *gin.Context) (ai.SearchRequest, error) {
 		return req, err
 	}
 	req.PersonIDs = personIDs
-	req.VLMTags = append(req.VLMTags, dbutil.SplitCSV(c.Query("vlm_tags"))...)
+	req.VLMTags = append(req.VLMTags, textutil.SplitCSV(c.Query("vlm_tags"))...)
 	from, err := parseOptionalTime(c, "from")
 	if err != nil {
 		return req, err
@@ -302,7 +302,7 @@ func parseTime(raw string) (time.Time, error) {
 
 // parseUUIDParams 解析逗号分隔的 UUID 查询参数；任一非法即报错（供 400 回写）。
 func parseUUIDParams(c *gin.Context, key string) ([]string, error) {
-	values := dbutil.SplitCSV(c.Query(key))
+	values := textutil.SplitCSV(c.Query(key))
 	for _, raw := range values {
 		if _, err := uuid.Parse(raw); err != nil {
 			return nil, errors.New(key + " 含非法 ID: " + raw)

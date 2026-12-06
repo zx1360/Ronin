@@ -4,12 +4,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:torrid/features/comic/common/reader_utils.dart';
 import 'package:torrid/features/comic/models/comic_info.dart';
-import 'package:torrid/features/comic/providers/online_status_provider.dart';
-import 'package:torrid/features/comic/providers/status_provider.dart';
+import 'package:torrid/features/comic/providers/comic_api_providers.dart';
+import 'package:torrid/features/comic/providers/comic_local_providers.dart';
 import 'package:torrid/features/comic/services/comic_storage.dart';
 import 'package:torrid/features/comic/widgets/detail_page/comic_header.dart';
 import 'package:torrid/features/comic/widgets/detail_page/continue_read_btn.dart';
-import 'package:torrid/features/comic/widgets/detail_page/row_info_widget.dart';
+import 'package:torrid/features/comic/widgets/detail_page/chapter_section_header.dart';
 
 /// 单部漫画详情与选章页，根据 [isLocal] 决定从本地 Drift 流或服务端接口读取章节列表。
 class ComicDetailPage extends ConsumerWidget {
@@ -55,7 +55,7 @@ class ComicDetailPage extends ConsumerWidget {
                         const Center(child: CircularProgressIndicator()),
                     error: (error, stack) => Center(child: Text('错误：$error')),
                   ),
-                  RowInfoWidget(comicId: comicInfo.id),
+                  ChapterSectionHeader(comicId: comicInfo.id),
                 ],
               ),
             ),

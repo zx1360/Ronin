@@ -1,12 +1,5 @@
-﻿# Ronin 本地 AI 侧车安装脚本
-#
-# 全部产物都落在本目录内，可随时整体删除回滚：
-#   .venv/                侧车虚拟环境
-#   models/siglip/        SigLIP 2 双塔 ONNX + 分词器
-#   models/buffalo_l/     人脸检测和识别模型
-#
-# 用法：
-#   pwsh -File .\install.ps1
+#requires -Version 7.0
+# 在本目录安装 Ronin AI 侧车环境及模型，详见 README.md。
 
 param(
     [string]$Python = "",

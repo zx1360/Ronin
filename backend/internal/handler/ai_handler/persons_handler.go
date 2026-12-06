@@ -34,7 +34,7 @@ func ListPersonFaces(c *gin.Context) {
 	if !schemaGuard(c) {
 		return
 	}
-	id, ok := pathUUID(c, "id", "人物 ID ")
+	id, ok := pathUUID(c, "id", "人物 ID")
 	if !ok {
 		return
 	}
@@ -51,7 +51,7 @@ func UpdatePerson(c *gin.Context) {
 	if !schemaGuard(c) {
 		return
 	}
-	id, ok := pathUUID(c, "id", "人物 ID ")
+	id, ok := pathUUID(c, "id", "人物 ID")
 	if !ok {
 		return
 	}
@@ -82,7 +82,7 @@ func DeletePerson(c *gin.Context) {
 	if e == nil || !schemaGuard(c) {
 		return
 	}
-	id, ok := pathUUID(c, "id", "人物 ID ")
+	id, ok := pathUUID(c, "id", "人物 ID")
 	if !ok {
 		return
 	}

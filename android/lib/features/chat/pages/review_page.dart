@@ -5,7 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:torrid/app/theme/theme_book.dart';
-import 'package:torrid/core/modals/confirm_modal.dart';
+import 'package:torrid/core/modals/confirm_dialog.dart';
 import 'package:torrid/core/modals/snack_bar.dart';
 import 'package:torrid/core/utils/util.dart';
 import 'package:torrid/features/chat/models/review_models.dart';
@@ -13,10 +13,7 @@ import 'package:torrid/features/chat/providers/review_providers.dart';
 import 'package:torrid/features/chat/services/chat_store.dart';
 import 'package:torrid/features/chat/widgets/ai_feedback_widgets.dart';
 
-/// 近期回顾：后端从 booklet/essay 数据算确定性统计（+ 可选随机素材），
-/// 交本地模型按选定角色与语气写成叙述。
-///
-/// 生成结果只存本机（右侧抽屉里可回看与删除），预设以服务端为权威。
+/// 按所选角色和语气生成回顾，生成成功后可在本机历史中回看或删除。
 class ReviewPage extends ConsumerStatefulWidget {
   const ReviewPage({super.key});
 
@@ -28,7 +25,7 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   final TextEditingController _focusController = TextEditingController();
 
-  /// 选中的预设 ID；为空或已失效时回落到列表第一个。
+  // 按 ID 保留选择。预设同步后若找不到该 ID，使用列表首项。
   String? _presetId;
 
   ReviewScope _scope = const ReviewScope();
@@ -77,6 +74,7 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
     setState(() => _scope = ReviewScope(kind: kind));
   }
 
+  // 控制器随请求提交隐藏标签子树下的随笔 ID，供服务端排除。
   Future<void> _generate(ReviewPreset preset) {
     return ref.read(reviewDraftControllerProvider.notifier).generate(
           preset: preset,
@@ -96,7 +94,7 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
     ref.listen(reviewDraftControllerProvider.select((value) => value.notice),
         (previous, next) {
       if (next == null || next == previous) return;
-      displaySnackBar(context, next, duration: const Duration(seconds: 3));
+      showSnackBar(context, next, duration: const Duration(seconds: 3));
       draftController.clearNotice();
     });
 
@@ -157,6 +155,7 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
     );
   }
 
+  // 独立呈现 NDJSON 的 stats 统计和 delta 累积的正文，统计可先于正文出现。
   Widget _buildBody(ReviewDraftState draft) {
     if (draft.isEmpty) {
       return draft.streaming
@@ -553,7 +552,7 @@ class _HistoryDrawer extends StatelessWidget {
 
   Future<void> _confirmClear(BuildContext context) async {
     final ok = await showConfirmDialog(
-      context: context,
+      context,
       title: '清空历史回顾？',
       content: '只会删除本机保存的回顾文本，不影响打卡与随笔数据。',
       confirmText: '清空',

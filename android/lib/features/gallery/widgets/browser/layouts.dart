@@ -1,8 +1,8 @@
-// MediasBrowserPage 网格构建扩展：在方形缩略、等比行与瀑布流之间切换布局并缓存 MediaGridLayout。
+// MediaGridPage 网格构建扩展：在方形缩略、等比行与瀑布流之间切换布局并缓存 MediaGridLayout。
 
-part of '../../pages/medias_browser_page.dart';
+part of '../../pages/media_grid_page.dart';
 
-extension _BrowserLayouts on _MediasBrowserPageState {
+extension _BrowserLayouts on _MediaGridPageState {
   Widget _buildMediaGrid(
     List<MediaAsset> assets,
     int columns,

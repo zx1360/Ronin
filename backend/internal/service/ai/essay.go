@@ -9,7 +9,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"monarch/internal/dbutil"
+	"monarch/internal/textutil"
 )
 
 // EssayTagChoice 表示供模型选择的一条已有随笔标签候选及其层级路径。
@@ -120,7 +120,7 @@ func (e *Engine) SuggestEssay(ctx context.Context, modelName string, input Essay
 		}
 		return result
 	}
-	result := EssaySuggestion{Labels: []string{}, RemoveLabels: []string{}, Reason: dbutil.TruncateRunes(strings.TrimSpace(raw.Reason), 160)}
+	result := EssaySuggestion{Labels: []string{}, RemoveLabels: []string{}, Reason: textutil.TruncateRunes(strings.TrimSpace(raw.Reason), 160)}
 	if input.Branch == "" {
 		title := strings.Join(strings.Fields(raw.Title), " ")
 		if title != input.Title && utf8.RuneCountInString(title) <= 100 {

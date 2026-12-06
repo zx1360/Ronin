@@ -2,7 +2,7 @@
 
 package ai
 
-// Windows 平台将 AI 批处理子进程降至 BELOW_NORMAL 优先级，避免抢占桌面端前台交互。
+// Windows 平台将 AI 批处理子进程降至 BELOW_NORMAL 优先级，避免抢占运维端（Northstar）的前台交互。
 
 import "syscall"
 
@@ -18,7 +18,7 @@ var procSetPriorityClass = syscall.NewLazyDLL("kernel32.dll").NewProc("SetPriori
 // yieldToInteractive 把子进程降为"低于正常"优先级。
 //
 // AI 批处理是长时间吃满 CPU 的任务，而它跑在用户自己的 PC 上：不降优先级时，
-// 前台交互（桌面端 UI、浏览器）会和它平权争抢核心，表现为界面发卡。
+// 运维端（Northstar）等前台交互会和它平权争抢核心，表现为界面发卡。
 // 降一档后调度器始终优先满足前台，代价只是批处理在机器忙时慢一点。
 //
 // 失败只返回错误供调用方记录，不影响进程本身（优先级只是优化项）。

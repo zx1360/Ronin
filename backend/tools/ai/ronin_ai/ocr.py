@@ -1,8 +1,4 @@
-"""OCR 文字识别（RapidOCR，PP-OCR ONNX 模型）。
-
-返回 {"text": 合并文本, "lines": [...]}。text 为空串表示"已识别但无文字"，
-与"尚未处理"（无记录）区分开。
-"""
+"""使用 PP-OCR 识别文字，空文本表示已处理但未识别到文字。"""
 
 from __future__ import annotations
 
@@ -39,7 +35,6 @@ class OcrEngine:
             # 默认 -1 会吃满所有核心，长时间批量识别会明显影响日常使用
             "EngineConfig.onnxruntime.intra_op_num_threads": intra_op_threads(),
         }
-        # rapidocr 自己拼 provider 列表：开了 use_dml 仍是 DML 优先、CPU 兜底
         use_gpu = use_gpu_provider("ocr", device)
         if use_gpu:
             settings["EngineConfig.onnxruntime.use_dml"] = True
@@ -55,7 +50,6 @@ class OcrEngine:
         if self._engine is None:
             raise RuntimeError("OCR 模型尚未加载")
 
-        # 自己读图后传 ndarray：rapidocr 内部用 cv2.imread，中文路径会读成 None
         from .image_io import load_bgr
 
         image = load_bgr(path)
@@ -69,7 +63,7 @@ class OcrEngine:
 
 def _normalize(raw: Any) -> list[dict[str, Any]]:
     """解析 rapidocr 3.x 输出对象为标准行列表。"""
-    texts, scores, boxes = _extract(raw)
+    texts, scores, boxes = _extract_lines(raw)
     lines: list[dict[str, Any]] = []
     for index, text in enumerate(texts):
         text = str(text).strip()
@@ -85,7 +79,7 @@ def _normalize(raw: Any) -> list[dict[str, Any]]:
     return lines
 
 
-def _extract(raw: Any) -> tuple[list[Any], list[Any], list[Any]]:
+def _extract_lines(raw: Any) -> tuple[list[Any], list[Any], list[Any]]:
     """取出 (texts, scores, boxes) 三个序列（显式判 None，避免 numpy 数组布尔求值异常）。"""
     for attr in ("txts", "texts"):
         if hasattr(raw, attr):

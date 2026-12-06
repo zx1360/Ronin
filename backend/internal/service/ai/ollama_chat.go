@@ -42,7 +42,7 @@ type ChatOptions struct {
 	KeepAliveSeconds int // 负数沿用服务端默认，0 表示回答完立即卸载
 }
 
-// ChatEvent 为流式对话 SSE 事件载荷，供 Ollama 流与上层对话接口共用。
+// ChatEvent 为流式对话 NDJSON（application/x-ndjson）的单行事件。
 type ChatEvent struct {
 	Type      string `json:"type"` // thinking / delta / done / error / stats / notice / aborted
 	Content   string `json:"content,omitempty"`
@@ -91,8 +91,8 @@ func (o *Ollama) Unload(ctx context.Context, model string) error {
 	return nil
 }
 
-// Generate 对单张图片执行一次 VLM 标注。
-func (o *Ollama) Generate(ctx context.Context, model, imagePath string) (*vlmResult, error) {
+// generate 对单张图片执行一次 VLM 标注。
+func (o *Ollama) generate(ctx context.Context, model, imagePath string) (*vlmResult, error) {
 	o.beginRequest()
 	defer o.endRequest()
 	if err := o.EnsureReady(ctx, model); err != nil {

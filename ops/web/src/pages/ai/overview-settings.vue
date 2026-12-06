@@ -3,6 +3,7 @@
 
 import { ref, watch } from 'vue';
 import { useApi } from '../../api.js';
+import { useAction } from '../../composables.js';
 import { toast } from '../../store.js';
 import Card from '../../components/Card.vue';
 import Placeholder from '../../components/Placeholder.vue';
@@ -20,7 +21,7 @@ const props = defineProps({ runtime: { type: Object, default: null } });
 const emit = defineEmits(['saved']);
 
 const api = useApi();
-const saving = ref(false);
+const { busy: saving, run } = useAction(api);
 const configError = ref('');
 const form = ref(null);
 const dirty = ref(false);
@@ -54,26 +55,24 @@ const saveConfig = async () => {
     return;
   }
   configError.value = '';
-  saving.value = true;
-  try {
-    const data = await api.put('/API/ai/settings', {
-      idle_timeout_seconds: num(form.value.idle),
-      job_timeout_seconds: num(form.value.job),
-      batch_size: num(form.value.batch),
-      max_attempts: num(form.value.attempts),
-      device: form.value.device,
-    });
-    dirty.value = false;
-    applyRuntime(data);
-    toast('处理配置已保存', 'success');
-    emit('saved');
-  } catch (err) {
-    if (api.signal.aborted) return;
-    configError.value = err.message;
-    toast('保存失败: ' + err.message, 'error');
-  } finally {
-    saving.value = false;
-  }
+  await run(async () => {
+    try {
+      const data = await api.put('/API/ai/settings', {
+        idle_timeout_seconds: num(form.value.idle),
+        job_timeout_seconds: num(form.value.job),
+        batch_size: num(form.value.batch),
+        max_attempts: num(form.value.attempts),
+        device: form.value.device,
+      });
+      dirty.value = false;
+      applyRuntime(data);
+      toast('处理配置已保存', 'success');
+      emit('saved');
+    } catch (err) {
+      if (!api.signal.aborted) configError.value = err.message;
+      throw err;
+    }
+  }, '保存失败');
 };
 
 const resetConfig = () => {

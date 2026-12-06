@@ -4,6 +4,7 @@ package ai_repo
 
 import (
 	"database/sql"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -58,8 +59,7 @@ func IgnoreDuplicates(ids []uuid.UUID) (int64, error) {
 
 	var total int64
 	err := db.Tx(ctx, func(tx *sql.Tx) error {
-		for start := 0; start < len(ids); start += insertChunk {
-			chunk := ids[start:min(start+insertChunk, len(ids))]
+		for chunk := range slices.Chunk(ids, dbutil.QueryChunk) {
 			values := make([]string, len(chunk))
 			for i := range values {
 				values[i] = "(?)"
@@ -88,8 +88,7 @@ func UnignoreDuplicates(ids []uuid.UUID) (int64, error) {
 
 	var total int64
 	err := db.Tx(ctx, func(tx *sql.Tx) error {
-		for start := 0; start < len(ids); start += insertChunk {
-			chunk := ids[start:min(start+insertChunk, len(ids))]
+		for chunk := range slices.Chunk(ids, dbutil.QueryChunk) {
 			res, err := tx.ExecContext(ctx,
 				`DELETE FROM duplicate_ignores WHERE media_id IN (`+dbutil.Placeholders(len(chunk))+`)`,
 				dbutil.Args(chunk)...)

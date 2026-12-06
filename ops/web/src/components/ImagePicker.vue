@@ -2,8 +2,9 @@
 // 个人数据图片附件选择器：限 JPG/PNG/WebP/GIF，按 img_storage/<module>/<uuid>.<ext> 生成路径并管理本地预览 ObjectURL。
 
 import { watch, onUnmounted } from 'vue';
-import { imageUrl } from '../user-data/store.js';
+import { imageUrl } from '../user-data/use-user-data.js';
 import { toast } from '../store.js';
+import { baseName } from '../utils.js';
 
 const MIME_EXT = {
   'image/jpeg': 'jpg',
@@ -23,7 +24,7 @@ const emit = defineEmits(['update:images', 'file']);
 // 按 File 实例缓存未上传附件的 ObjectURL，移除附件或组件卸载时回收，避免内存泄漏。
 const urls = new Map();
 const revokeUnused = () => {
-  const active = new Set(props.images.map((path) => props.files?.get(path.split('/').pop())).filter(Boolean));
+  const active = new Set(props.images.map((path) => props.files?.get(baseName(path))).filter(Boolean));
   for (const [file, url] of urls) {
     if (!active.has(file)) {
       URL.revokeObjectURL(url);
@@ -39,7 +40,7 @@ onUnmounted(() => {
 });
 
 const src = (path) => {
-  const name = path.split('/').pop();
+  const name = baseName(path);
   const file = props.files?.get(name);
   if (!file) return imageUrl(path);
   if (!urls.has(file)) urls.set(file, URL.createObjectURL(file));

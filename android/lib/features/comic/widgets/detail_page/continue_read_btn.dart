@@ -5,7 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:torrid/features/comic/common/reader_utils.dart';
 import 'package:torrid/features/comic/models/chapter_info.dart';
 import 'package:torrid/features/comic/models/comic_info.dart';
-import 'package:torrid/features/comic/providers/status_provider.dart';
+import 'package:torrid/features/comic/providers/comic_local_providers.dart';
 
 /// 根据本机保存的章节下标展示“开始阅读”或“继续阅读（第 N 章）”按钮。
 class ContinueReadingButton extends ConsumerWidget {

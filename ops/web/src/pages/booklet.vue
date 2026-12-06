@@ -6,9 +6,11 @@ import Card from '../components/Card.vue';
 import Placeholder from '../components/Placeholder.vue';
 import MoodSelect from '../components/MoodSelect.vue';
 import ImagePicker from '../components/ImagePicker.vue';
-import { useLeaveGuard } from '../composables.js';
+import { useLeaveGuard, useListLimit } from '../composables.js';
 import { confirmAction, toast } from '../store.js';
-import { useUserData, day, stamp, clone, imageUrl, moodText } from '../user-data/store.js';
+import { useUserData, clone, imageUrl, moodText } from '../user-data/use-user-data.js';
+import { stamp } from '../user-data/sync.js';
+import { formatLocalDate, pruneFilesByPaths } from '../utils.js';
 
 function statistics(records) {
   let longest = 0, longestFull = 0, streak = 0, fullStreak = 0, full = 0, previous = '', previousFull = '';
@@ -31,9 +33,9 @@ function statistics(records) {
 
 const board = useUserData('booklet');
 const { data, loading, busy, error, save } = board;
-const today = ref(day());
+const today = ref(formatLocalDate());
 const syncToday = () => {
-  const current = day();
+  const current = formatLocalDate();
   if (today.value !== current) today.value = current;
 };
 onMounted(() => {
@@ -185,8 +187,8 @@ async function saveStyle() {
     ...replaced.map((s) => ({ collection: 'styles', id: s.id, updated_at: updated })),
     ...removed.map((r) => ({ collection: 'records', id: r.id, updated_at: updated })),
   ];
-  const refs = new Set(row.tasks.map((t) => t.image.split('/').pop()));
-  if (await save({ styles: [row], tombstones }, new Map([...files].filter(([name]) => refs.has(name))), { baseCursor: styleCursor })) {
+  const attachments = pruneFilesByPaths(files, row.tasks.map((task) => task.image));
+  if (await save({ styles: [row], tombstones }, attachments, { baseCursor: styleCursor })) {
     if (newStyle.value === draft) {
       // 若提交期间表单又被修改，不关闭编辑态，重生成 UUID 与基线游标供用户再次提交。
       if (JSON.stringify(draft) === submitted) {
@@ -227,7 +229,7 @@ const validMonth = (value) => (/^\d{4}-\d{2}$/.test(value || '') ? value : today
 function moveMonth(amount) {
   const d = new Date(`${validMonth(month.value)}-01T12:00:00`);
   d.setMonth(d.getMonth() + amount);
-  month.value = day(d).slice(0, 7);
+  month.value = formatLocalDate(d).slice(0, 7);
 }
 
 const calendar = computed(() => {
@@ -239,7 +241,7 @@ const calendar = computed(() => {
   return Array.from({ length: 42 }, (_, i) => {
     const d = new Date(first);
     d.setDate(i - offset + 1);
-    const key = day(d);
+    const key = formatLocalDate(d);
     const record = byDate.get(key);
     const checked = record && (taskFilter.value ? !!record.task_completion[taskFilter.value] : Object.values(record.task_completion).every(Boolean));
     return { date: key, number: d.getDate(), outside: key.slice(0, 7) !== currentMonth, record, checked };
@@ -248,12 +250,12 @@ const calendar = computed(() => {
 
 const historyQuery = ref('');
 const historyStyle = ref('');
-const limit = ref(30);
+const { limit, reset: resetHistoryLimit, showMore } = useListLimit(30);
 const history = computed(() => data.value.records
   .filter((r) => (!historyStyle.value || r.style_id === historyStyle.value)
     && (!historyQuery.value || r.message.toLowerCase().includes(historyQuery.value.toLowerCase())))
   .sort((a, b) => b.date.localeCompare(a.date)));
-watch([historyQuery, historyStyle], () => { limit.value = 30; });
+watch([historyQuery, historyStyle], resetHistoryLimit);
 const visibleHistory = computed(() => history.value.slice(0, limit.value));
 const styleName = (id) => styles.value.find((s) => s.id === id)?.start_date || '已删除样式';
 const doneCount = (r) => Object.values(r.task_completion).filter(Boolean).length;
@@ -343,7 +345,7 @@ async function discardRecord() {
         </div>
         <div class="row">
           <button type="button" :disabled="newStyle.tasks.length >= 5" @click="addTask">添加任务</button>
-          <span class="spacer"></span>
+          <span class="grow"></span>
           <button type="button" :disabled="busy" @click="cancelStyle">取消</button>
           <button class="primary" :disabled="busy">{{ busy ? '保存中…' : '启用样式' }}</button>
         </div>
@@ -377,7 +379,7 @@ async function discardRecord() {
           </label>
           <div class="row">
             <MoodSelect v-model="form.mood" />
-            <span class="spacer"></span>
+            <span class="grow"></span>
             <span class="small muted" v-if="dirty">有未保存的修改</span>
             <button type="button" :disabled="!dirty || busy || loading" @click="discardRecord">撤销修改</button>
             <button class="primary" :disabled="busy || loading">{{ busy ? '保存中…' : '保存打卡' }}</button>
@@ -403,7 +405,7 @@ async function discardRecord() {
           </div>
           <div class="row">
             <span v-for="task in selected.tasks" :key="task.id" class="badge">{{ task.title }}</span>
-            <span class="spacer"></span>
+            <span class="grow"></span>
             <button class="sm danger" :disabled="busy" @click="removeStyle">删除此样式</button>
           </div>
         </template>
@@ -448,7 +450,7 @@ async function discardRecord() {
         </div>
         <p v-if="r.message" class="user-prose">{{ r.message }}</p>
       </div>
-      <button v-if="limit < history.length" @click="limit += 30">加载更多（{{ history.length - limit }}）</button>
+      <button v-if="limit < history.length" @click="showMore">加载更多（{{ history.length - limit }}）</button>
     </Card>
   </div>
 </template>

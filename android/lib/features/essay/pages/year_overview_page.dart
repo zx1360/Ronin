@@ -1,23 +1,24 @@
-// 随笔年度与全时段统计概览页：过滤隐藏标签随笔后展示统计卡片、趋势图、标签/心情分布及写作习惯。
+// 从当前筛选结果重算随笔统计，按单年或全部年份展示写作趋势。
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:torrid/app/theme/theme_book.dart';
 import 'package:torrid/core/models/mood.dart';
+import 'package:torrid/core/utils/formatters.dart';
 import 'package:torrid/features/essay/models/essay.dart';
 import 'package:torrid/features/essay/models/label_tree.dart';
 import 'package:torrid/features/essay/models/year_summary.dart';
-import 'package:torrid/features/essay/providers/status_provider.dart';
+import 'package:torrid/features/essay/providers/essay_derived_providers.dart';
 import 'package:torrid/features/essay/widgets/overview/label_distribution_chart.dart';
 import 'package:torrid/features/essay/widgets/overview/mood_distribution_chart.dart';
 import 'package:torrid/features/essay/widgets/overview/writing_trend_chart.dart';
 import 'package:torrid/features/essay/widgets/overview/writing_stats_card.dart';
 
-/// 单年或全时段（`summary.year == '-1'`）写作统计概览页，统计口径始终排除隐藏标签子树。
+/// 按 [summary] 的年份选择统计范围，统一排除隐藏标签子树下的随笔。
 class YearOverviewPage extends ConsumerWidget {
   final YearSummary summary;
 
-  /// 是否为全部年份概览（`year == '-1'`）。
+  /// `'-1'` 为全部年份汇总标记。
   bool get isAllYears => summary.year == '-1';
 
   const YearOverviewPage({super.key, required this.summary});
@@ -58,11 +59,12 @@ class YearOverviewPage extends ConsumerWidget {
     WidgetRef ref,
     List<Essay> essays,
   ) {
-    final labels = ref.watch(labelsProvider);
-    final idMap = ref.watch(idMapProvider);
+    final labels = ref.watch(essayLabelsProvider);
+    final idMap = ref.watch(essayLabelPathsProvider);
     essays = visibleEssays(essays, labels);
 
     final stats = _calculateStats(essays);
+    // 使用可见随笔重算汇总，全部年份按年聚合，单年按月聚合。
     final visibleSummary = YearSummary.fromEssays(summary.year, essays);
 
     return SingleChildScrollView(
@@ -93,7 +95,7 @@ class YearOverviewPage extends ConsumerWidget {
 
           _buildSectionTitle(context, '标签分布'),
           const SizedBox(height: 12),
-          LabelDistributionChart(essays: essays, labels: labels, idMap: idMap),
+          LabelDistributionChart(essays: essays, idMap: idMap),
 
           const SizedBox(height: 20),
 
@@ -212,6 +214,7 @@ class YearOverviewPage extends ConsumerWidget {
     );
   }
 
+  // 写作习惯按自然月和星期计数，心情分布只统计已记录心情的随笔。
   Map<String, dynamic> _calculateStats(List<Essay> essays) {
     if (essays.isEmpty) {
       return {
@@ -261,16 +264,11 @@ class YearOverviewPage extends ConsumerWidget {
 
     return {
       'peakMonth': '$peakMonth月',
-      'peakWeekday': _weekdayName(peakWeekday),
+      'peakWeekday': formatWeekdayCn(peakWeekday),
       'maxWords': maxWords,
       'minWords': minWords,
       'moodCount': moodCount,
       'moodStats': moodStats,
     };
-  }
-
-  String _weekdayName(int weekday) {
-    const names = ['', '周一', '周二', '周三', '周四', '周五', '周六', '周日'];
-    return names[weekday];
   }
 }

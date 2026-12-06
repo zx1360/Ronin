@@ -310,8 +310,8 @@ func (o *Ollama) EnsureReady(ctx context.Context, model string) error {
 }
 
 // matchModelName 匹配已安装的 Ollama 模型名（忽略大小写，兼容省略 `:latest` 标签的写法）。
-func matchModelName(installed, requested string) bool {
-	return strings.EqualFold(installed, requested) || strings.EqualFold(installed, requested+":latest")
+func matchModelName(installed, requested string, allowLatest bool) bool {
+	return strings.EqualFold(installed, requested) || (allowLatest && strings.EqualFold(installed, requested+":latest"))
 }
 
 func (o *Ollama) checkModel(models []ModelInfo, model string) error {
@@ -319,7 +319,7 @@ func (o *Ollama) checkModel(models []ModelInfo, model string) error {
 		return nil
 	}
 	for _, info := range models {
-		if matchModelName(info.Name, model) {
+		if matchModelName(info.Name, model, true) {
 			if !info.Completion {
 				return fmt.Errorf("模型 %s 不支持对话生成", info.Name)
 			}
@@ -499,7 +499,7 @@ func (o *Ollama) State(ctx context.Context, model string) OllamaState {
 		}
 	}
 	for _, info := range models {
-		if matchModelName(info.Name, model) {
+		if matchModelName(info.Name, model, true) {
 			state.Thinking = info.Thinking
 			break
 		}

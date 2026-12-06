@@ -69,9 +69,9 @@ func SetupRouter() *gin.Engine {
 		comicGroup := api.Group("/comic")
 		{
 			comicGroup.GET("/comic-info", comic_handler.FetchAllComicInfos)
-			comicGroup.GET("/comic-info/:comic-id", comic_handler.FetchChaptersWithComicId)
+			comicGroup.GET("/comic-info/:comic-id", comic_handler.FetchChaptersWithComicID)
 			comicGroup.PUT("/comic-info/:comic-id", comic_handler.UpdateComic)
-			comicGroup.GET("/chapter-info/:chapter-id", comic_handler.FetchImagesWithChapterId)
+			comicGroup.GET("/chapter-info/:chapter-id", comic_handler.FetchImagesWithChapterID)
 			comicGroup.GET("/download/:comic-id", comic_handler.DownloadComic)
 		}
 

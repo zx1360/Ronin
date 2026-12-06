@@ -64,6 +64,7 @@ type Engine struct {
 	cancelRequested atomic.Bool
 	paused          atomic.Bool
 	pauseStore      *config.OpsStore
+	// 聚类和人物编辑先通过 ClusterLock 获取 clusterRun，再按需获取 Clusterer.mu，最后开启 SQLite 写事务。
 	clusterRun      sync.Mutex
 }
 

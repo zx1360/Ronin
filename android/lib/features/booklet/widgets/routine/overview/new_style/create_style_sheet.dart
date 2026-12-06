@@ -4,7 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:torrid/core/modals/confirm_modal.dart';
+import 'package:torrid/core/modals/confirm_dialog.dart';
 import 'package:torrid/core/modals/snack_bar.dart';
 import 'package:torrid/core/services/debug/logging_service.dart';
 import 'package:torrid/core/services/io/io_service.dart';
@@ -12,8 +12,8 @@ import 'package:torrid/core/utils/util.dart';
 import 'package:torrid/features/booklet/models/style.dart';
 import 'package:torrid/features/booklet/models/task.dart';
 import 'package:torrid/features/booklet/providers/providers.dart';
-import 'package:torrid/features/booklet/widgets/routine/overview/constants/global_constants.dart';
-import 'package:torrid/features/booklet/widgets/routine/overview/new_style/newtask_inputitem.dart';
+import 'package:torrid/features/booklet/widgets/routine/overview/booklet_theme_constants.dart';
+import 'package:torrid/features/booklet/widgets/routine/overview/new_style/new_task_input_row.dart';
 
 /// 新建打卡样式表单弹窗；提交成功后通过 `Navigator.pop` 返回新创建的 [Style]。
 class CreateStyleSheet extends ConsumerStatefulWidget {
@@ -35,7 +35,7 @@ class _CreateStyleSheetState extends ConsumerState<CreateStyleSheet> {
     super.dispose();
   }
 
-  void _error(Object error) => displaySnackBar(context, '$error');
+  void _error(Object error) => showSnackBar(context, '$error');
 
   Future<void> _pickImage(NewTask task) async {
     setState(() => _busy = true);
@@ -71,7 +71,7 @@ class _CreateStyleSheetState extends ConsumerState<CreateStyleSheet> {
       if (!mounted) return;
       if (hasToday) {
         final confirmed = await showConfirmDialog(
-          context: context,
+          context,
           title: '替换今天的样式',
           content: '保存后将替换今天创建的样式并清除今天的打卡，往期记录保留。取消不会修改已有数据。',
         );

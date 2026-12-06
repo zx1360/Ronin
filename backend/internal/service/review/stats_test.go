@@ -37,6 +37,20 @@ func TestDayNormalization(t *testing.T) {
 	}
 }
 
+func TestDateAcceptsOnlyCalendarDays(t *testing.T) {
+	for _, input := range []string{"0001-01-01", " 2026-03-05 "} {
+		got, err := Date(input)
+		if err != nil || got.Location() != time.UTC || got.Format(time.DateOnly) != strings.TrimSpace(input) {
+			t.Fatalf("Date(%q) = %s, %v", input, got, err)
+		}
+	}
+	for _, input := range []string{"", "2026-02-29", "2026-03-05 00:00:00", "2026-03-05T00:00:00Z"} {
+		if _, err := Date(input); err == nil {
+			t.Fatalf("Date(%q) 接受了非法输入", input)
+		}
+	}
+}
+
 func TestRange(t *testing.T) {
 	r := Range{From: day("2026-03-01"), To: day("2026-03-10")}
 	if r.Days() != 10 {

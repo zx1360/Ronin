@@ -1,8 +1,4 @@
-"""纯 Python 图片格式识别与宽高解析（无 Pillow 依赖）。
-
-仅读取文件头校验魔数并提取尺寸，支持 JPEG / PNG / WebP / GIF / BMP，
-用于图片下载校验与回填 comic_images 索引。
-"""
+"""校验 JPEG、PNG、WebP、GIF 和 BMP 文件头的魔数，并解析宽高。"""
 
 from __future__ import annotations
 
@@ -16,13 +12,13 @@ class ImageSizeError(Exception):
 
 
 def get_image_size(path: str | Path) -> tuple[int, int]:
-    """解析图片 (width, height)，格式或文件头非法时抛 ImageSizeError。"""
+    """返回图片宽高，格式或尺寸无效时抛出 ImageSizeError。"""
     _, width, height = get_image_info(path)
     return width, height
 
 
 def get_image_info(path: str | Path) -> tuple[str, int, int]:
-    """按文件头魔数识别规范扩展名与 (width, height)，不依赖文件名后缀。"""
+    """按文件头魔数返回规范扩展名、宽和高。"""
     p = Path(path)
     with open(p, "rb") as f:
         head = f.read(64)
@@ -53,6 +49,7 @@ def get_image_info(path: str | Path) -> tuple[str, int, int]:
 
 
 def _jpeg_size(f: BinaryIO, name: str) -> tuple[int, int]:
+    """扫描 JPEG 段，在 SOF 中读取宽高。"""
     f.seek(2)
     while f.read(1) == b"\xff":
         marker = f.read(1)
@@ -75,6 +72,7 @@ def _jpeg_size(f: BinaryIO, name: str) -> tuple[int, int]:
 
 
 def _webp_size(f: BinaryIO, name: str) -> tuple[int, int]:
+    """从 WebP 的 VP8、VP8L 或 VP8X 块读取宽高。"""
     f.seek(12)
     while len(header := f.read(8)) == 8:
         fourcc = header[:4]

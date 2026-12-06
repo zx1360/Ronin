@@ -1,4 +1,4 @@
-// 随笔浏览页组件与状态测试：趋势图排版、320dp 两级概览布局、跨年直达、标签树过滤与详情返回滚动位置保持。
+// 随笔浏览在窄屏保留概览入口，并维持跨年跳转、标签过滤和返回位置。
 
 import 'dart:async';
 
@@ -16,8 +16,8 @@ import 'package:torrid/features/essay/pages/drafts_page.dart';
 import 'package:torrid/features/essay/pages/essay_label_suggestions_page.dart';
 import 'package:torrid/features/essay/pages/year_overview_page.dart';
 import 'package:torrid/features/essay/providers/essay_data_provider.dart';
-import 'package:torrid/features/essay/providers/setting_provider.dart';
-import 'package:torrid/features/essay/providers/status_provider.dart';
+import 'package:torrid/features/essay/providers/essay_browse_settings_provider.dart';
+import 'package:torrid/features/essay/providers/essay_derived_providers.dart';
 import 'package:torrid/features/essay/services/essay_draft_store.dart';
 import 'package:torrid/features/essay/widgets/browse/essay_card.dart';
 import 'package:torrid/features/essay/widgets/browse/year_summary_card.dart';
@@ -46,6 +46,7 @@ final class _YearLoads extends ProviderObserver {
 }
 
 void main() {
+  // 只绘制有记录的月份，字数与篇数分别决定柱高与点高。
   testWidgets('趋势图只显示有随笔的月份，柱高和点高分别对应字数和篇数', (tester) async {
     final summary = YearSummary.fromEssays('2026', [
       _essay('oct-1', []).copyWith(date: DateTime(2026, 10), wordCount: 30),
@@ -87,6 +88,7 @@ void main() {
     );
   });
 
+  // 两级概览在 320dp 下保留完整月份和写作入口。
   testWidgets('320dp 随笔两级概览容纳 12 个月，入口和写作按钮可直接使用', (tester) async {
     tester.view.physicalSize = const Size(320, 800);
     tester.view.devicePixelRatio = 1;
@@ -166,6 +168,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  // 跨年直达目标，避免构建中间年份的页面。
   testWidgets('跨多年切换直接显示目标列表，不构建途经的年份页', (tester) async {
     final loads = _YearLoads();
     final essays = [
@@ -204,6 +207,7 @@ void main() {
     expect(find.text('随笔 2019').hitTestable(), findsOneWidget);
   });
 
+  // 包含与排除条件共同生效，默认过滤隐藏标签子树。
   test('标签包含与排除同时生效，默认隐藏子树', () async {
     final labels = [
       Label(id: 'root', name: '父级', essayCount: 0),
@@ -257,6 +261,7 @@ void main() {
     expect(container.read(browseYearsProvider), ['2026', '2025', '2024']);
   });
 
+  // 详情中的标签修改触发列表更新时，保留返回位置。
   testWidgets('详情编辑标签返回时保留随笔列表的滚动位置', (tester) async {
     final updates = StreamController<List<Essay>>.broadcast();
     addTearDown(updates.close);

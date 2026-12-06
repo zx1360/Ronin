@@ -1,3 +1,4 @@
+// Package ai_handler_test 验证 AI HTTP 接口的流式响应契约。
 package ai_handler_test
 
 // 端到端验证 /API/ai/review 的参数校验、AI 禁用时 503 JSON 降级与 NDJSON 事件顺序。
@@ -15,11 +16,12 @@ import (
 	"monarch/internal/router"
 	"monarch/internal/service/ai"
 	"monarch/internal/service/db"
+	"monarch/internal/testdb"
 )
 
 func TestReviewStream(t *testing.T) {
 	temp := t.TempDir()
-	if err := db.Init(config.DbConfig{File: filepath.Join(temp, "review.db"), SchemaFile: "../../../references/db/sqlite.sql"}); err != nil {
+	if err := db.Init(testdb.Config(filepath.Join(temp, "review.db"))); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(db.Close)

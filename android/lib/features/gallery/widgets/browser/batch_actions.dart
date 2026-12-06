@@ -1,8 +1,8 @@
-// MediasBrowserPage 多选态底部操作栏与批量分享、捆绑、软删除/恢复动作实现。
+// MediaGridPage 多选态底部操作栏与批量分享、捆绑、软删除/恢复动作实现。
 
-part of '../../pages/medias_browser_page.dart';
+part of '../../pages/media_grid_page.dart';
 
-extension _BrowserBatchActions on _MediasBrowserPageState {
+extension _BrowserBatchActions on _MediaGridPageState {
   Widget _buildBottomBar() {
     if (_working) {
       return const SafeArea(
@@ -109,7 +109,7 @@ extension _BrowserBatchActions on _MediasBrowserPageState {
     if (_working) return;
     final ids = _selectedIds.toList();
     final confirmed = await showConfirmDialog(
-      context: context,
+      context,
       title: '标记删除',
       content: '标记删除所选 ${ids.length} 项及其组成员？后端执行清理前可以恢复。',
       confirmText: '标记删除',

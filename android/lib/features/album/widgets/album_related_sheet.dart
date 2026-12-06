@@ -3,7 +3,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:torrid/core/modals/confirm_modal.dart';
+import 'package:torrid/core/modals/confirm_dialog.dart';
 import 'package:torrid/core/utils/util.dart';
 import 'package:torrid/features/album/models/ai_search_models.dart';
 import 'package:torrid/features/album/providers/album_providers.dart';
@@ -43,7 +43,9 @@ class _RelatedMediaSheetState extends ConsumerState<_RelatedMediaSheet> {
   Future<AiSearchResult> _load() {
     _token?.cancel();
     final token = _token = CancelToken();
-    return ref.read(aiApiProvider).relatedMedia(widget.asset.id, token);
+    return ref
+        .read(aiApiProvider)
+        .relatedMedia(widget.asset.id, cancelToken: token);
   }
 
   @override
@@ -55,7 +57,7 @@ class _RelatedMediaSheetState extends ConsumerState<_RelatedMediaSheet> {
   Future<void> _bundle() async {
     final ids = _selected.toList();
     final confirmed = await showConfirmDialog(
-      context: context,
+      context,
       title: '捆绑相关媒体',
       content: '将选中的 ${ids.length} 项加入当前文件所在的捆绑组？',
       confirmText: '捆绑',

@@ -2,13 +2,12 @@
 
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import 'package:torrid/features/profile/datas/nav_tile_datas.dart';
+import 'package:torrid/features/profile/data/profile_nav_items.dart';
 
 /// 个人中心单条设置/关于导航项，点击时透传标题并跳转到目标二级页。
 class NavTile extends StatelessWidget {
-  final BuildContext context;
   final ProfilePageConfig config;
-  const NavTile({super.key, required this.context, required this.config});
+  const NavTile({super.key, required this.config});
 
   @override
   Widget build(BuildContext context) {
